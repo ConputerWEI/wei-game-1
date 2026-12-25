@@ -8,7 +8,7 @@ func _init() -> void:
 func _run() -> void:
 	var suite := preload("ferry_scenarios.gd").new()
 	await suite.run(root)
-	if not suite.failures.is_empty() or suite.runs != 8 or suite.dialogues != 8 or not suite.tactics_done or not suite.training_done:
+	if not suite.failures.is_empty() or suite.runs != 8 or suite.dialogues != 8 or suite.preparations != 4 or not suite.tactics_done or not suite.training_done:
 		quit(1)
 		return
 	var dl: Node = suite.dl
@@ -21,5 +21,5 @@ func _run() -> void:
 	dl._load_or_fallback()
 	suite.check(dl.data_source == "generated_json", "restore all tables")
 	if suite.failures.is_empty():
-		print("FERRY_INTEGRATION_PASS")
+		print("FERRY_INTEGRATION_PASS battles=%d dialogs=%d preparations=%d" % [suite.runs, suite.dialogues, suite.preparations])
 	quit(0 if suite.failures.is_empty() else 1)

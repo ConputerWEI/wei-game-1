@@ -28,9 +28,9 @@ func _verify() -> void:
 	suite.check(town.completed and town.checks >= 34 and town.failures == 0, "town input or projection failed")
 	suite.failures.append_array(town.failure_messages)
 	await suite.run(window)
-	var passed := suite.failures.is_empty() and suite.runs == 8 and suite.dialogues == 8 and suite.tactics_done and suite.training_done
-	var msg := "%s | %s | town %d | battles %d/8 | dialogs %d/8 | training %s | %s" % [
-		"QA_PASS" if passed else "QA_FAIL", environment, town.checks, suite.runs, suite.dialogues, str(suite.training_done),
+	var passed := suite.failures.is_empty() and suite.runs == 8 and suite.dialogues == 8 and suite.preparations == 4 and suite.tactics_done and suite.training_done
+	var msg := "%s | %s | town %d | battles %d/8 | dialogs %d/8 | tactics %d/4 | training %s | %s" % [
+		"QA_PASS" if passed else "QA_FAIL", environment, town.checks, suite.runs, suite.dialogues, suite.preparations, str(suite.training_done),
 		"restart checked" if restart else "first launch"]
 	if not suite.failures.is_empty():
 		msg += " | " + suite.failures[0]

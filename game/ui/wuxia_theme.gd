@@ -61,7 +61,12 @@ static func create_button_style(bg: Color, border: Color) -> StyleBoxFlat:
 	return sb
 
 
+static var _theme: Theme
+
+
 static func create_theme() -> Theme:
+	if _theme != null:
+		return _theme
 	var theme: Theme = Theme.new()
 	var cjk_font: SystemFont = create_cjk_font()
 	theme.default_font = cjk_font
@@ -81,4 +86,5 @@ static func create_theme() -> Theme:
 
 	theme.set_stylebox("normal", "LineEdit", create_button_style(Color(0.12, 0.11, 0.09, 0.98), GOLD_BORDER))
 	theme.set_color("font_color", "LineEdit", PARCHMENT_TEXT)
+	_theme = theme
 	return theme

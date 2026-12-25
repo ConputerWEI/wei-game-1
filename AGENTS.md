@@ -1,8 +1,12 @@
-# AGENTS.md — 双 Agent 协同开发规范（Antigravity & Codex）
+# AGENTS.md — 双 Agent 协同开发规范（AA & Codex）
 
-**Codex 主导开发，Antigravity 协作并独立监督。** 用户已明确授权同步计划并开工，见 ADR-007。Codex 统筹任务和集成。Antigravity 负责场景、交互与工程支持，独立复核 Codex 的成果并直接在项目会话向用户汇报。Codex 不代写或审批监督结论。
+本项目称 Antigravity 为 **AA**，Windows 端的 Codex 为 **小C**，下文的 Codex 指本机开发主导。
 
-**按节点交付**　遵循 [Windows 节点测试流程](docs/collab/WINDOWS_TEST.md) 和 ADR-009。平时关闭 UU。Codex 与 Antigravity 协调验证时间，避免重复启动引擎、并行构建或长期占用窗口。需要实机时只用 UU 传包，传完关闭客户端，Codex 把指令交给用户，由用户输入并测试。
+**Codex 主导开发，AA 协作并独立监督。** 用户已明确授权同步计划并开工，见 ADR-007。Codex 统筹任务和集成。Codex 负责核心玩法与剧情，AA 负责陶记客栈街独立美术样板，独立复核 Codex 的成果并直接在项目会话向用户汇报。Codex 不代写或审批监督结论。
+
+**按节点交付**　遵循 [Windows 节点测试流程](docs/collab/WINDOWS_TEST.md) 和 ADR-011。平时关闭 UU。Codex 与 AA 协调验证时间，避免重复启动引擎、并行构建或长期占用窗口。实机任务从 GitHub 和 [小C 测试单](docs/collab/XIAOC.md) 同步，由用户输入指令。源码条件不全时使用本地同版测试包。
+
+**优先级**　玩法、战斗手感和音画反馈优先，Windows 目标稳定 60 帧。以《逸剑风云决》的成熟江湖人物及场景叙事为主，辅以《八方旅人》的职业剪影和前后景。保留小像素与成年比例，停用大头短身立绘。AA 提出独立意见，Codex 以测试和剧情需要裁定，有实质取舍且难以判断时再请用户选择。
 
 双方共用本文件。以仓库根目录为起点，按下列顺序同步工作。
 
@@ -46,11 +50,11 @@
 
 ## 3. 任务认领与文件锁规范（Ownership & Locking）
 
-为防止 Antigravity 与 Codex 并发改写同一文件导致冲突：
+为防止 AA 与 Codex 并发改写同一文件导致冲突：
 
 1. **开工登记**：开始任何改动前，先在 `docs/collab/SYNC_BOARD.md` 中：
    - 将对应任务状态从 `TODO` 改为 `IN_PROGRESS`；
-   - 填写负责方（`Antigravity` 或 `Codex`）与时间戳（`YYYY-MM-DD HH:MM`）；
+   - 填写负责方（`AA` 或 `Codex`）与时间戳（`YYYY-MM-DD HH:MM`）；
    - 在 **活跃文件锁（Active Locks）** 表格中列出本任务独占修改的路径（精确到文件或独占子目录）。
 2. **严禁越锁修改**：禁止直接编辑另一位 Agent 正在锁定的文件；若确实需要改动，先在 `HANDOFF_LOG.md` 记录协助请求或联系用户协调移交。
 3. **小步提交（Git 初始化后）**：任务完成后及时提交，commit message 建议包含任务编号，例如 `feat(combat): [T1-04] implement ATB turn queue`。
@@ -70,19 +74,19 @@
 
 ---
 
-## 5. 推荐分工边界（Antigravity vs Codex）
+## 5. 推荐分工边界（AA vs Codex）
 
 实际分工以 `SYNC_BOARD.md` 中认领结果为准，默认推荐按各自优势划分目录所有权：
 
 | 领域 | 推荐主责 | 典型文件与产物 |
 | --- | --- | --- |
-| 策划案、世界观剧情大纲、任务流设计 | Codex 主笔，Antigravity 复核 | `docs/01_GDD_游戏策划案.md`、场景对白和演出清单 |
-| 架构把控、场景组装、HD-2D 渲染/Shader、UI 集成与视觉验收 | Antigravity | `game/world/`、`game/ui/`、`game/shaders/` |
+| 策划案、世界观剧情大纲、任务流设计 | Codex 主笔，AA 复核 | `docs/01_GDD_游戏策划案.md`、场景对白和演出清单 |
+| 架构把控、场景组装、HD-2D 渲染/Shader、UI 集成与视觉验收 | AA | `game/world/`、`game/ui/`、`game/shaders/` |
 | 数据 Schema、Python 导表/校验器、数值模拟工具 | Codex | `data/schemas/`、`tools/` |
 | 核心战斗数学、状态机、存档序列化、无渲染纯逻辑模块与单元测试 | Codex | `game/core/`、`game/combat/`、`tests/` |
 | 批量 JSON 内容生成（武学、NPC、道具、经脉、对话树） | Codex（按 GDD 与 Schema） | `data/martial_arts/`、`data/npcs/`、`data/items/`、`data/quests/` |
 
-> **接口分工**　Antigravity 负责 `project.godot`、单例注册、场景脚本与输入。现有 `game/core/` 由 Antigravity 保留至交接，交接后 Codex 负责 `game/core/`、`game/systems/`、`game/combat/` 和数据定义。选船、战斗、结算、读档的交接格式见[技术方案第三节](docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md)。
+> **接口分工**　AA 负责 `project.godot`、单例注册、场景脚本与输入。现有 `game/core/` 由 AA 保留至交接，交接后 Codex 负责 `game/core/`、`game/systems/`、`game/combat/` 和数据定义。选船、战斗、结算、读档的交接格式见[技术方案第三节](docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md)。
 
 > **协作关键**：核心逻辑（伤害公式、ATB 集气、经脉加成、好感度/请教判定）必须保持为**无渲染依赖的纯函数/纯类**，确保 Codex 可在无 GUI 的终端环境下通过自动化测试验证正确性。
 

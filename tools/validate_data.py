@@ -47,6 +47,8 @@ def validate(src=ROOT / 'data'):
     def ref(table, key, location):
         require(key in tables[table], f'{location}: missing {table}.{key}')
 
+    for key in ('assist_yinzhen', 'assist_guojiang'):
+        ref('martial_arts', key, 'ferry assist')
     for key, row in tables['npcs'].items():
         for skill in row.get('skills', []):
             ref('martial_arts', skill, key)
@@ -59,7 +61,14 @@ def validate(src=ROOT / 'data'):
 
     nodes = {r['id']: r for r in tables['meridians']}
     require(len(nodes) == len(tables['meridians']), 'duplicate meridian id')
+    first_stats = {'攻': 'posture', '防': 'hp', '灵': 'move', '奇': 'heal'}
     for key, row in nodes.items():
+        if row['tier'] == 1:
+            stat = first_stats[row['branch']]
+            require(stat in row.get('bonus', {}), f'{key}: missing {stat} bonus')
+            require(f"+{row['bonus'][stat]}" in row['effect'], f'{key}: misleading bonus')
+        else:
+            require('bonus' not in row, f'{key}: unsupported bonus tier')
         pred = nodes.get(row['requires'])
         valid = (row['tier'] == 1 and row['requires'] == '') or (
             pred is not None and pred['tier'] + 1 == row['tier']

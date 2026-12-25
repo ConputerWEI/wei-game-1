@@ -144,6 +144,8 @@ func _init_fallback_data() -> void:
 	maps = {}
 	items = {}
 	martial_arts = {
+		"assist_yinzhen": {"id": "assist_yinzhen", "name": "银针破隙", "category": "奇门", "posture": 10, "damage": 10, "range": 3, "push": 0, "desc": "守渡时，主角击中敌人，苏晚晴可在三格内追针一次。"},
+		"assist_guojiang": {"id": "assist_guojiang", "name": "过江刀", "category": "刀法", "posture": 10, "damage": 12, "range": 2, "push": 0, "desc": "截账时，主角击中敌人，陆铮可在两格内追刀一次，过河后多一格。"},
 		"skill_boyu": {"id": "skill_boyu", "name": "拨雨", "category": "剑法", "posture": 15, "damage": 22, "range": 1, "push": 1, "desc": "青溪剑式，轻挑雨幕，可击退邻格敌人 1 格。"},
 		"skill_fenxi": {"id": "skill_fenxi", "name": "分溪", "category": "剑法", "posture": 20, "damage": 28, "range": 2, "push": 0, "desc": "直刺穿流，兼顾破防与直线压制。"},
 		"skill_guifan": {"id": "skill_guifan", "name": "归帆", "category": "剑法", "posture": 24, "damage": 34, "range": 1, "push": 0, "desc": "回身收剑势，侧击背击增益显著。"},
@@ -159,16 +161,16 @@ func _init_fallback_data() -> void:
 	}
 
 	meridians = [
-		{"id": "mer_atk_1", "branch": "攻", "tier": 1, "name": "曲池 · 破锋", "cost": 1, "requires": "", "effect": "削架势 +5"},
+		{"id": "mer_atk_1", "branch": "攻", "tier": 1, "name": "曲池 · 破锋", "cost": 1, "requires": "", "effect": "削架势 +5", "bonus": {"posture": 5}},
 		{"id": "mer_atk_2", "branch": "攻", "tier": 2, "name": "合谷 · 锐意", "cost": 1, "requires": "mer_atk_1", "effect": "攻击 +4"},
 		{"id": "mer_atk_3", "branch": "攻", "tier": 3, "name": "肩髃 · 贯虹", "cost": 1, "requires": "mer_atk_2", "effect": "背击倍率 +10%"},
-		{"id": "mer_def_1", "branch": "防", "tier": 1, "name": "足三里 · 固元", "cost": 1, "requires": "", "effect": "气血上限 +10"},
+		{"id": "mer_def_1", "branch": "防", "tier": 1, "name": "足三里 · 固元", "cost": 1, "requires": "", "effect": "气血上限 +10", "bonus": {"hp": 10}},
 		{"id": "mer_def_2", "branch": "防", "tier": 2, "name": "血海 · 沉岳", "cost": 1, "requires": "mer_def_1", "effect": "防御 +4"},
 		{"id": "mer_def_3", "branch": "防", "tier": 3, "name": "气海 · 回澜", "cost": 1, "requires": "mer_def_2", "effect": "架势上限 +15"},
-		{"id": "mer_agi_1", "branch": "灵", "tier": 1, "name": "涌泉 · 轻澜", "cost": 1, "requires": "", "effect": "移动 +1 格"},
+		{"id": "mer_agi_1", "branch": "灵", "tier": 1, "name": "涌泉 · 轻澜", "cost": 1, "requires": "", "effect": "移动 +1 格", "bonus": {"move": 1}},
 		{"id": "mer_agi_2", "branch": "灵", "tier": 2, "name": "阳陵泉 · 逐风", "cost": 1, "requires": "mer_agi_1", "effect": "闪避 +5%"},
 		{"id": "mer_agi_3", "branch": "灵", "tier": 3, "name": "承山 · 掠影", "cost": 1, "requires": "mer_agi_2", "effect": "初始集气 +100"},
-		{"id": "mer_odd_1", "branch": "奇", "tier": 1, "name": "内关 · 济脉", "cost": 1, "requires": "", "effect": "治疗量 +5"},
+		{"id": "mer_odd_1", "branch": "奇", "tier": 1, "name": "内关 · 济脉", "cost": 1, "requires": "", "effect": "治疗量 +5", "bonus": {"heal": 5}},
 		{"id": "mer_odd_2", "branch": "奇", "tier": 2, "name": "神门 · 定心", "cost": 1, "requires": "mer_odd_1", "effect": "真气上限 +15"},
 		{"id": "mer_odd_3", "branch": "奇", "tier": 3, "name": "百会 · 通明", "cost": 1, "requires": "mer_odd_2", "effect": "技能冷却 -1 步"}
 	]
@@ -232,6 +234,11 @@ func _init_fallback_data() -> void:
 				"喝过止血草药汤后，陈伯勉强睁眼，低声补了一句：",
 				"“{player_name}……记住，真遇上渡印，先看看印背。”"
 			]
+		},
+		"q_herb_early": {
+			"speaker_id": "npc_xu",
+			"speaker_name": "许郎中",
+			"lines": ["到竹林去的话，替我寻寻溪边的药篓。那儿系了块红布。"]
 		},
 		"q_herb_ask": {
 			"speaker_id": "npc_xu",

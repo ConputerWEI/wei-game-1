@@ -239,6 +239,8 @@ static func start_spar(companion_id: String, state: Dictionary, npcs: Dictionary
 	var opp_name: String = str(npc_meta.get("name", profile["name"]))
 	var first_intent: Dictionary = _opponent_intent(companion_id, 1, int(profile["max_hp"]), int(profile["max_hp"]), martial_arts)
 
+	var bonuses: Dictionary = state.get("bonuses", {})
+	var hp := PLAYER_MAX_HP + int(bonuses.get("hp", 0))
 	var session: Dictionary = {
 		"companion_id": companion_id,
 		"round": 1,
@@ -253,8 +255,9 @@ static func start_spar(companion_id: String, state: Dictionary, npcs: Dictionary
 		"available_actions": actions,
 		"player": {
 			"name": player_name,
-			"hp": PLAYER_MAX_HP,
-			"max_hp": PLAYER_MAX_HP,
+			"hp": hp,
+			"max_hp": hp,
+			"posture_bonus": int(bonuses.get("posture", 0)),
 			"posture": PLAYER_MAX_POSTURE,
 			"max_posture": PLAYER_MAX_POSTURE,
 			"defense": PLAYER_DEFENSE,
@@ -315,6 +318,7 @@ static func step_spar(session: Dictionary, action_id: String, martial_arts: Dict
 		logs.append("第 %d 回合：%s沉气守势，静待来招（架势回复至 %d）。" % [round_num, str(player["name"]), int(player["posture"])])
 	else:
 		var skill: Dictionary = _resolve_player_skill(action_id, martial_arts)
+		skill.posture += int(player.get("posture_bonus", 0))
 		var eff_angle: String = angle
 		if action_id == "skill_boyu" and eff_angle == "front":
 			eff_angle = "flank"

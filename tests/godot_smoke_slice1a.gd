@@ -43,7 +43,7 @@ func _run_all() -> void:
 	var src: String = str(dl.get("data_source"))
 	print("DATA_SOURCE=" + src)
 	_assert(src == "generated_json", "DataLoader 未使用 generated_json，当前为: " + src)
-	_assert((dl.get("martial_arts") as Dictionary).size() == 12, "martial_arts 数量不为 12")
+	_assert((dl.get("martial_arts") as Dictionary).size() == 14, "martial_arts 应有 12 项武学与 2 项追击")
 	_assert((dl.get("meridians") as Array).size() == 12, "meridians 数量不为 12")
 	_assert((dl.get("npcs") as Dictionary).size() >= 12, "npcs 数量不足 12")
 	_assert((dl.get("dialogues") as Dictionary).size() >= 14, "dialogues 数量不足 14")

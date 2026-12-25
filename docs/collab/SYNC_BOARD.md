@@ -2,10 +2,10 @@
 
 > **规则**：开工前先认领任务并登记**活跃文件锁**；完工后更新状态、释放锁，并在 [HANDOFF_LOG.md](./HANDOFF_LOG.md) 追加交接记录。详细规范见根目录 [AGENTS.md](../../AGENTS.md)。
 
-- **当前阶段**　Phase 1 · 序章两线、战斗时钟、赠礼与切磋已联调。下一节点聚焦验证余项和客栈街样板范围，按[节点测试流程](WINDOWS_TEST.md)安排 Windows 验证，开发期关闭 UU。
-- **最后更新**　2026-12-25 20:58（Codex）
-- **开发主导**　Codex 统筹开发与集成，Antigravity 继续工程和场景，独立监督并在其会话向用户汇报。用户已明确开工。
-- **当前决策**　`ADR-001`（Godot 4.8-stable + 强类型 GDScript + JSON + Python 3）、`ADR-003`（MVP 范围/剧情平衡/占位先跑通/个人非商用）、`ADR-005`（Slice 1a → 1b）已全部 `Accepted`。分工更新见 `ADR-007`，创作方向见 `ADR-008`。
+- **当前阶段**　Phase 1 · 序章两线、伞摊伏笔、同伴追击和首层经脉已接入。街景独立评审。优先排查入战及走街长帧，Windows 验收见[实机测试单](XIAOC.md)。
+- **最后更新**　2026-12-25 21:50（Codex）
+- **开发主导**　Codex 统筹开发与集成，AA 负责客栈街样板，独立监督并在其会话向用户汇报。Windows 端 Codex 称小C，用户负责输入指令。Windows 任务由 GitHub 同步，先看 [小C 当前任务](XIAOC.md)。
+- **当前决策**　`ADR-001`（Godot 4.8-stable + 强类型 GDScript + JSON + Python 3）、`ADR-003`（MVP 范围/剧情平衡/占位先跑通/个人非商用）、`ADR-005`（Slice 1a → 1b）已全部 `Accepted`。分工更新见 `ADR-007`，最新人物、战斗和 Windows 要求见 `ADR-011`。
 
 ---
 
@@ -65,17 +65,23 @@
 | `R1-01` | 独立监督 Codex 的文档与实现，直接向用户汇报 | Antigravity | `DONE` | — | 首份报告见 [`ANTIGRAVITY_REPORT.md`](./ANTIGRAVITY_REPORT.md)，已直接向用户汇报（后续持续复核） |
 | `T1-12` | 陶记客栈街样板方案评审 | Codex / Antigravity | `DONE` | `T1-08` | 双方已完成[文字评议](../05_美术与叙事方向.md)，正式美术另验。 |
 | `T1-13` | 雁回渡的选船前对话与分支回访 | Codex | `DONE` | `T1-11` | 实际点击触发对白，确认后选船，保留选船前存档与奖励逻辑 |
-| `T1-14` | 陶记客栈街美术样板 | Codex / Antigravity | `TODO` | `T1-12` | 先确认制作清单。四张同机位对照、走动短片、720p 和 1080p 可读性测试，用户确认方向后再量产。 |
+| `T1-14` | 陶记客栈街美术样板 | Codex / AA | `REVIEW` | `T1-12` | 已授权独立样板，先看实拍。四张同机位对照、走动短片、720p 和 1080p 可读性测试，用户确认方向后再量产。 |
 | `T1-15` | 序章首轮 Windows 验证 | Codex | `DONE` | `T1-11` | `3402b82` 在 Windows 10 通过双线自动测试、重启读档和图形启动。键鼠全流程与 Windows 11 留在 T1-10。 |
 | `T1-07b` | 同伴切磋、请教与存档接入 | Codex | `DONE` | `T1-03` | 沿用现有对话及选项，兼容旧档 |
 | `T1-07a` | 同伴切磋与请教纯逻辑及无头测试（苏晚晴/陆铮） | Antigravity | `DONE` | `T1-04` | 复用 `combat_math`，覆盖观察/切磋输赢/请教门槛/仅首次获益/旧档兼容，`COMPANION_TRAINING_PASS checks=41`（优先读取 `res://generated/data/`） |
 | `T1-06a` | 双模式战斗时钟纯逻辑 `CombatController` 与边界单测 | Antigravity | `DONE` | `T1-04`, `T1-05` | 无 Node/Autoload 依赖，覆盖 ATB/同刻顺序/梆声挂起/990→1000/第四声边界/手控与 AI 路由，`COMBAT_CONTROLLER_PASS checks=86` |
 | `T1-07c` | 同伴赠礼纯逻辑与无头单测（`item_needle_case`/`item_spear_tassel`） | Antigravity | `DONE` | `T1-03`, `T1-07a` | 保护全部 6 件剧情物，防重复/无物/错送/绕过还枪与切磋，返回 `state_delta`，`COMPANION_GIFTS_PASS checks=51` |
-| `T1-14a` | 陶记客栈街制作清单与验收标准文档 | Antigravity | `DONE` | `T1-12` | 已交付 [`docs/06_陶记客栈街制作清单.md`](../06_陶记客栈街制作清单.md)，全部资产/四图/短片均标 `未制作` |
+| `T1-14a` | 陶记客栈街制作清单与验收标准文档 | Antigravity | `DONE` | `T1-12` | 已交付 [`docs/06_陶记客栈街制作清单.md`](../06_陶记客栈街制作清单.md)，现已更新制作进度 |
 | `T1-16a` | 青溪镇可见性与物理键位无头回归脚本及独立复核报告 | Antigravity | `DONE` | `T1-08` | `TOWN_VISIBILITY_PASS checks=34`（隔离工程实测），复核结论已写入 [`ANTIGRAVITY_REPORT.md`](./ANTIGRAVITY_REPORT.md) |
 | `T1-16b` | 抽离 `tests/town_scenarios.gd` 供 Windows 探针复用 | Antigravity | `DONE` | `T1-16a` | `TOWN_VISIBILITY_PASS checks=34`、`CHAIN_PASS town_checks=34 ferry_runs=8 ferry_dialogs=8`（无残余节点/输入） |
 | `T1-17` | 按节点交付，按需传包 | Codex | `DONE` | `T1-15` | 开发期关闭远控，测试节点只传包，用户输入和测试 |
 | `T1-06b` | 战斗时钟与场景接入 | Codex | `DONE` | `T1-06a` | 手动/自动截流一致，苏晚晴照顾伤者，末梆边界测试通过 |
 | `T1-07d` | 两件赠礼、领取和存档 | Codex | `DONE` | `T1-07c` | 送礼一次，保护任务道具，旧档迁移 |
 | `T1-16c` | 镇口遮挡修复、城镇检查并入验证包 | Codex | `DONE` | `T1-16b` | 本机两次启动导出资源，各 34 项城镇检查，Windows 复测待安排 |
-| `T1-18` | 下次 Windows 节点复测 | Codex / 用户 | `TODO` | `T1-17` | 仅按需传包，传完退出，用户输入测试指令。复核镇口、投影、键鼠、切磋与读档。 |
+| `T1-18` | 下次 Windows 节点复测 | 小C / 用户 | `TODO` | `T1-17` | GitHub 派单，优先用 Windows 已拉取的仓库。按[小C 测试单](XIAOC.md)实测稳定 60 帧、输入、同伴追击与声音。 |
+| `T1-14b` | 陶记客栈街独立美术样板工程与渲染出图（`art/taoji/`） | AA | `REVIEW` | `T1-14a` | 已交付独立 Godot 4.8 工程与 8 张 1280×720 实机图（Shot-01~04、收伞、低画质对照）及 15s 自动播放入口，待用户审阅 |
+| `T1-19` | 扣碗收伞、渡口应对、分段回访、首层经脉 | Codex | `DONE` | `T1-13`、`T1-07d` | 两线实测，旧档可用，收益不重复 |
+| `T1-14c` | 缺口碗与拓印精修 | AA | `REVIEW` | `T1-14b` | 已单独封存，按新要求不再扩展高模 |
+| `T1-14d` | 轻量客栈街、像素道具、帧时对照 | Codex / AA | `REVIEW` | `T1-14b` | 480×270 独立街景与成年比例像素图集，已接入主角、同伴、敌人和线索道具 |
+| `T1-20` | 两船追击、破防演出、短音效和实机帧时探针 | Codex | `REVIEW` | `T1-19` | 本机跑完两船，Windows 尚未实测。继续查首入渡口长帧。 |
+| `T1-21` | 角色动机与战斗复核 | AA | `TODO` | `T1-20` | 额度恢复后先核对已派任务，避免重复。角色设定与演出审查优先，停止大头短身稿。 |

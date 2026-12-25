@@ -40,7 +40,13 @@
     "speaker_id": "",
     "speaker_name": "旁白",
     "lines": [
-      "陶掌柜笑了一声。笑声还在，他手里的白碗已经倒扣在窗台上。",
+      "陶掌柜笑了一声。笑声还在，他手里的白碗已经倒扣在窗台上。"
+    ]
+  },
+  "e02_fold": {
+    "speaker_id": "",
+    "speaker_name": "旁白",
+    "lines": [
       "街对面，油纸伞一收。棚下那人连钱匣都没拿。"
     ]
   },
@@ -57,7 +63,21 @@
     "speaker_name": "旁白",
     "lines": [
       "檐沟还在滴水。伞架底下留着一圈干地，几片黑漆薄得像鱼鳞。",
-      "一串湿脚印踩过干地，往东去了。每隔两步，就有一道木匣磕地的凹痕。"
+      "一串湿脚印往东去了。右脚印总比左脚浅，旁边隔两步便多一道磕痕。"
+    ]
+  },
+  "e03_trace": {
+    "speaker_id": "mc_shen",
+    "speaker_name": "{player_name}",
+    "lines": [
+      "钱匣还在凳子底下。那他拖走的，是哪一只匣子？"
+    ]
+  },
+  "e03_empty": {
+    "speaker_id": "",
+    "speaker_name": "旁白",
+    "lines": [
+      "一文钱还嵌在凳缝里。雨水漫过那圈干地，脚印已经冲没了。"
     ]
   },
   "e04_ambush_jade": {
@@ -90,6 +110,36 @@
     "speaker_name": "船娘秦婆",
     "lines": [
       "上游过滩就是医馆。下游那只黑篷船，眼看要钻进芦花荡了。你们四个，倒跟我说说，这一条船怎么分？"
+    ]
+  },
+  "e05_recognize": {
+    "speaker_id": "mc_shen",
+    "speaker_name": "{player_name}",
+    "lines": [
+      "秦婆，黑篷船边上，右脚不敢落地的那个。",
+      "我认得他。陶掌柜一扣碗，他就收了伞。瞧，那只匣子又磕地了。"
+    ]
+  },
+  "e05_pole": {
+    "speaker_id": "npc_qin",
+    "speaker_name": "船娘秦婆",
+    "lines": [
+      "他一抬手，芦苇里就有弩尖冒出来。",
+      "我这一篙，能挑起湿篷挡一箭，也能勾他匣上的绳扣。只够一下，你说往哪儿使？"
+    ]
+  },
+  "e05_canvas": {
+    "speaker_id": "npc_qin",
+    "speaker_name": "船娘秦婆",
+    "lines": [
+      "都低头。篷子才补的，回头记得赔我块布。"
+    ]
+  },
+  "e05_rope": {
+    "speaker_id": "npc_qin",
+    "speaker_name": "船娘秦婆",
+    "lines": [
+      "瞧准他的右脚。脚尖一沾地，我就扯绳子。"
     ]
   },
   "e05_herb": {
@@ -147,6 +197,34 @@
       "{player_name}，接桨。趁潮水还肯听咱们的，船头朝哪边？"
     ]
   },
+  "e08_rescue_lu": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "我去数过了，少了三条船。你先进去，掌柜的还不知道人救回来了。"
+    ]
+  },
+  "e08_rescue_su": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "阿九刚才还喊饿，闻见葱油味，倒不肯进门了。你去叫掌柜的少搁些辣。"
+    ]
+  },
+  "e08_ledger_lu": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "这纸一揭就烂。劳你去问掌柜的，借块干净案板来。"
+    ]
+  },
+  "e08_ledger_su": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "人我送进医馆了。你去陶记，跟掌柜的说，那碗面先别下锅。"
+    ]
+  },
   "e09_report_rescue": {
     "speaker_id": "npc_ajiu",
     "speaker_name": "阿九",
@@ -171,6 +249,14 @@
     "speaker_name": "陶掌柜",
     "lines": [
       "脚钱？那可说好了，等你回来，连本带利一块儿结。"
+    ]
+  },
+  "e09_ajiu_after": {
+    "speaker_id": "npc_ajiu",
+    "speaker_name": "阿九",
+    "lines": [
+      "别学了。再敲两下，掌柜的又得给咱们下两碗。",
+      "……到了武当，记得等挑灯的来。"
     ]
   },
   "e09_rescue_lu": {
@@ -227,6 +313,14 @@
       "“若去竹林，顺着溪边红布条找找我遗落的药篓，带回来或许能让他醒一会儿。”"
     ]
   },
+  "q_herb_early": {
+    "speaker_id": "npc_xu",
+    "speaker_name": "许郎中",
+    "lines": [
+      "你来得正好。要是往东去，替我留心溪边的红布条，底下有我落的药篓。",
+      "里头的止血草还沾着露水，别捂坏了。"
+    ]
+  },
   "q_herb_collect": {
     "speaker_id": "",
     "speaker_name": "发现药篓",
@@ -259,6 +353,14 @@
       "陆铮从枪尖一路摸到枪尾。在第七道缺口上，拇指停了一下。",
       "“还好，都在。那年走镖，我靠这七道口子记着落在后头的人。”",
       "“{player_name}，想试试枪？咱们过上六招。你若能站稳了，我就教你拦这一江水。”"
+    ]
+  },
+  "q_spear_wait": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "陆铮摸到枪杆上第七道刻痕，松开了一直攥着的拳头。",
+      "“七道，没少。回头我教你一手横江拦。先去给掌柜的报个信，别叫他守着锅里那点水熬到天黑。”"
     ]
   },
   "practice_lu_ready": {

@@ -28,6 +28,9 @@ def test_runtime_copy(tmp_path, source):
 @pytest.mark.parametrize('table,keys,new', [
     ('martial_arts', ('skill_boyu', 'damage'), -1),
     ('meridians', (1, 'requires'), 'mer_atk_2'),
+    ('meridians', (0, 'bonus'), {'hp': 5}),
+    ('meridians', (0, 'bonus'), {'posture': 50}),
+    ('meridians', (1, 'bonus'), {'posture': 4}),
     ('npcs', ('ally_su', 'skills', 0), 'skill_missing'),
     ('dialogues', ('e01_letter_pickup', 'speaker_id'), 'npc_ghost'),
     ('dialogues', ('e01_letter_pickup', 'lines', 0), '{player_wrong}'),
@@ -63,7 +66,10 @@ def test_invalid_sync_preserves_last_good(source, tmp_path):
 
 def test_prologue_scope():
     t = validate()
-    assert len(t['martial_arts']) == len(t['meridians']) == 12
+    assert len(t['meridians']) == 12
+    assert len(t['martial_arts']) == 14
+    assert t['martial_arts']['assist_yinzhen']['range'] == 3
+    assert t['martial_arts']['assist_guojiang']['damage'] == 12
     assert sum(v['role'] == 'resident' for v in t['npcs'].values()) == 6
     assert sum(v['role'] == 'companion' for v in t['npcs'].values()) == 2
     assert {row['branch'] for row in t['meridians']} == set('攻防灵奇')

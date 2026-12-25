@@ -22,6 +22,8 @@ var quest_stage: String = "start"
 # start -> letter_received -> inn_delivered -> ambush_done -> ferry_chosen -> battle_won -> reported
 
 var ferry_choice: String = "" # "" | "rescue" | "ledger"
+# 只在本次战斗有效。重建战场时沿用，读取渡前档则重新选。
+var ferry_tactic: String = ""
 var combat_mode: String = "TURN_BASED" # "TURN_BASED" | "REAL_TIME"
 
 var flags: Dictionary = {}
@@ -47,6 +49,7 @@ func reset_new_game(custom_name: String = "沈清尘") -> void:
 	current_map = "qixi_town"
 	quest_stage = "start"
 	ferry_choice = ""
+	ferry_tactic = ""
 	combat_mode = "TURN_BASED"
 	flags = {
 		"umbrella_clue": false,
@@ -153,7 +156,8 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 		"q_herb_ask":
 			if not bool(flags["q_herb_done"]):
 				flags["q_herb_accepted"] = true
-				result["dialogue_ids"] = ["q_herb_ask"]
+				var early: bool = quest_stage in ["start", "letter_received", "inn_delivered"]
+				result["dialogue_ids"] = ["q_herb_early" if early else "q_herb_ask"]
 		"q_herb_collect":
 			if not bool(flags["q_herb_collected"]):
 				flags["q_herb_collected"] = true
@@ -180,7 +184,8 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 				_erase_item("item_repaired_spear")
 				var aff_lu: Dictionary = _grant_affection("ally_lu", 40)
 				result["affection_delta"] = [aff_lu]
-				result["dialogue_ids"] = ["q_spear_turnin"]
+				var late: bool = quest_stage == "battle_won" and DataLoader.dialogues.has("q_spear_wait")
+				result["dialogue_ids"] = ["q_spear_wait" if late else "q_spear_turnin"]
 		"mark_met_su":
 			result["affection_delta"] = _mark_met("ally_su")
 		"e09_town_report":
@@ -193,7 +198,9 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 	return result
 
 
-func choose_ferry_route(choice: String) -> Dictionary:
+func choose_ferry_route(choice: String, tactic: String = "") -> Dictionary:
+	if not tactic.is_empty() and (not flags.umbrella_clue or tactic not in ["canvas", "rope"]):
+		return {"ok": false, "error_code": "INVALID_FERRY_TACTIC"}
 	if choice != "rescue" and choice != "ledger":
 		return {"ok": false, "error_code": "INVALID_CHOICE"}
 	if quest_stage != "ambush_done":
@@ -206,6 +213,7 @@ func choose_ferry_route(choice: String) -> Dictionary:
 	if not bool(auto_res.get("ok", false)):
 		return {"ok": false, "error_code": "AUTO_SAVE_FAILED", "auto_save_result": auto_res}
 	ferry_choice = choice
+	ferry_tactic = tactic
 	quest_stage = "ferry_chosen"
 	_mark_met("ally_su")
 	_mark_met("ally_lu")
@@ -227,6 +235,7 @@ func complete_ferry_battle(route: String, won: bool) -> Dictionary:
 		# 失败不得写任何永久奖励或推进阶段（F05）
 		return {"ok": true, "won": false, "permanent_changed": false}
 	if quest_stage == "ferry_chosen":
+		ferry_tactic = ""
 		quest_stage = "battle_won"
 		EventBus.state_changed.emit()
 	return {"ok": true, "won": true, "quest_stage": quest_stage}
@@ -322,6 +331,18 @@ func reset_meridians() -> Dictionary:
 	return {"ok": true, "refunded": refund, "cultivation_points": cultivation_points}
 
 
+## 只在开战时读取当前点亮的经脉，避免读档、洗点或切换模式重复加成。
+func meridian_bonuses() -> Dictionary:
+	var bonuses := {"hp": 0, "move": 0, "heal": 0, "posture": 0}
+	for node: Dictionary in DataLoader.meridians:
+		if node.id in unlocked_meridians:
+			var bonus: Dictionary = node.get("bonus", {})
+			for stat: String in bonus:
+				if bonuses.has(stat):
+					bonuses[stat] += int(bonus[stat])
+	return bonuses
+
+
 ## Training exchanges live only in this scene. Keep win and teaching flags in saves.
 func _training_state() -> Dictionary:
 	return {"flags": flags, "quest_stage": quest_stage, "affection": affection,
@@ -362,7 +383,9 @@ func give_gift(actor_id: String, item_id: String) -> Dictionary:
 func begin_training(actor_id: String) -> Dictionary:
 	if not _can_train_here(actor_id):
 		return {"ok": false, "error_code": "TRAINING_UNAVAILABLE"}
-	return Training.start_spar(actor_id, _training_state(), DataLoader.npcs, DataLoader.martial_arts)
+	var state := _training_state()
+	state["bonuses"] = meridian_bonuses()
+	return Training.start_spar(actor_id, state, DataLoader.npcs, DataLoader.martial_arts)
 
 
 func play_training_move(session: Dictionary, action: String) -> Dictionary:
@@ -543,6 +566,7 @@ func load_slot(slot_id: String) -> Dictionary:
 	current_map = str(data.get("current_map", "qixi_town"))
 	quest_stage = str(data.get("quest_stage", "start"))
 	ferry_choice = str(data.get("ferry_choice", ""))
+	ferry_tactic = ""
 	combat_mode = str(data.get("combat_mode", "TURN_BASED"))
 	if typeof(data.get("flags")) == TYPE_DICTIONARY:
 		flags = (data["flags"] as Dictionary).duplicate(true)

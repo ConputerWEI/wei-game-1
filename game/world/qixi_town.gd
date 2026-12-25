@@ -15,6 +15,9 @@ var _actors: Dictionary = {}
 var _props: Dictionary = {}
 var _nearest_interactable: Dictionary = {}
 var _input_locked: bool = false
+var _last_player := Vector3.INF
+var _last_view := Vector2.ZERO
+var _inn_beat: String = ""
 var _prompt_label: Label
 var _sign_labels: Array[Label3D] = []
 const GATE_SPAWN := Vector3(-9.6, 0.0, 2.3)
@@ -33,6 +36,10 @@ func _ready() -> void:
 
 func set_input_locked(locked: bool) -> void:
 	_input_locked = locked
+	_last_player = Vector3.INF
+	if locked and player_actor != null:
+		player_body.velocity = Vector3.ZERO
+		player_actor.walk(Vector3.ZERO, 0.0)
 	if _prompt_label != null and locked:
 		_prompt_label.visible = false
 
@@ -50,6 +57,7 @@ func place_player_at(spawn_id: String) -> void:
 
 
 func refresh_from_state() -> void:
+	_last_player = Vector3.INF
 	if player_actor != null:
 		player_actor.set_display_name(GameState.player_name)
 
@@ -60,6 +68,11 @@ func refresh_from_state() -> void:
 	var chen_awake: bool = bool(props.get("chen_awake", false))
 	var ajiu_in_inn: bool = bool(props.get("ajiu_in_inn", false))
 
+	# 送信已结算，演出临时覆盖显示。存档只保留最终道具状态。
+	if not _inn_beat.is_empty():
+		bowl_state = "empty" if _inn_beat == "letter" else "inverted"
+		umbrella_empty = _inn_beat == "fold"
+	(_props["bowl_inverted"] as Node3D).visible = bowl_state == "inverted"
 	# 白碗状态（空 -> 倒扣/破碎 -> 守渡线缺口白碗归还）
 	(_props["bowl_broken"] as Node3D).visible = (bowl_state == "broken")
 	(_props["bowl_chipped"] as Node3D).visible = (bowl_state == "returned_chipped")
@@ -130,17 +143,27 @@ func _physics_process(delta: float) -> void:
 			player_body.velocity = Vector3(input_vec.x * MOVE_SPEED, 0.0, input_vec.y * MOVE_SPEED)
 		else:
 			player_body.velocity = Vector3.ZERO
-		player_body.move_and_slide()
+			if player_actor.sprite.frame != Hd2dActor.FRAMES.mc_shen:
+				player_actor.walk(Vector3.ZERO, delta)
+		if not player_body.velocity.is_zero_approx():
+			player_body.move_and_slide()
+			player_actor.walk(player_body.velocity, delta)
 		player_body.position.x = clampf(player_body.position.x, -14.2, 13.8)
 		player_body.position.z = clampf(player_body.position.z, -5.2, 8.6)
 		player_body.position.y = 0.0
 
-	if camera != null:
-		var target_cam: Vector3 = player_body.position + Vector3(0.0, 8.6, 11.4)
-		camera.position = camera.position.lerp(target_cam, minf(1.0, delta * 5.2))
-		camera.look_at(player_body.position + Vector3(0.0, 0.8, -0.4), Vector3.UP)
-
-	_update_nearest_interactable()
+	var target_cam := player_body.position + Vector3(0.0, 8.6, 11.4)
+	var view := get_viewport().get_visible_rect().size
+	if _last_player == player_body.position and view == _last_view and camera.position == target_cam:
+		return
+	if _last_player != player_body.position:
+		_last_player = player_body.position
+		_update_nearest_interactable()
+	_last_view = view
+	camera.position = camera.position.lerp(target_cam, minf(1.0, delta * 5.2))
+	if camera.position.distance_squared_to(target_cam) < 0.000001:
+		camera.position = target_cam
+	camera.look_at(player_body.position + Vector3(0.0, 0.8, -0.4), Vector3.UP)
 	_update_scene_text()
 
 
@@ -184,15 +207,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _update_nearest_interactable() -> void:
 	var best: Dictionary = {}
-	var best_dist: float = INTERACT_RANGE
+	var best_dist: float = INTERACT_RANGE * INTERACT_RANGE
 	for entry: Dictionary in _interactables:
 		var node: Node3D = entry["node"] as Node3D
 		if node == null or not node.visible:
 			continue
-		var d: float = player_body.global_position.distance_to(node.global_position)
+		var d: float = player_body.global_position.distance_squared_to(node.global_position)
 		if d < best_dist:
 			best_dist = d
 			best = entry
+	if best == _nearest_interactable and _prompt_label.visible == (not best.is_empty() and not _input_locked):
+		return
 	_nearest_interactable = best
 
 	for key: Variant in _actors.keys():
@@ -214,7 +239,7 @@ func _trigger_interaction(entry: Dictionary) -> void:
 			if GameState.quest_stage == "start":
 				_play_event("e01_letter_pickup")
 			elif GameState.quest_stage == "reported" and GameState.ferry_choice == "rescue":
-				EventBus.dialogue_requested.emit(DataLoader.get_dialogue("e09_report_rescue", GameState.get_dialogue_vars()))
+				_town_line("e09_ajiu_after", "阿九", "碗留给你，面归我。")
 			else:
 				_say("阿九", "“慢点走……有人盯着这条街，快把信交给陶掌柜。”")
 		"npc_tao":
@@ -229,6 +254,8 @@ func _trigger_interaction(entry: Dictionary) -> void:
 		"clue_umbrella", "umbrella_stall":
 			if GameState.quest_stage in ["inn_delivered", "ambush_done", "ferry_chosen"]:
 				_play_event("e03_umbrella_clue")
+			elif GameState.quest_stage in ["battle_won", "reported"]:
+				_town_line("e03_empty", "旁白", "伞摊空了。")
 			else:
 				_say("伞贩", "伞贩压低斗笠，一言不发地擦着黑漆伞骨。")
 		"npc_chen":
@@ -289,7 +316,17 @@ func _trigger_interaction(entry: Dictionary) -> void:
 				EventBus.scene_change_requested.emit("world_map_mini", "")
 
 
+func _town_line(key: String, speaker: String, fallback: String) -> void:
+	if DataLoader.dialogues.has(key):
+		EventBus.dialogue_requested.emit(DataLoader.get_dialogue(key, GameState.get_dialogue_vars()))
+	else:
+		_say(speaker, fallback)
+
+
 func _play_ferry_return(who: String) -> bool:
+	if GameState.quest_stage == "battle_won":
+		_town_line("e08_%s_%s" % [GameState.ferry_choice, who], "陆铮" if who == "lu" else "苏晚晴", "先去陶记报个信吧。")
+		return true
 	if GameState.quest_stage != "reported":
 		return false
 	var key: String = "e09_%s_%s" % [GameState.ferry_choice, who]
@@ -379,16 +416,31 @@ func _practice_move(session: Dictionary, action: String) -> void:
 		_training_round(result.session)
 
 
+func _show_inn_beat(beat: String) -> void:
+	_inn_beat = beat
+	refresh_from_state()
+
+
 func _play_event(event_id: String) -> void:
 	var res: Dictionary = GameState.submit_scene_event(event_id)
 	var ids: Array = res.get("dialogue_ids", [])
 	if DataLoader.data_source == "generated_json" and not ids.is_empty():
 		if event_id == "e02_inn_delivery":
-			ids.append_array(["e02_fee", "e02_debt", "e02_jest", "e02_signal", "e02_warning"])
+			ids.append_array(["e02_fee", "e02_debt", "e02_jest", "e02_signal", "e02_fold", "e02_warning"])
+		elif event_id == "e03_umbrella_clue":
+			ids.append("e03_trace")
 		elif event_id == "e04_ambush_jade":
 			ids.append("e04_escort")
 	if not ids.is_empty():
 		var payload := {"dialogue_ids": ids}
+		if "e02_fold" in ids:
+			payload.cues = {
+				"e02_inn_delivery": _show_inn_beat.bind("letter"),
+				"e02_signal": _show_inn_beat.bind("bowl"),
+				"e02_fold": _show_inn_beat.bind("fold"),
+				"e02_warning": _show_inn_beat.bind("")
+			}
+			payload.on_finish = _show_inn_beat.bind("")
 		if event_id == "q_spear_turnin" and DataLoader.data_source == "generated_json" and GameState.quest_stage in ["ambush_done", "reported"]:
 			payload.choices = _practice_choices("ally_lu")
 		EventBus.dialogue_requested.emit(payload)
@@ -411,12 +463,9 @@ func _build_environment() -> void:
 	env.ambient_light_color = Color(0.76, 0.78, 0.74)
 	env.ambient_light_energy = 0.65
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.glow_enabled = true
-	env.glow_intensity = 0.35
-	env.glow_bloom = 0.12
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.76, 0.80, 0.78)
-	env.fog_density = 0.012
+	env.fog_density = 0.002
 	env_node.environment = env
 	add_child(env_node)
 
@@ -424,7 +473,6 @@ func _build_environment() -> void:
 	sun.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
 	sun.light_color = Color(1.0, 0.93, 0.80)
 	sun.light_energy = 1.45
-	sun.shadow_enabled = true
 	add_child(sun)
 
 	camera = Camera3D.new()
@@ -478,6 +526,8 @@ func _build_ground_and_buildings() -> void:
 	_interactables.append({"id": "umbrella_stall", "node": stall_anchor, "prompt": "查看伞贩摊位"})
 
 	# 客栈窗台物件（碎碗、缺口白碗、洛阳拓印）
+	_props["bowl_inverted"] = _make_prop_sprite("bowl_inverted", Vector3(-0.6, 0.65, -2.0))
+	add_child(_props["bowl_inverted"])
 	_props["bowl_broken"] = _make_prop_sprite("bowl_broken", Vector3(-0.6, 0.45, -2.0))
 	_props["bowl_chipped"] = _make_prop_sprite("bowl_chipped", Vector3(-0.6, 0.65, -2.0))
 	_props["rubbing"] = _make_prop_sprite("rubbing", Vector3(0.8, 0.65, -2.0))
@@ -605,7 +655,13 @@ func _make_signpost(title: String, pos: Vector3) -> Node3D:
 
 func _make_prop_sprite(kind: String, pos: Vector3) -> Sprite3D:
 	var sp: Sprite3D = Sprite3D.new()
-	sp.texture = PixelSpriteFactory.get_prop_texture(kind)
+	var frame := ["bowl_broken", "bowl_chipped", "rubbing"].find(kind)
+	if frame >= 0:
+		sp.texture = preload("res://world/inn_props.png")
+		sp.hframes = 3
+		sp.frame = frame
+	else:
+		sp.texture = PixelSpriteFactory.get_prop_texture(kind)
 	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	sp.pixel_size = 0.048

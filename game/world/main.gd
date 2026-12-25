@@ -3,9 +3,9 @@ extends Node
 ## 游戏根场景控制器：统一管理场景切换、标题开局改名、HUD、对白框、渡口二选一、队伍经脉与存档面板。
 
 const SCENE_PATHS: Dictionary = {
-	"qixi_town": "res://world/qixi_town.tscn",
-	"qixi_bamboo": "res://world/qixi_bamboo.tscn",
-	"world_map_mini": "res://world/world_map_mini.tscn"
+	"qixi_town": preload("res://world/qixi_town.tscn"),
+	"qixi_bamboo": preload("res://world/qixi_bamboo.tscn"),
+	"world_map_mini": preload("res://world/world_map_mini.tscn")
 }
 
 var _world_container: Node
@@ -25,10 +25,12 @@ var _dlg_text: Label
 var _dlg_btn_box: HBoxContainer
 var _dlg_lines: Array[String] = []
 var _dlg_speakers: Array[String] = []
+var _dlg_cues: Dictionary[int, Callable] = {}
 var _dlg_finished: Callable
 var _dlg_index: int = 0
 var _dlg_choices: Array = []
 
+var _ferry_tactic: String = ""
 var _ferry_modal: PanelContainer
 var _party_modal: PanelContainer
 var _party_body: VBoxContainer
@@ -47,6 +49,8 @@ func _ready() -> void:
 	_switch_scene("qixi_town", "gate")
 	_set_active_scene_locked(true)
 	_refresh_hud()
+	if "--perf-probe" in OS.get_cmdline_user_args():
+		add_child(preload("res://world/perf_probe.gd").new())
 
 
 func _process(delta: float) -> void:
@@ -98,9 +102,10 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 	if not SCENE_PATHS.has(scene_id):
 		return
 	if _current_scene != null:
+		_world_container.remove_child(_current_scene)
 		_current_scene.queue_free()
 		_current_scene = null
-	var packed: PackedScene = load(str(SCENE_PATHS[scene_id])) as PackedScene
+	var packed: PackedScene = SCENE_PATHS[scene_id] as PackedScene
 	if packed == null:
 		return
 	_current_scene = packed.instantiate()
@@ -152,11 +157,15 @@ func _on_dialogue_requested(payload: Dictionary) -> void:
 	# 事件可以连着发多段对白。沿用同一个对话框，每句保留自己的说话人。
 	_dlg_lines.clear()
 	_dlg_speakers.clear()
+	_dlg_cues.clear()
+	var cues: Dictionary = payload.get("cues", {})
 	var dialogue_ids: Array = payload.get("dialogue_ids", [])
 	if dialogue_ids.is_empty():
 		_append_lines(payload)
 	else:
 		for id: String in dialogue_ids:
+			if cues.has(id):
+				_dlg_cues[_dlg_lines.size()] = cues[id]
 			_append_lines(DataLoader.get_dialogue(id, GameState.get_dialogue_vars()))
 	if _dlg_lines.is_empty():
 		return
@@ -175,6 +184,8 @@ func _append_lines(block: Dictionary) -> void:
 
 
 func _render_dialogue_line() -> void:
+	if _dlg_cues.has(_dlg_index) and _dlg_cues[_dlg_index].is_valid():
+		_dlg_cues[_dlg_index].call()
 	_dlg_speaker.text = _dlg_speakers[_dlg_index]
 	_dlg_text.text = _dlg_lines[_dlg_index]
 	for child: Node in _dlg_btn_box.get_children():
@@ -217,6 +228,7 @@ func _close_dialogue() -> void:
 	if not _dlg_panel.visible:
 		return
 	var finish: Callable = _dlg_finished
+	_dlg_cues.clear()
 	_dlg_finished = Callable()
 	_dlg_panel.visible = false
 	_set_active_scene_locked(false)
@@ -230,7 +242,25 @@ func _begin_ferry_dialogue() -> void:
 	if GameState.quest_stage != "ambush_done":
 		_open_ferry_modal()
 		return
-	var ids: Array[String] = ["e05_ferry_intro"]
+	_ferry_tactic = ""
+	if GameState.flags.umbrella_clue and DataLoader.dialogues.has("e05_pole"):
+		_on_dialogue_requested({
+			"dialogue_ids": ["e05_recognize", "e05_pole"],
+			"choices": [
+				{"label": "挑篷 · 挡下首箭", "action": _continue_ferry.bind("canvas")},
+				{"label": "勾绳 · 押匣人架势 -10", "action": _continue_ferry.bind("rope")}
+			]
+		})
+	else:
+		_continue_ferry("")
+
+
+func _continue_ferry(tactic: String) -> void:
+	_ferry_tactic = tactic
+	var ids: Array[String] = []
+	if not tactic.is_empty():
+		ids.append("e05_" + tactic)
+	ids.append("e05_ferry_intro")
 	# 内置旧数据只有合并版对白。正式表按人物和支线状态分别选句。
 	if DataLoader.data_source == "generated_json":
 		if GameState.flags.q_herb_done:
@@ -254,7 +284,7 @@ func _open_ferry_modal() -> void:
 
 
 func _select_ferry_route(choice: String) -> void:
-	var res: Dictionary = GameState.choose_ferry_route(choice)
+	var res: Dictionary = GameState.choose_ferry_route(choice, _ferry_tactic)
 	_ferry_modal.visible = false
 	if not bool(res.get("ok", false)):
 		_show_toast("选船失败：" + str(res.get("error_code", "")))

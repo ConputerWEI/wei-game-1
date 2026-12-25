@@ -3,6 +3,7 @@ extends RefCounted
 var root: Window
 var runs := 0
 var dialogues := 0
+var preparations := 0
 var tactics_done := false
 var training_done := false
 
@@ -32,16 +33,18 @@ func run(window: Window) -> void:
 		check(dl.get(table) == expected, "loaded table differs from JSON: " + table)
 	await _check_town_input()
 	_check_tactics()
+	_check_assists()
 	_check_training()
 	gs.reset_new_game()
 	for route: String in ["rescue", "ledger"]:
+		await _check_preparation(route)
 		for herb: bool in [false, true]:
 			for spear: bool in [false, true]:
 				await _check_ferry_dialogue(herb, spear, route)
 		for side: bool in [false, true]:
 			for live: bool in [false, true]:
 				_run_route(route, side, live)
-	check(runs == 8 and dialogues == 8 and tactics_done and training_done, "scenario count")
+	check(runs == 8 and dialogues == 8 and preparations == 4 and tactics_done and training_done, "scenario count")
 
 
 func _check_town_input() -> void:
@@ -53,21 +56,86 @@ func _check_town_input() -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = KEY_E
 	event.pressed = true
-	root.push_input(event)
+	_tap(event)
 	check(gs.quest_stage == "letter_received" and main._dlg_panel.visible, "E opens dialogue")
 	check(main._dlg_index == 0, "interaction skipped the first line")
 	event.physical_keycode = KEY_SPACE
-	root.push_input(event)
+	_tap(event)
 	check(main._dlg_index == 1 and main._dlg_panel.visible, "space advances one line")
 	main._open_save_modal()
 	check(not main._save_modal.visible, "do not open menus during dialogue")
 	main._close_dialogue()
+	var town: Node = main._current_scene
+	town._trigger_interaction({"id": "npc_xu"})
+	check("陈伯" not in str(main._dlg_lines) and gs.flags.q_herb_accepted, "no premature injury")
+	main._close_dialogue()
 	gs.set_player_name("林过江")
 	main._current_scene._trigger_interaction({"id": "npc_tao"})
 	check("林过江" in main._dlg_speakers and "陈伯" in main._dlg_speakers, "inn speaker labels")
+	var props: Dictionary = town._props
+	check(props.umbrella_canopy.visible and not props.bowl_inverted.visible and not props.bowl_broken.visible, "delivery starts before signal")
+	var beats: Array[String] = []
+	for i: int in range(main._dlg_lines.size()):
+		if props.bowl_inverted.visible:
+			beats.append("bowl" if props.umbrella_canopy.visible else "fold")
+		if props.bowl_broken.visible and not "break" in beats:
+			beats.append("break")
+		main._advance_dialogue()
+	check(beats == ["bowl", "fold", "break"] and not main._dlg_panel.visible, "inn cue order")
+	check(props.bowl_broken.visible and props.umbrella_scales.visible, "end of inn scene")
+	town._trigger_interaction({"id": "umbrella_stall"})
+	check(gs.flags.umbrella_clue and dl.dialogues.e03_trace.lines[0] in main._dlg_lines, "discover the second case")
 	main._close_dialogue()
 	main._current_scene._trigger_interaction({"id": "npc_chen"})
 	check("陆铮" in main._dlg_speakers and "苏晚晴" in str(main._dlg_lines), "escort introduced before dock")
+	main._close_dialogue()
+	town._trigger_interaction({"id": "npc_xu"})
+	check("陈伯" in str(main._dlg_lines), "Xu can now discuss Chen's injury")
+	main.free()
+
+
+func _check_preparation(route: String) -> void:
+	gs.reset_new_game()
+	var main: Node = load("res://world/main.tscn").instantiate()
+	root.add_child(main)
+	main._title_overlay.visible = false
+	for id: String in ["e01_letter_pickup", "e02_inn_delivery", "e03_umbrella_clue", "e04_ambush_jade"]:
+		gs.submit_scene_event(id)
+	main._switch_scene("qixi_bamboo", "")
+	await root.get_tree().process_frame
+	var battle: Node = main._current_scene
+	check(not gs.choose_ferry_route(route, "both").ok and gs.ferry_choice == "", "invalid combined tactic")
+	check(_press_button(battle._dock_ui, "秦婆"), "clue at dock")
+	check(main._dlg_text.text == dl.dialogues.e05_recognize.lines[0] and dl.dialogues.e05_pole.lines[0] in main._dlg_lines, "identify the peddler at the dock")
+	for cover: bool in [true, false]:
+		check(main._dlg_panel.visible and main._dlg_choices.size() == 2 and gs.ferry_choice == "", "choose one use for pole")
+		_choose(main, "挑篷" if cover else "勾绳")
+		check(not main._ferry_modal.visible and "阿九" in main._dlg_speakers, "crew still debates the route")
+		_choose(main, "知道了")
+		check(_press_button(main._ferry_modal, "选择守渡" if route == "rescue" else "选择截账"), "choose route after preparation")
+		check(gs.ferry_tactic == ("canvas" if cover else "rope"), "tactic committed with the boat")
+		main._switch_scene("qixi_bamboo", "")
+		await root.get_tree().process_frame
+		battle = main._current_scene
+		for attempt: int in range(2):
+			var bearer: Dictionary = battle._get_unit("enemy_bearer")
+			var victim: Dictionary = battle._get_unit("npc_ajiu" if route == "rescue" else "mc_shen")
+			var bow: Dictionary = battle._get_unit("enemy_crossbow")
+			var hit := 20 if route == "rescue" else 16
+			check(bearer.posture == (60 if cover else 50) and bearer.max_posture == 60, "rope once per try")
+			for shot: int in range(2):
+				var hp: int = victim.hp
+				battle._run_enemy_turn(bow)
+				check(bow.aiming and victim.hp == hp, "aim before shot")
+				battle._run_enemy_turn(bow)
+				check(not bow.aiming and victim.hp == hp - (0 if cover and shot == 0 else hit), "only first shot caught")
+			battle._finish_battle(false, "test")
+			if attempt == 0:
+				battle._btn_retry.pressed.emit()
+		preparations += 1
+		if cover:
+			battle._btn_reload_auto.pressed.emit()
+			check(gs.flags.umbrella_clue and gs.ferry_tactic.is_empty() and gs.cultivation_points == 0 and gs.quest_stage == "ambush_done", "reload retains clue only")
 	main.free()
 
 
@@ -118,10 +186,10 @@ func _run_route(route: String, side: bool, live: bool) -> void:
 		var tab: InputEventAction = InputEventAction.new()
 		tab.action = "toggle_combat_mode"
 		tab.pressed = true
-		root.push_input(tab)
+		_tap(tab)
 		check(gs.combat_mode == "REAL_TIME", context + "Tab selects live")
 		battle._finish_active_turn(battle._get_unit("mc_shen"))
-		root.push_input(tab)
+		_tap(tab)
 		battle._process(0.01)
 		check(battle._clock.active_unit_id == "ally", context + "no stall returning to turns")
 		battle.start_ferry_battle(route)
@@ -131,7 +199,7 @@ func _run_route(route: String, side: bool, live: bool) -> void:
 		for unit: Dictionary in battle._units:
 			if unit.team != "escort":
 				unit.atb = 990
-		root.push_input(tab)
+		_tap(tab)
 		battle._process(0.09)
 		check(battle._clock.active_unit_id == "mc_shen" and battle._clock.sim_steps == 100 and battle._clock.gong_count == 0, context + "990 + 10")
 	var hero_turn: int = 0
@@ -226,6 +294,7 @@ func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
 	main._switch_scene("qixi_bamboo", "")
 	await root.get_tree().process_frame
 	var bamboo: Node = main._current_scene
+	check(not gs.choose_ferry_route(route, "rope").ok and gs.ferry_choice == "", "cannot prepare without the clue")
 	check(_press_button(bamboo._dock_ui, "秦婆"), "dock conversation button")
 	var actors: Array[String] = []
 	var words: Array[String] = []
@@ -243,7 +312,7 @@ func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
 			var advance: InputEventAction = InputEventAction.new()
 			advance.action = "interact"
 			advance.pressed = true
-			root.push_input(advance)
+			_tap(advance)
 	check("苏晚晴" in actors and "陆铮" in actors and "阿九" in actors, "ferry speakers")
 	check("江小雨" in str(words) and "{player_name}" not in str(words), "ferry name")
 	for pair: Array in [["e05_herb", herb], ["e05_spear", spear]]:
@@ -257,10 +326,27 @@ func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
 	main._switch_scene("qixi_town", "inn")
 	await root.get_tree().process_frame
 	var town: Node = main._current_scene
+	for actor: String in ["su", "lu"]:
+		town._trigger_interaction({"id": "ally_" + actor})
+		var key := "e08_" + route + "_" + actor
+		check(main._dlg_text.text == dl.dialogues[key].lines[0] and main._dlg_choices.is_empty(), "before turn-in " + key)
+		main._close_dialogue()
+	if not spear and herb:
+		gs.submit_scene_event("q_spear_collect")
+		town._trigger_interaction({"id": "ally_lu"})
+		check(gs.flags.q_spear_done and main._dlg_text.text == dl.dialogues.q_spear_wait.lines[0] and main._dlg_choices.is_empty(), "late spear waits for inn report")
+		main._close_dialogue()
+	town._trigger_interaction({"id": "umbrella_stall"})
+	check(main._dlg_text.text == dl.dialogues.e03_empty.lines[0] and not gs.flags.umbrella_clue, "no late clue")
+	main._close_dialogue()
 	town._trigger_interaction({"id": "npc_tao"})
 	check(main._dlg_panel.visible and ("武当" in str(main._dlg_lines)) == (route == "rescue"), "inn clue")
 	check(("洛阳" in str(main._dlg_lines)) == (route == "ledger"), "inn rubbing")
 	main._close_dialogue()
+	if route == "rescue":
+		town._trigger_interaction({"id": "npc_ajiu"})
+		check(main._dlg_text.text == dl.dialogues.e09_ajiu_after.lines[0], "no repeated bowl scene")
+		main._close_dialogue()
 	for actor: String in ["su", "lu"]:
 		var key: String = "e09_" + route + "_" + actor
 		town._trigger_interaction({"id": "ally_" + actor})
@@ -339,7 +425,7 @@ func _choose(main: Node, label: String) -> void:
 		var event := InputEventAction.new()
 		event.action = "interact"
 		event.pressed = true
-		root.push_input(event)
+		_tap(event)
 	check(_press_button(main._dlg_btn_box, label), "choice " + label + " after " + main._dlg_text.text)
 
 
@@ -436,3 +522,44 @@ func _check_training() -> void:
 	file.close()
 	check(not gs.load_slot("future").ok and not gs.save_slot("future").ok, "protect newer saves")
 	training_done = true
+
+
+func _tap(event: InputEvent) -> void:
+	root.push_input(event)
+	var release: Variant = event.duplicate()
+	release.pressed = false
+	root.push_input(release)
+
+
+func _check_assists() -> void:
+	gs.reset_new_game()
+	var b: Node = load("res://world/qixi_bamboo.tscn").instantiate()
+	root.add_child(b)
+	b.start_ferry_battle("rescue")
+	var hook: Dictionary = b._get_unit("enemy_hook")
+	b._on_grid_cell_clicked(Vector2i(7, 4))
+	b._on_grid_cell_clicked(hook.cell)
+	check(not b._assist_ready and hook.posture == 10 and hook.hp == 37, "Su assists from three tiles across the bridge")
+	check(b._clock.active_unit_id == "ally", "assist does not consume ally command")
+	check(b._effects._active.size() == 2 and b._effects._active.back().kind == "assist", "distinct strike and assist")
+	b._try_assist(hook)
+	check(hook.hp == 37, "no duplicate assist")
+	b.start_ferry_battle("ledger")
+	var bearer: Dictionary = b._get_unit("enemy_bearer")
+	check(b._assist_ready and b._effects._active.is_empty(), "retry clears effects and resets assist")
+	b._try_assist(bearer)
+	check(b._assist_ready and bearer.hp == 140, "cannot assist from far away")
+	b._on_grid_cell_clicked(Vector2i(7, 4))
+	b._finish_active_turn(b._get_unit("mc_shen"))
+	b._on_grid_cell_clicked(Vector2i(6, 6))
+	b._finish_active_turn(b._get_unit("ally"))
+	b._on_grid_cell_clicked(Vector2i(8, 4))
+	b._skill_buttons.koumen.pressed.emit()
+	b._on_grid_cell_clicked(bearer.cell)
+	check(b._assist_ready and bearer.posture == 30, "Lu still at ford")
+	b._on_grid_cell_clicked(Vector2i(8, 5))
+	b._finish_active_turn(b._get_unit("ally"))
+	b._on_grid_cell_clicked(bearer.cell)
+	check(b._battle_over and not b._assist_ready and bearer.posture == 0, "Lu assists from far bank and breaks bearer")
+	check(b._effects._active.back().kind == "break", "guard break cue on finisher")
+	b.free()

@@ -6,7 +6,10 @@
     "name": "曲池 · 破锋",
     "cost": 1,
     "requires": "",
-    "effect": "削架势 +5"
+    "effect": "削架势 +5",
+    "bonus": {
+      "posture": 5
+    }
   },
   {
     "id": "mer_atk_2",
@@ -33,7 +36,10 @@
     "name": "足三里 · 固元",
     "cost": 1,
     "requires": "",
-    "effect": "气血上限 +10"
+    "effect": "气血上限 +10",
+    "bonus": {
+      "hp": 10
+    }
   },
   {
     "id": "mer_def_2",
@@ -60,7 +66,10 @@
     "name": "涌泉 · 轻澜",
     "cost": 1,
     "requires": "",
-    "effect": "移动 +1 格"
+    "effect": "移动 +1 格",
+    "bonus": {
+      "move": 1
+    }
   },
   {
     "id": "mer_agi_2",
@@ -87,7 +96,10 @@
     "name": "内关 · 济脉",
     "cost": 1,
     "requires": "",
-    "effect": "治疗量 +5"
+    "effect": "治疗量 +5",
+    "bonus": {
+      "heal": 5
+    }
   },
   {
     "id": "mer_odd_2",

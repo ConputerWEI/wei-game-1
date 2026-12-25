@@ -36,10 +36,10 @@ def run():
                                     timeout=180, encoding='utf8', errors='replace')
             if result.returncode or 'ERROR:' in result.stdout or (marker and marker not in result.stdout):
                 raise SystemExit(result.stdout[-5000:] + f'\nFailed: {args}')
-            print(marker or 'OK ' + ' '.join(args))
+            print(next((line for line in result.stdout.splitlines() if marker and marker in line), 'OK ' + ' '.join(args)))
         invoke(['--editor', '--quit'])
         invoke(['--quit-after', '8'])
-        for name in ('combat_rules', 'combat_controller', 'companion_training', 'companion_gifts'):
+        for name in ('combat_rules', 'combat_controller', 'companion_training', 'companion_gifts', 'meridian_integration'):
             invoke(['--script', str(ROOT / f'tests/{name}.gd')], name.upper() + '_PASS')
         invoke(['--script', str(ROOT / 'tests/godot_smoke_slice1a.gd')], 'SMOKE_SLICE1A_PASS')
         invoke(['--script', str(ROOT / 'tests/town_visibility.gd')], 'TOWN_VISIBILITY_PASS')
