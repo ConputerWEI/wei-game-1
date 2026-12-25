@@ -4,6 +4,9 @@ extends Node3D
 ## 坐标规则严格对齐 docs/03_序章_雁回渡.md：左上角 (1,1)，向右向下递增；
 ## 第 6 列为浅河，仅第 3 / 4 / 6 行可过（第 4 行近桥、第 6 行绕侧）。
 
+const Grid = preload("res://combat/battle_grid.gd")
+const Combat = preload("res://combat/combat_math.gd")
+var _grid: Grid
 var _grid_w: int = 12
 var _grid_h: int = 8
 const TILE_SIZE: float = 1.65
@@ -62,6 +65,11 @@ func _ready() -> void:
 		_crossings.clear()
 		for row: Variant in area.crossings:
 			_crossings.append(int(row))
+	var obstacles := {}
+	for y: int in range(1, _grid_h + 1):
+		if not _crossings.has(y):
+			obstacles[Vector2i(_river_col, y)] = true
+	_grid = Grid.new(Vector2i(_grid_w, _grid_h), obstacles)
 	_build_environment()
 	_build_dock_scene()
 	_build_battle_grid()
@@ -141,6 +149,7 @@ func _add_unit(id: String, display: String, team: String, cell: Vector2i, hp: in
 		"name": display,
 		"team": team,
 		"cell": cell,
+		"facing": Vector2i.LEFT if team == "enemy" else Vector2i.RIGHT,
 		"hp": hp,
 		"max_hp": max_hp,
 		"posture": posture,
@@ -262,7 +271,10 @@ func _on_grid_cell_clicked(cell: Vector2i) -> void:
 
 	# 点击可达空格 → 移动
 	if not _turn_moved and _reachable_cells.has(cell):
-		active["cell"] = cell
+		var route := _grid.path(active.cell, cell, _occupied())
+		if route.is_empty() or route.size() > MOVE_RANGE:
+			return
+		_walk(active, route, route.size())
 		_turn_moved = true
 		_reachable_cells.clear()
 		_hud_log.text = "%s 移至 (%d,%d)，请点击敌人/队友施展招式或待机。" % [str(active["name"]), cell.x, cell.y]
@@ -270,54 +282,59 @@ func _on_grid_cell_clicked(cell: Vector2i) -> void:
 
 
 func _execute_skill_on(attacker: Dictionary, target: Dictionary, skill_key: String) -> void:
-	var acell: Vector2i = attacker["cell"] as Vector2i
-	var tcell: Vector2i = target["cell"] as Vector2i
-	var dist: int = abs(acell.x - tcell.x) + abs(acell.y - tcell.y)
-
+	if _battle_over or not attacker.alive or not target.alive or attacker.id != _active_unit_id:
+		return
 	if skill_key == "heal":
-		if dist > 3 or str(target["team"]) == "enemy":
-			_hud_log.text = "续灯针仅能对 3 格内友方/阿九施展。"
+		if attacker.sprite_role != "ally_su":
+			_hud_log.text = "续灯针由苏晚晴施展。"
 			return
-		var new_hp: int = mini(int(target["max_hp"]), int(target["hp"]) + 25)
-		target["hp"] = new_hp
-		_hud_log.text = "%s 施展【续灯针】，为 %s 回复至 %d/%d 气血。" % [str(attacker["name"]), str(target["name"]), new_hp, int(target["max_hp"])]
+		if not _heal(attacker, target):
+			_hud_log.text = "请选择针法范围内的友方或阿九。"
+			return
 	else:
-		if str(target["team"]) != "enemy":
+		if target.team != "enemy":
 			_hud_log.text = "请选择敌方单位作为目标。"
 			return
-		var max_r: int = 1
-		var dmg: int = 24
-		var pos_dmg: int = 20
-		var push_dist: int = 0
-		var sname: String = "普攻"
-		match skill_key:
-			"boyu":
-				sname = "拨雨"
-				dmg = 22
-				pos_dmg = 15
-				push_dist = 1
-			"koumen":
-				sname = "叩门"
-				dmg = 18
-				pos_dmg = 30
-		if dist > max_r:
-			_hud_log.text = "【%s】距离不足（需邻格），请先移动贴近。" % sname
+		var skill := {"name": "普攻", "range": 1, "damage": 24, "posture": 20, "push": 0}
+		if skill_key != "attack":
+			var skill_id := "skill_" + skill_key
+			if attacker.id != "mc_shen" or skill_id not in GameState.learned_skills or skill_key not in ["boyu", "koumen"]:
+				_hud_log.text = "此招需由习得该武学的主角施展。"
+				return
+			skill = DataLoader.martial_arts[skill_id]
+		if Grid.distance(attacker.cell, target.cell) > int(skill.range):
+			_hud_log.text = "【%s】距离不足，请先移动贴近。" % skill.name
 			return
-		target["hp"] = maxi(0, int(target["hp"]) - dmg)
-		target["posture"] = maxi(0, int(target["posture"]) - pos_dmg)
-		var extra: String = ""
-		if push_dist > 0:
-			var dir: Vector2i = tcell - acell
-			var push_cell: Vector2i = tcell + dir
-			if _is_walkable(push_cell) and _get_unit_at_cell(push_cell).is_empty():
-				target["cell"] = push_cell
-				extra = " 并击退至 (%d,%d)" % [push_cell.x, push_cell.y]
-		if int(target["hp"]) <= 0 or int(target["posture"]) <= 0:
-			target["alive"] = false
-			extra += " · 破防退场！"
-		_hud_log.text = "%s 对 %s 施展【%s】，气血 -%d、架势 -%d%s" % [str(attacker["name"]), str(target["name"]), sname, dmg, pos_dmg, extra]
-
+		_strike(attacker, target, skill)
 	_finish_active_turn(attacker)
+
+
+func _heal(actor: Dictionary, target: Dictionary) -> bool:
+	var needle: Dictionary = DataLoader.martial_arts.skill_xudengzhen
+	if target.team == "enemy" or not target.alive or Grid.distance(actor.cell, target.cell) > int(needle.range):
+		return false
+	target.hp = mini(int(target.max_hp), int(target.hp) + int(needle.heal))
+	_hud_log.text = "%s 施展【%s】，%s 气血回至 %d/%d。" % [actor.name, needle.name, target.name, target.hp, target.max_hp]
+	return true
+
+
+func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary) -> void:
+	var delta_cell: Vector2i = target.cell - actor.cell
+	if Grid.distance(actor.cell, target.cell) == 1:
+		actor.facing = delta_cell
+	var result := Combat.strike(actor, target, skill)
+	target.hp = result.hp
+	target.posture = result.posture
+	# Tutorial enemies retreat on a break. A broken bearer immediately drops the ledger.
+	target.alive = result.hp > 0 and result.posture > 0
+	var extra := ""
+	if not target.alive:
+		extra = " · 破防退场" if result.breaks else " · 击倒"
+	elif int(skill.get("push", 0)) > 0 and _grid.can_step(target.cell, target.cell + delta_cell, _occupied()):
+		target.cell += delta_cell
+		extra = " · 击退"
+	var hit_type: String = {"front": "正击", "flank": "侧击", "back": "背击"}[result.angle]
+	_hud_log.text = "%s【%s】%s%s，气血 -%d、架势 -%d%s" % [actor.name, skill.name, hit_type, target.name, result.damage, result.posture_loss, extra]
 
 
 func _finish_active_turn(unit: Dictionary) -> void:
@@ -333,20 +350,26 @@ func _finish_active_turn(unit: Dictionary) -> void:
 
 func _run_ally_ai(ally: Dictionary) -> void:
 	if _battle_route == "rescue":
-		var ajiu: Dictionary = _get_unit("npc_ajiu")
-		if not ajiu.is_empty() and bool(ajiu["alive"]) and int(ajiu["hp"]) < int(ajiu["max_hp"]):
-			ajiu["hp"] = mini(int(ajiu["max_hp"]), int(ajiu["hp"]) + 25)
-			_hud_log.text = "苏晚晴自动施展【续灯针】，阿九气血回至 %d/%d。" % [int(ajiu["hp"]), int(ajiu["max_hp"])]
-			return
-	var bearer: Dictionary = _get_unit("enemy_bearer")
-	if not bearer.is_empty() and bool(bearer["alive"]):
-		var bcell: Vector2i = bearer["cell"] as Vector2i
-		var acell: Vector2i = ally["cell"] as Vector2i
-		if abs(acell.x - bcell.x) + abs(acell.y - bcell.y) <= 1:
-			bearer["posture"] = maxi(0, int(bearer["posture"]) - 20)
-			if int(bearer["posture"]) <= 0 or int(bearer["hp"]) <= 0:
-				bearer["alive"] = false
-			_hud_log.text = "%s 自动攻击押匣人（架势 -20）。" % str(ally["name"])
+		var ajiu := _get_unit("npc_ajiu")
+		if not ajiu.is_empty() and ajiu.alive and ajiu.hp < ajiu.max_hp:
+			var reach := int(DataLoader.martial_arts.skill_xudengzhen.range)
+			_walk(ally, _grid.path(ally.cell, ajiu.cell, _occupied(), reach), MOVE_RANGE)
+			_heal(ally, ajiu)
+		return
+	var bearer := _get_unit("enemy_bearer")
+	if bearer.is_empty() or not bearer.alive:
+		return
+	# Leave the near bridge to the player. Approach the lower flank if accessible.
+	var lower: Vector2i = bearer.cell + Vector2i.DOWN
+	var taken := _occupied()
+	var route := _grid.path(ally.cell, lower, taken)
+	if route.is_empty() and Grid.distance(ally.cell, bearer.cell) > 1:
+		route = _grid.path(ally.cell, bearer.cell, taken, 1)
+	if Grid.distance(ally.cell, bearer.cell) > 1:
+		_walk(ally, route, MOVE_RANGE)
+	var blade: Dictionary = DataLoader.martial_arts.skill_jieliu
+	if Grid.distance(ally.cell, bearer.cell) <= int(blade.range):
+		_strike(ally, bearer, blade)
 
 
 func _run_enemy_turn(enemy: Dictionary) -> void:
@@ -372,20 +395,15 @@ func _run_enemy_turn(enemy: Dictionary) -> void:
 		if not target.is_empty() and bool(target["alive"]):
 			var ec: Vector2i = enemy["cell"] as Vector2i
 			var tc: Vector2i = target["cell"] as Vector2i
-			if abs(ec.x - tc.x) + abs(ec.y - tc.y) <= 1:
-				var dmg: int = 20 if str(target["id"]) == "npc_ajiu" else 15
-				target["hp"] = maxi(0, int(target["hp"]) - dmg)
-				if int(target["hp"]) <= 0:
-					target["alive"] = false
-				_hud_log.text = "钩手突袭 %s（气血 -%d）。" % [str(target["name"]), dmg]
+			if Grid.distance(ec, tc) == 1:
+				enemy.facing = tc - ec
+				var dmg := 20 if target.id == "npc_ajiu" else Combat.damage(15, 1, 0, Combat.side(ec, tc, target.facing))
+				target.hp = maxi(0, int(target.hp) - dmg)
+				target.alive = target.hp > 0
+				_hud_log.text = "钩手突袭 %s（气血 -%d）。" % [target.name, dmg]
 			else:
-				var step_dir: Vector2i = Vector2i(signi(tc.x - ec.x), 0)
-				if step_dir == Vector2i.ZERO or not _is_walkable(ec + step_dir):
-					step_dir = Vector2i(0, signi(tc.y - ec.y))
-				var nxt: Vector2i = ec + step_dir
-				if _is_walkable(nxt) and _get_unit_at_cell(nxt).is_empty():
-					enemy["cell"] = nxt
-				_hud_log.text = "钩手沿桥逼近至 (%d,%d)。" % [(enemy["cell"] as Vector2i).x, (enemy["cell"] as Vector2i).y]
+				_walk(enemy, _grid.path(ec, tc, _occupied(), 1), 2)
+				_hud_log.text = "钩手沿桥逼近至 (%d,%d)。" % [enemy.cell.x, enemy.cell.y]
 		return
 
 	# 押匣人原地指挥
@@ -498,32 +516,25 @@ func _refresh_battle_visuals() -> void:
 
 
 func _compute_reachable_cells(origin: Vector2i, max_steps: int) -> Array[Vector2i]:
-	var visited: Dictionary = {origin: 0}
-	var queue: Array[Vector2i] = [origin]
-	var out: Array[Vector2i] = []
-	while not queue.is_empty():
-		var cur: Vector2i = queue.pop_front()
-		var steps: int = int(visited[cur])
-		if steps >= max_steps:
-			continue
-		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			var nxt: Vector2i = cur + d
-			if visited.has(nxt) or not _is_walkable(nxt):
-				continue
-			if not _get_unit_at_cell(nxt).is_empty():
-				continue
-			visited[nxt] = steps + 1
-			queue.append(nxt)
-			out.append(nxt)
-	return out
+	return _grid.reachable(origin, max_steps, _occupied())
+
+
+func _occupied() -> Dictionary:
+	var result := {}
+	for unit: Dictionary in _units:
+		if unit.alive:
+			result[unit.cell] = true
+	return result
+
+
+func _walk(unit: Dictionary, route: Array[Vector2i], budget: int) -> void:
+	for index: int in range(mini(budget, route.size())):
+		unit.facing = route[index] - unit.cell
+		unit.cell = route[index]
 
 
 func _is_walkable(cell: Vector2i) -> bool:
-	if cell.x < 1 or cell.x > _grid_w or cell.y < 1 or cell.y > _grid_h:
-		return false
-	if cell.x == _river_col and not _crossings.has(cell.y):
-		return false
-	return true
+	return _grid.walkable(cell)
 
 
 func _get_unit(id: String) -> Dictionary:

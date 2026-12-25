@@ -39,6 +39,7 @@ def run():
             print(marker or 'OK ' + ' '.join(args))
         invoke(['--editor', '--quit'])
         invoke(['--quit-after', '8'])
+        invoke(['--script', str(ROOT / 'tests/combat_rules.gd')], 'COMBAT_RULES_PASS')
         invoke(['--script', str(ROOT / 'tests/godot_smoke_slice1a.gd')], 'SMOKE_SLICE1A_PASS')
         invoke(['--script', str(ROOT / 'tests/ferry_integration.gd')], 'FERRY_INTEGRATION_PASS')
 
