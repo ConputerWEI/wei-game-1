@@ -23,6 +23,8 @@ var _input_locked: bool = false
 var _last_player := Vector3.INF
 var _last_view := Vector2.ZERO
 var _inn_beat: String = ""
+var _ambusher: Hd2dActor
+var _ambush_step := ""
 const Ink := preload("res://ui/ink.gd")
 var _prompt_label: Label
 var _names := Control.new()
@@ -77,7 +79,7 @@ func refresh_from_state() -> void:
 	var chen_awake: bool = bool(props.get("chen_awake", false))
 	var ajiu_in_inn: bool = bool(props.get("ajiu_in_inn", false))
 
-	# 送信已结算，演出临时覆盖显示。存档只保留最终道具状态。
+	# 陶记问话已结算，演出临时覆盖显示。存档只保留最终道具状态。
 	if not _inn_beat.is_empty():
 		bowl_state = "empty" if _inn_beat in ["letter", "listen"] else "inverted"
 		umbrella_empty = _inn_beat == "fold"
@@ -136,6 +138,15 @@ func refresh_from_state() -> void:
 		su_node.position = Vector3(-2.8, 0.0, -1.0) if GameState.ferry_choice == "rescue" else Vector3(5.2, 0.0, 5.2)
 	else:
 		su_node.visible = false
+	if not _ambush_step.is_empty():
+		chen_node.position = Vector3(5.45,0,-2.18)
+		chen_node.set_stance(Hd2dActor.INJURED)
+		lu_node.show()
+		lu_node.position = Vector3(7.05,0,-1.55)
+		lu_node.sprite.flip_h = false
+		ajiu_node.visible = _ambush_step != "door"
+		ajiu_node.position = Vector3(8.45,0,-0.35)
+		ajiu_node.sprite.flip_h = false
 
 
 func _physics_process(delta: float) -> void:
@@ -319,10 +330,12 @@ func _trigger_interaction(entry: Dictionary) -> void:
 			elif GameState.quest_stage == "reported" and GameState.ferry_choice == "rescue":
 				_town_line("e09_ajiu_after", "阿九", "碗留给你，面归我。")
 			else:
-				_say("阿九", "“慢点走……有人盯着这条街，快把信交给陶掌柜。”")
+				_town_line("e01_remind","阿九","有人跟了我一路。")
 		"npc_tao":
 			if GameState.quest_stage == "letter_received":
 				_play_event("e02_inn_delivery")
+			elif GameState.quest_stage == "inn_delivered" and DataLoader.dialogues.has("e03_shard"):
+				_play_event("e03_shard")
 			elif GameState.quest_stage == "battle_won":
 				_play_event("e09_town_report")
 			elif GameState.quest_stage == "reported":
@@ -335,12 +348,18 @@ func _trigger_interaction(entry: Dictionary) -> void:
 			elif GameState.quest_stage in ["battle_won", "reported"]:
 				_town_line("e03_empty", "旁白", "伞摊空了。")
 			else:
+				if GameState.quest_stage == "letter_received" and DataLoader.dialogues.has("e01_watch"):
+					_town_line("e01_watch","","")
+					return
 				_say("伞贩", "伞贩压低斗笠，一言不发地擦着黑漆伞骨。")
 		"npc_chen":
 			if GameState.quest_stage == "inn_delivered":
-				_play_event("e04_ambush_jade")
+				if DataLoader.dialogues.has("e04_door"):
+					_station_encounter()
+				else:
+					_play_event("e04_ambush_jade")
 			elif GameState.quest_stage == "start" or GameState.quest_stage == "letter_received":
-				_say("陈伯", "“%s，清晨早街有点不对劲，送完信快回驿站找我。”" % GameState.player_name)
+				_say("陈伯", "“%s？方才你从我跟前过，怎么叫了三声都不肯回头？”" % GameState.player_name)
 			elif bool(GameState.flags.get("chen_awake", false)):
 				EventBus.dialogue_requested.emit(DataLoader.get_dialogue("e04_chen_awake_note", GameState.get_dialogue_vars()))
 			else:
@@ -504,8 +523,54 @@ func _show_inn_beat(beat: String) -> void:
 	refresh_from_state()
 
 
-func _play_event(event_id: String) -> void:
-	var res: Dictionary = GameState.submit_scene_event(event_id)
+# 先让玩家目睹遇袭。选择救法之前不发玉珏、不解锁渡口，也不改变玩家和镜头站位。
+func _station_encounter() -> void:
+	if _ambusher == null:
+		_ambusher = Hd2dActor.new()
+		_ambusher.setup("enemy_hook","")
+		_ambusher.name_label.hide()
+		_ambusher.position = Vector3(9.93,0,-1.30)
+		add_child(_ambusher)
+	_ambusher.show()
+	_ambusher.set_stance(Hd2dActor.FRAMES.enemy_hook)
+	_station_pose("door")
+	EventBus.dialogue_requested.emit({
+		"dialogue_ids":["e04_door","e04_shout","e04_second"],
+		"cues":{"e04_shout":_station_pose.bind("rush"),"e04_second":_station_pose.bind("hook")},
+		"choices":[
+			{"label":"翻剑脊，磕他手腕","action":_station_act.bind("parry")},
+			{"label":"拉开阿九，先止血","action":_station_act.bind("bind")}
+		]
+	})
+
+
+func _station_pose(beat: String) -> void:
+	_ambush_step = beat
+	refresh_from_state()
+	if beat == "rush":
+		var boy: Hd2dActor = _actors.npc_ajiu
+		boy.position.x -= 1.8
+		boy.march([Vector3(8.45,0,-0.35)],0.24)
+	elif beat == "hook":
+		_ambusher.lunge(Vector3.LEFT,0.0,0.1,false)
+		BattleAudio.cue(preload("res://audio/swing.wav"),0.86,-11)
+
+
+func _station_act(response: String) -> void:
+	_ambusher.hide()
+	if response == "parry":
+		BattleAudio.cue(preload("res://audio/block.wav"),0.93,-10)
+		player_actor.lunge(Vector3.RIGHT if player_body.position.x < 9.9 else Vector3.LEFT,0,0.08,false)
+	_play_event("e04_ambush_jade", response)
+
+
+func _clear_station() -> void:
+	_ambush_step = ""
+	refresh_from_state()
+
+
+func _play_event(event_id: String, response: String = "") -> void:
+	var res: Dictionary = GameState.submit_scene_event(event_id, {"response":response})
 	var ids: Array = res.get("dialogue_ids", [])
 	if DataLoader.data_source == "generated_json" and not ids.is_empty():
 		if event_id == "e02_inn_delivery":
@@ -513,9 +578,22 @@ func _play_event(event_id: String) -> void:
 		elif event_id == "e03_umbrella_clue":
 			ids.append("e03_trace")
 		elif event_id == "e04_ambush_jade":
+			if response == "parry":
+				ids.push_front("e04_wrist")
+				ids.push_front("e04_parry")
+			elif response == "bind":
+				ids.push_front("e04_grin")
+				ids.push_front("e04_bind")
 			ids.append("e04_escort")
 	if not ids.is_empty():
 		var payload := {"dialogue_ids": ids}
+		if not response.is_empty():
+			payload.on_finish = _clear_station
+		if event_id == "e01_letter_pickup" and DataLoader.dialogues.has("e01_ask_hand"):
+			payload.choices = [
+				{"label":"你看清他的脸了么？", "action":_play_event.bind("e01_ask_hand")},
+				{"label":"捻一捻纸角", "action":_play_event.bind("e01_ask_paper")}
+			]
 		if "e02_fold" in ids:
 			payload.cues = {
 				"e02_inn_delivery": _show_inn_beat.bind("letter"),

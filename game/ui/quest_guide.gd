@@ -21,11 +21,15 @@ static func entries() -> Array[Dictionary]:
 		return rows
 	match stage:
 		"start":
-			rows.append(_row("main","一纸讣帖","上前询问负伤的阿九","npc_ajiu","镇口的牌坊下，有个信使捂着伤口。"))
+			rows.append(_row("main","有人喊你","问问镇口负伤的阿九","npc_ajiu","镇口的信使叫出了你的名字，见到你却连连后退。"))
 		"letter_received":
-			rows.append(_row("main","一纸讣帖","去陶记客栈找陶掌柜","npc_tao","阿九要你亲手把讣帖交给掌柜。"))
+			rows.append(_row("main","死过一回的人","问陶掌柜，谁来报过丧","npc_tao","昨夜有人顶着你的名字溺水。去陶记问问，阿九之前还有谁来过。"))
 		"inn_delivered":
-			rows.append(_row("main","空伞疑云","到东边驿站找陈伯","npc_chen","若想查清刚才的人去了哪里，可先回头看一眼伞摊。"))
+			if not GameState.has_inn_lead():
+				rows.append(_row("main","谁在等这声响","去驿站，也可查碗和伞摊","npc_chen","陈伯往东边的驿站去了。动身前，可查对街空摊的脚印，也可问陶掌柜为什么扣碗。"))
+			else:
+				var evidence := "伞贩拖着长匣去了驿站。" if flags.umbrella_clue else "陶掌柜已托人通知船户。"
+				rows.append(_row("main","驿站惊变","到东边驿站找陈伯","npc_chen",evidence+"陈伯提过驿站里还有一本账。"))
 		"ambush_done":
 			rows.append(_row("main","渡口一诺","从东口出镇，去雁回渡","town_exit_east","也可在舆图上选青溪竹林。出发前可以去看看陆铮。"))
 		"battle_won":

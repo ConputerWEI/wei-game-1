@@ -5,10 +5,10 @@ extends SceneTree
 
 const FPS := 60
 const DOCK_FRAME := 2240
-const LINE_FRAMES := 110
+const LINE_FRAMES := 82
 const FERRY_ROLES := [
-	"npc_qin", "ally_su", "ally_su", "ally_lu", "ally_lu", "ally_lu",
-	"npc_ajiu", "npc_ajiu", "ally_su", "ally_su", "npc_qin", "npc_qin"
+	"", "npc_qin", "npc_qin", "ally_lu", "ally_su", "ally_su", "ally_lu", "ally_lu", "ally_lu",
+	"npc_ajiu", "npc_ajiu", "ally_su", "ally_su", "", "npc_qin", "npc_qin"
 ]
 const BATTLE_FRAME := 3660
 const FRAMES := 4920
@@ -17,9 +17,9 @@ const SHOTS := {
 	345: "05_up", 375: "06_down", 395: "07_left", 420: "08_turn",
 	460: "09_inn", 497: "10_letter", 625: "11_tao", 724: "12_shen",
 	980: "28_bowl", 1090: "29_fold", 1296: "30_warn", 1680: "31_chen",
-	2405: "19_su_1", 2515: "20_su_2", 2625: "21_lu_1", 2735: "22_lu_2",
-	2845: "23_lu_3", 2955: "24_ajiu_1", 3065: "25_ajiu_2",
-	3395: "26_oar_1", 3505: "27_oar_2", 3615: "32_choice",
+	2623: "19_su_1", 2705: "20_su_2", 2787: "21_lu_1", 2869: "22_lu_2",
+	2951: "23_lu_3", 3033: "24_ajiu_1", 3115: "25_ajiu_2",
+	3443: "26_oar_1", 3525: "27_oar_2", 3615: "32_choice",
 	3674: "13_battle", 3865: "14_hit", 3984: "15_strike", 3995: "16_break",
 	4056: "17_result", 4320: "33_home", 4615: "34_end",
 	4740: "35_posthouse", 4860: "36_ledger"
@@ -128,8 +128,12 @@ func _step(frame: int) -> bool:
 				if scene._nearest_interactable.get("id", "") != "npc_chen":
 					return false
 				scene._trigger_interaction(scene._nearest_interactable)
-				return state.quest_stage == "ambush_done"
-			1620,1730,1840,1950,2060,2170,4240,4370,4480:
+				return state.quest_stage == "inn_delivered"
+			1530,1550:
+				_main._advance_dialogue()
+			1570:
+				return _press(_main._dlg_btn_box,"手腕") and state.quest_stage == "ambush_done"
+			1600,1640,1720,1820,1900,1990,2080,2170,4240,4370,4480:
 				_main._advance_dialogue()
 			2180,4490: return _press(_main._hud_bar, "舆图")
 			2210: return _press(scene, "青溪竹林")
@@ -178,6 +182,10 @@ func _town(frame: int) -> bool:
 			return _speaking("npc_tao", 0 if frame == 497 else 1)
 		724:
 			return _speaking("mc_shen", 2)
+		205:
+			return _press(_main._dlg_btn_box,"看清")
+		214,224:
+			_main._advance_dialogue()
 		234:
 			_main._advance_dialogue()
 			return not _main._dlg_panel.visible
@@ -191,7 +199,9 @@ func _town(frame: int) -> bool:
 			_walk("move_left")
 		429:
 			_walk("")
-		772,844,916,1036,1156,1246,1366:
+		1303:
+			town._trigger_interaction({"id":"npc_tao"})
+		772,844,916,1036,1156,1246,1299,1318,1335,1348,1366:
 			_main._advance_dialogue()
 	return true
 

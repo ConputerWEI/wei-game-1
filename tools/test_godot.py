@@ -41,8 +41,10 @@ def run():
         invoke(['--quit-after', '8'])
         invoke(['--script', str(ROOT / 'tests/demo_slots.gd'), '--', '--demo-test'], 'DEMO_SLOTS_PASS')
         for name in ('combat_rules', 'combat_controller', 'companion_training', 'companion_gifts', 'meridian_integration',
-                     'actor_motion', 'martial_loadout', 'first_chapter', 'feedback_bounds'):
+                     'actor_motion', 'martial_loadout', 'first_chapter', 'feedback_bounds', 'opening'):
             invoke(['--script', str(ROOT / f'tests/{name}.gd')], name.upper() + '_PASS')
+        invoke(['--fixed-fps', '60', '--quit-after', '16000', '--script', str(ROOT / 'tests/auto_battle.gd')],
+               'AUTO_BATTLE_PASS')
         invoke(['--fixed-fps', '60', '--quit-after', '1700', '--script', str(ROOT / 'tests/chapter_demo.gd')],
                'CHAPTER_DEMO_PASS')
         invoke(['--script', str(ROOT / 'tests/godot_smoke_slice1a.gd')], 'SMOKE_SLICE1A_PASS')

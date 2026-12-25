@@ -54,7 +54,7 @@ func reserve_nameplates(camera: Camera3D, actors: Dictionary) -> void:
 		_nameplates.append(Rect2(center - radius, radius * 2).merge(body).grow(HUD_GAP))
 
 
-func play_hit(from: Vector2, to: Vector2, kind: String, caption: String, target: Sprite3D) -> float:
+func play_hit(from: Vector2, to: Vector2, kind: String, caption: String, target: Sprite3D, earliest: float = 0.0) -> float:
 	# 同一次集气中多人出手时，错开落点和数字，最多同时保留八次演出。
 	var delay := 0.0
 	var lane := 0
@@ -69,7 +69,7 @@ func play_hit(from: Vector2, to: Vector2, kind: String, caption: String, target:
 	var ascent := ceilf(_font.get_ascent(font_size))
 	text.y = maxf(text.y, ascent + ceilf(_font.get_descent(font_size)))
 	_active.append({"from": from, "to": to, "kind": kind, "caption": caption,
-		"age": -minf(delay, 0.36), "lane": lane % 3, "target": weakref(target),
+		"age": -maxf(earliest,minf(delay, maxf(0.36,earliest+0.32))), "lane": lane % 3, "target": weakref(target),
 		"font_size": font_size, "baseline": Vector2(TEXT_PAD, TEXT_PAD + ascent),
 		"extent": text + Vector2(TEXT_PAD * 2, TEXT_PAD * 2 + RISE), "track": Rect2()})
 	set_process(true)

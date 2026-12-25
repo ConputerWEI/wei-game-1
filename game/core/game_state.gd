@@ -6,6 +6,7 @@ extends Node
 
 const Training = preload("res://systems/companion_training.gd")
 const Gifts = preload("res://systems/companion_gifts.gd")
+const OPENING_DEFAULTS := {"first_question":"", "bowl_clue":false, "post_response":""}
 const TRAINING_DEFAULTS := {
 	"gifted_ally_lu": false, "gifted_ally_su": false,
 	"spar_won_ally_lu": false, "spar_won_ally_su": false,
@@ -78,6 +79,7 @@ func reset_new_game() -> void:
 		"turn_in_claimed": false
 	}
 	flags.merge(TRAINING_DEFAULTS)
+	flags.merge(OPENING_DEFAULTS)
 	affection = {
 		"ally_su": 40,
 		"ally_lu": 40,
@@ -119,11 +121,11 @@ func get_quest_objective() -> String:
 		return "重返三汊驿，或回青溪访友"
 	match quest_stage:
 		"start":
-			return "在镇口查看负伤信使阿九"
+			return "问问镇口是谁在喊你的名字"
 		"letter_received":
-			return "沿长街将讣帖送往陶记客栈"
+			return "问陶掌柜，今早谁来报过丧"
 		"inn_delivered":
-			return "可调查对街伞摊，再前往镇外驿站找陈伯"
+			return "回东边驿站找陈伯" if has_inn_lead() else "去驿站找陈伯，也可追查碎碗和伞摊"
 		"ambush_done":
 			if current_map == "qixi_bamboo":
 				return "与船娘秦婆交谈，决定渡船去向"
@@ -143,6 +145,10 @@ func get_quest_objective() -> String:
 	return "游历青溪镇"
 
 
+func has_inn_lead() -> bool:
+	return flags.get("bowl_clue",false) or flags.get("umbrella_clue",false)
+
+
 func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = {"ok": true, "event_id": event_id, "dialogue_ids": [], "flags_delta": {}, "affection_delta": []}
 
@@ -153,6 +159,19 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 				_add_item_once("item_obituary")
 				result["dialogue_ids"] = ["e01_letter_pickup"]
 				result["flags_delta"] = {"quest_stage": quest_stage}
+		"e01_ask_hand", "e01_ask_paper":
+			if quest_stage != "letter_received" or flags.first_question != "":
+				return {"ok":false, "error_code":"QUESTION_CLOSED"}
+			flags.first_question = event_id
+			result.flags_delta = {"first_question":event_id}
+			result.dialogue_ids = [event_id,"e01_promise"]
+			if event_id == "e01_ask_paper":
+				result.dialogue_ids.push_front("e01_observe")
+		"e03_shard":
+			if quest_stage == "inn_delivered":
+				result.dialogue_ids = ["e03_recall"] if flags.bowl_clue else ["e03_shard", "e03_bowl", "e03_warn"]
+				flags.bowl_clue = true
+				result.flags_delta = {"bowl_clue":true}
 		"e02_inn_delivery":
 			if quest_stage == "letter_received":
 				quest_stage = "inn_delivered"
@@ -166,6 +185,10 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 			result["dialogue_ids"] = ["e03_umbrella_clue"]
 		"e04_ambush_jade":
 			if quest_stage == "inn_delivered":
+				var response := str(_payload.get("response",""))
+				if response not in ["", "parry", "bind"]:
+					return {"ok":false,"error_code":"INVALID_POST_RESPONSE"}
+				flags.post_response = response
 				quest_stage = "ambush_done"
 				flags["bamboo_unlocked"] = true
 				_add_item_once("item_jade_half")
@@ -173,7 +196,7 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 				result["learned_art"] = "skill_guifan"
 				_mark_met("ally_lu")
 				result["dialogue_ids"] = ["e04_ambush_jade"]
-				result["flags_delta"] = {"quest_stage": quest_stage, "bamboo_unlocked": true}
+				result["flags_delta"] = {"quest_stage": quest_stage, "bamboo_unlocked": true, "post_response":response}
 			elif quest_stage == "ambush_done":
 				result["dialogue_ids"] = ["e04_ambush_jade"]
 		"q_herb_ask":
@@ -609,7 +632,24 @@ func _valid_snapshot(data: Dictionary) -> bool:
 	return data.quest_stage in ["ferry_chosen", "battle_won", "reported"] and data.ferry_choice in ["rescue", "ledger"]
 
 
-func load_slot(slot_id: String) -> Dictionary:
+# 标题只读取最近有效快照的队列。迁移、校验与读档共用，不改动当前进度。
+func title_party() -> Array[String]:
+	var members: Array[String] = party.duplicate()
+	if quest_stage != "start" or members.size() > 1:
+		return members
+	var latest := ""
+	for slot: String in ["slot_1", "slot_2", "auto_workshop", AUTO_PRE_FERRY_SLOT]:
+		var record := _read_slot(slot)
+		if not record.ok:
+			continue
+		var stamp := str(record.data.get("saved_at",""))
+		if latest.is_empty() or stamp > latest:
+			latest = stamp
+			members.assign(record.data.party)
+	return members
+
+
+func _read_slot(slot_id: String) -> Dictionary:
 	var path: String = "%s/%s.json" % [_save_dir, slot_id]
 	if not FileAccess.file_exists(path):
 		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_NOT_FOUND"}
@@ -653,10 +693,22 @@ func load_slot(slot_id: String) -> Dictionary:
 		if data.get("quest_stage", "") in ["ambush_done", "battle_won", "reported", "ferry_chosen"] and "skill_guifan" not in data.learned_skills:
 			data.learned_skills.append("skill_guifan")
 		data.schema_version = SAVE_SCHEMA_VERSION
+	if data.get("flags") is Dictionary:
+		data.flags.merge(OPENING_DEFAULTS)
+		if data.flags.first_question not in ["","e01_ask_paper","e01_ask_hand"] or data.flags.post_response not in ["","parry","bind"]:
+			return {"ok":false,"slot_id":slot_id,"error_code":"SAVE_CORRUPTED"}
 	# JSON 数值解析为 float。先检查整个快照，再替换内存，避免损坏的存档沿用上一局状态。
 	if data.schema_version != SAVE_SCHEMA_VERSION or not _valid_snapshot(data):
 		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_CORRUPTED"}
 
+	return {"ok":true, "data":data}
+
+
+func load_slot(slot_id: String) -> Dictionary:
+	var record := _read_slot(slot_id)
+	if not record.ok:
+		return record
+	var data: Dictionary = record.data
 	equipment = data.equipment.duplicate()
 	chapter = data.chapter.duplicate(true)
 	equipped_arts.assign(data.equipped_arts)
@@ -703,7 +755,7 @@ func list_save_summary(slot_id: String) -> String:
 	var d: Dictionary = parsed
 	return "%s · %s · %s" % [
 		HERO_NAME,
-		"第一章 · 三汊驿" if d.get("current_map") == "posthouse" else {"start": "青溪镇口", "letter_received": "送讣帖", "inn_delivered": "空伞摊", "ambush_done": "渡前一诺", "battle_won": "归镇", "reported": "话别"}.get(d.get("quest_stage", ""), "游历"),
+		"第一章 · 三汊驿" if d.get("current_map") == "posthouse" else {"start": "青溪镇口", "letter_received": "一纸讣闻", "inn_delivered": "碎碗与空伞", "ambush_done": "渡前一诺", "battle_won": "归镇", "reported": "话别"}.get(d.get("quest_stage", ""), "游历"),
 		str(d.get("saved_at", ""))
 	]
 

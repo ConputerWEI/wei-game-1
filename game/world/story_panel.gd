@@ -2,8 +2,7 @@ extends PanelContainer
 ## 正文一次显示。表情时序独立，随时可以推进对白。
 const FACES := [
 	preload("res://world/portraits.png"),
-	preload("res://world/blink.png"),
-	preload("res://world/reactions.png")
+	preload("res://world/blink.png")
 ]
 const ORDER := ["mc_shen", "npc_ajiu", "npc_tao", "npc_chen", "ally_su", "ally_lu", "npc_qin", "npc_xu", "npc_zhou"]
 const NAMES := ["沈清尘", "阿九", "陶掌柜", "陈伯", "苏晚晴", "陆铮", "船娘秦婆", "许郎中", "周铁匠"]
@@ -22,6 +21,8 @@ var speaker := Label.new()
 var words := Label.new()
 var buttons := HBoxContainer.new()
 var portrait := Sprite2D.new()
+var _notice := Control.new()
+var _unfold: Tween
 var _beat: Tween
 var _left := 0.0
 var selection := 0
@@ -39,12 +40,22 @@ func _ready() -> void:
 	var content := Control.new()
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(content)
+	_notice.mouse_filter = MOUSE_FILTER_IGNORE
+	_notice.anchor_left = 1
+	_notice.anchor_right = 1
+	_notice.position = Vector2(-446,-657)
+	_notice.size = Vector2(315,514)
+	_notice.pivot_offset = Vector2(158,252)
+	_notice.rotation = 0.048
+	_notice.draw.connect(_draw_notice)
+	_notice.hide()
+	content.add_child(_notice)
 	content.add_child(portrait)
 	portrait.hframes = 3
 	portrait.vframes = 3
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	portrait.position = Vector2(268, 74)
-	portrait.scale = Vector2.ONE * 1.16
+	portrait.scale = Vector2.ONE * 1.04
 	var ink := ShaderMaterial.new()
 	ink.shader = preload("res://world/portrait.gdshader")
 	portrait.material = ink
@@ -75,6 +86,51 @@ func _ready() -> void:
 	buttons.offset_right = -82
 	buttons.offset_top = 199
 	buttons.offset_bottom = 259
+
+
+# 纸上不另做任务提示，玩家可以先看见自己的名字和时辰。
+func _draw_notice() -> void:
+	var c := _notice
+	var r := Rect2(Vector2.ZERO,c.size)
+	var copy := DataLoader.get_dialogue("e01_notice",GameState.get_dialogue_vars())
+	for i: int in [18,10,5]:
+		c.draw_rect(r.grow(i),Color("#150e0a21"))
+	var source := Rect2(Scroll.PAPER.get_size()*Vector2(0.39,0.16),Scroll.PAPER.get_size()*Vector2(0.26,0.66))
+	c.draw_texture_rect_region(Scroll.PAPER,r,source)
+	c.draw_rect(r.grow(-15),Color("#39322db8"),false,3)
+	c.draw_rect(r.grow(-21),Color("#473320ad"),false,1)
+	for y: float in [166.0,349.0]:
+		c.draw_line(Vector2(1,y),Vector2(314,y),Color("#7854304a"),3)
+		c.draw_line(Vector2(1,y+2),Vector2(314,y+2),Color("#fffbedc7"),2)
+	Ink.write(c,Vector2(33,84),copy.speaker_name,41,Scroll.INK,249)
+	c.draw_line(Vector2(58,108),Vector2(258,108),Color("#523e2b96"),2)
+	for i in 4:
+		var column: String = copy.lines[i]
+		var x: float = [201,201,126,52][i]
+		var start: float = [160,277,170,192][i]
+		var step: float = [39,66,52,51][i]
+		for j in column.length():
+			Ink.write(c,Vector2(x,start+step*j),column[j],59 if i == 1 else 39,Scroll.INK,64)
+	# 末横中间留出一道断笔。
+	c.draw_rect(Rect2(241,401,7,10),Color("#f4e3c2"))
+	for i in 23:
+		var dot := Vector2(30+absf(sin(i*4.56))*70,458+cos(i*7.0)*22)
+		c.draw_circle(dot,0.8+absf(cos(i*2.3))*2.5,Color("#37292289"))
+
+
+func _show_notice(showing: bool) -> void:
+	if showing == _notice.visible:
+		return
+	if _unfold:
+		_unfold.kill()
+	_notice.visible = showing
+	if showing:
+		_notice.position.x = size.x-446
+		_notice.position.y = -625
+		_notice.modulate.a = 0
+		_unfold = create_tween().set_parallel()
+		_unfold.tween_property(_notice,"position:y",-657,0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_unfold.tween_property(_notice,"modulate:a",1.0,0.17)
 
 
 func _draw() -> void:
@@ -163,6 +219,7 @@ func _next(b: Button) -> void:
 
 func present(who: String, display: String, line: String, key: String, index: int) -> void:
 	stop()
+	_show_notice(DataLoader.dialogues.has("e01_notice") and ((key == "e01_letter_pickup" and index == 1) or key in ["e01_observe","e01_ask_paper","e02_inn_delivery","e05_paper"]))
 	var slot := ORDER.find(who)
 	if slot < 0 and who.is_empty():
 		slot = NAMES.find(display)
@@ -179,19 +236,19 @@ func present(who: String, display: String, line: String, key: String, index: int
 		return
 	portrait.texture = FACES[0]
 	portrait.frame = slot
+	var sober := role == "npc_tao" and key != "e09_already_claimed"
+	(portrait.material as ShaderMaterial).set_shader_parameter("reserve",1.0 if sober else 0.0)
+	# 重话时只略微垂首、合眼。脸部轮廓与口型始终用静态立绘。
+	var pause: bool = index in BEATS.get(key, [])
 	_beat = create_tween()
-	if index in BEATS.get(key, []):
-		_beat.tween_interval(0.31)
-		_beat.tween_callback(_pose.bind(1))
-		_beat.tween_interval(0.085)
-		_beat.tween_callback(_pose.bind(2))
-		_beat.tween_interval(1.65)
-		_beat.tween_callback(_pose.bind(0))
-	else:
-		_beat.tween_interval(1.24)
-		_beat.tween_callback(_pose.bind(1))
-		_beat.tween_interval(0.10)
-		_beat.tween_callback(_pose.bind(0))
+	_beat.tween_interval(0.44 if pause else 1.64 + 0.11 * (slot % 4))
+	if pause:
+		_beat.tween_property(portrait,"position:y",77.0,0.20).set_trans(Tween.TRANS_SINE)
+	_beat.tween_callback(_pose.bind(1))
+	_beat.tween_interval(0.14 if pause else 0.09)
+	_beat.tween_callback(_pose.bind(0))
+	if pause:
+		_beat.tween_property(portrait,"position:y",74.0,0.35).set_trans(Tween.TRANS_SINE)
 
 
 func _pose(which: int) -> void:
@@ -199,6 +256,7 @@ func _pose(which: int) -> void:
 
 
 func stop() -> void:
+	portrait.position.y = 74
 	if _beat != null:
 		_beat.kill()
 		_beat = null

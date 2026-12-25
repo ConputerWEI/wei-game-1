@@ -44,6 +44,7 @@ var _in_battle: bool = false
 var _battle_route: String = ""
 var _bonuses: Dictionary = {}
 var _canvas_ready: bool = false
+var _bandaged := false
 var _units: Array[Dictionary] = []
 var _turn_moved: bool = false
 var _selected_skill: String = "attack"
@@ -55,6 +56,13 @@ var _hud_title: Label
 var _hud_stats: Label
 var _hud_log: Label
 var _btn_mode: Button
+const Tactics := preload("res://combat/auto_tactics.gd")
+var _btn_auto := Button.new()
+var _auto_enabled := false
+var _auto_delay := 0.0
+var _intent := Label.new()
+var _last_impact := 0.0
+var _buffered := {}
 var _skill_bar: HBoxContainer
 var _skill_buttons: Dictionary[String, Button] = {}
 var _end_modal: PanelContainer
@@ -153,6 +161,10 @@ func start_ferry_battle(route: String) -> void:
 	if _victory_wait != null:
 		_victory_wait.kill()
 	_effects.clear()
+	_auto_enabled = false
+	_buffered.clear()
+	_auto_delay = 0.0
+	_last_impact = 0.0
 	_assist_ready = true
 	_bonuses = GameState.combat_bonuses()
 	_canvas_ready = GameState.ferry_tactic == "canvas"
@@ -199,6 +211,7 @@ func start_ferry_battle(route: String) -> void:
 	_add_unit("enemy_hook", "钩手", "enemy", _spawn_cell("enemy_hook", Vector2i(7, 5)), 75, 75, 40, 40, 0)
 	_add_unit("enemy_crossbow", "弩手", "enemy", _spawn_cell("enemy_crossbow", Vector2i(10, 3)), 65, 65, 30, 30, 0)
 
+	_bandaged = route == "rescue" and GameState.flags.get("post_response","") == "bind"
 	var clue_hint := ""
 	if GameState.ferry_tactic == "rope":
 		_get_unit("enemy_bearer").posture -= 10
@@ -207,6 +220,11 @@ func start_ferry_battle(route: String) -> void:
 		clue_hint = "【秦婆挑起湿篷，可挡下首箭】"
 	elif GameState.flags.umbrella_clue:
 		clue_hint = "【已识别押匣人身份】"
+	if GameState.flags.get("post_response","") == "parry":
+		_get_unit("enemy_hook").posture -= 10
+		clue_hint += "【钩手伤腕，架势 -10】"
+	elif _bandaged:
+		clue_hint += "【阿九已包扎，首次受伤少损 10 气血】"
 	_refresh_battle_visuals()
 	var route_name: String = "守渡（保护阿九）" if route == "rescue" else "截账（破防押匣人）"
 	_hud_log.text = "战斗开始：%s %s。按 Tab 可随时切换回合/即时模式（保留集气进度）。" % [route_name, clue_hint]
@@ -247,7 +265,26 @@ func _add_unit(id: String, display: String, team: String, cell: Vector2i, hp: in
 func _process(delta: float) -> void:
 	if not _in_battle or _battle_over:
 		return
+	_last_impact = maxf(0,_last_impact-delta)
+	if not _buffered.is_empty() and _buffered.unit == _clock.active_unit_id:
+		var moving: Hd2dActor = _unit_actors[_clock.active_unit_id]
+		if moving.marching():
+			return
+		var order := _buffered
+		_buffered = {}
+		_selected_skill = order.skill
+		_on_grid_cell_clicked(order.cell)
+		return
+	if _auto_enabled:
+		_auto_delay -= delta
+		if _auto_delay > 0 or _last_impact > 0:
+			return
+		for actor: Hd2dActor in _unit_actors.values():
+			if actor.marching():
+				return
 	if not _clock.active_unit_id.is_empty():
+		if _auto_enabled:
+			_auto_step()
 		return
 	# 切回回合制时，队友尚未行动也必须继续推进，不能卡在两个指令之间。
 	if GameState.combat_mode == "TURN_BASED":
@@ -259,8 +296,52 @@ func _process(delta: float) -> void:
 			_advance_to_next_ready()
 
 
+func _toggle_auto() -> void:
+	if not _in_battle or _battle_over:
+		return
+	_buffered.clear()
+	_auto_enabled = not _auto_enabled
+	_auto_delay = 0.38
+	_last_hover = Vector2i(-2,-2)
+	_cursor.hide()
+	_hud_log.text = "我方自行应战，按 R 可随时接管。" if _auto_enabled else "已接管，继续当前行动。"
+	_refresh_battle_visuals()
+
+
+func _auto_step() -> void:
+	var unit := _get_unit(_clock.active_unit_id)
+	var goal: String = GameState.chapter.tactic if chapter_battle else _battle_route
+	var skills: Array[String] = ["attack"]
+	if unit.id == "mc_shen":
+		for id: String in GameState.equipped_arts:
+			if GameState.Arts.can_use(id, GameState.equipped_arts, GameState.learned_skills, DataLoader.martial_arts):
+				skills.append(id.trim_prefix("skill_"))
+	var heal: bool = unit.sprite_role == "ally_su" or (unit.id == "mc_shen" and "skill_xudengzhen" in GameState.learned_skills)
+	var action := Tactics.plan(_grid,_units,unit,goal,0 if _turn_moved else _move_range(unit),skills,DataLoader.martial_arts,heal)
+	_auto_delay = 0.49
+	if not action.is_empty():
+		if action.skill == "":
+			_on_grid_cell_clicked(action.cell)
+			if _turn_moved:
+				_hud_log.text = "%s移步，准备出手。" % unit.name
+				_auto_delay = 0.26
+				return
+		else:
+			_selected_skill = action.skill
+			_on_grid_cell_clicked(action.cell)
+			if _battle_over or unit.atb == 0:
+				return
+	# 无路可走、目标已达成或没有合法招式时交还时钟，不循环重试。
+	_hud_log.text = "%s留守。" % unit.name
+	_finish_active_turn(unit)
+
+
 func _input(event: InputEvent) -> void:
 	if not _in_battle or _battle_over:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
+		get_viewport().set_input_as_handled()
+		_toggle_auto()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and _skill_bar.is_visible_in_tree():
 		var number: int = int(event.keycode) - KEY_1
@@ -285,6 +366,8 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _in_battle or _battle_over:
 		return
+	if _auto_enabled:
+		return
 	if event is InputEventMouseMotion:
 		var hovered := _pick_cell_under_mouse(event.position)
 		if hovered != _last_hover:
@@ -295,6 +378,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and not _clock.active_unit_id.is_empty():
 			var cell: Vector2i = _pick_cell_under_mouse(mb.position)
 			if cell != Vector2i(-1, -1):
+				# 行至半途点目标，保留最后一道指令。接管、待机、重开都会取消。
+				var actor: Hd2dActor = _unit_actors[_clock.active_unit_id]
+				if actor.marching() and not _get_unit_at_cell(cell).is_empty():
+					_buffered = {"unit":_clock.active_unit_id,"cell":cell,"skill":_selected_skill}
+					_hud_log.text = "收步后出招。"
+					return
 				_on_grid_cell_clicked(cell)
 
 
@@ -309,7 +398,8 @@ func _advance_to_next_ready() -> void:
 		match event.type:
 			"turn":
 				var unit: Dictionary = event.unit
-				if event.control == "manual":
+				if event.control == "manual" or (_auto_enabled and unit.team == "ally"):
+					_clock.active_unit_id = unit.id
 					_turn_moved = false
 					_selected_skill = "attack"
 					_reachable_cells = _compute_reachable_cells(unit.cell, _move_range(unit))
@@ -450,8 +540,9 @@ func _feedback(actor: Dictionary, target: Dictionary, kind: String, caption: Str
 	var source := camera.unproject_position(_cell_to_world(actor.cell) + center)
 	var hit := camera.unproject_position(_cell_to_world(target.cell) + center)
 	var victim: Hd2dActor = _unit_actors[target.id]
-	var delay := _effects.play_hit(source, hit, kind, caption, victim.sprite)
 	var striker: Hd2dActor = _unit_actors[actor.id]
+	var delay := _effects.play_hit(source, hit, kind, caption, victim.sprite, maxf(striker.travel_left(),victim.travel_left()))
+	_last_impact = maxf(_last_impact,delay + _effects.PAUSE + 0.24)
 	var direction := (_cell_to_world(target.cell) - _cell_to_world(actor.cell)).normalized()
 	striker.lunge(direction, delay, _effects.PAUSE, kind == "heal")
 	if not target.alive:
@@ -484,12 +575,14 @@ func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary) -> void:
 	else:
 		var landing := _landing(actor,target,skill)
 		if landing != target.cell:
+			_unit_actors[target.id].recoil(_cell_to_world(landing),maxf(0,_last_impact-0.24))
 			target.cell = landing
 			extra = " · 击退"
 	_hud_log.text = "%s【%s】%s%s，气血 -%d、架势 -%d%s" % [actor.name, skill.name, hit_type, target.name, result.damage, result.posture_loss, extra]
 
 
 func _finish_active_turn(unit: Dictionary) -> void:
+	_buffered.clear()
 	_clock.finish_turn(unit)
 	_reachable_cells.clear()
 	_refresh_battle_visuals()
@@ -531,6 +624,13 @@ func _run_ally_ai(ally: Dictionary) -> void:
 		_strike(ally, bearer, blade)
 
 
+func _incoming(target: Dictionary, amount: int) -> int:
+	if target.id == "npc_ajiu" and _bandaged:
+		_bandaged = false
+		amount = maxi(0,amount-10)
+	return mini(target.hp,amount)
+
+
 func _run_enemy_turn(enemy: Dictionary) -> void:
 	if chapter_battle:
 		_workshop_enemy(enemy)
@@ -552,7 +652,7 @@ func _run_enemy_turn(enemy: Dictionary) -> void:
 				_hud_log.text = "秦婆挑起湿篷，头一箭扎进了篷布。破篷再挡不住下一箭了。"
 				return
 			var dmg: int = 20 if str(target["id"]) == "npc_ajiu" else 16
-			dmg = mini(target.hp, dmg)
+			dmg = _incoming(target,dmg)
 			target["hp"] = maxi(0, int(target["hp"]) - dmg)
 			if int(target["hp"]) <= 0:
 				target["alive"] = false
@@ -568,7 +668,7 @@ func _run_enemy_turn(enemy: Dictionary) -> void:
 			if Grid.distance(ec, tc) == 1:
 				enemy.facing = tc - ec
 				var dmg := 20 if target.id == "npc_ajiu" else Combat.damage(15, 1, 0, Combat.side(ec, tc, target.facing))
-				dmg = mini(target.hp, dmg)
+				dmg = _incoming(target,dmg)
 				target.hp = maxi(0, int(target.hp) - dmg)
 				target.alive = target.hp > 0
 				_feedback(enemy, target, "enemy", "钩袭  −%d" % dmg)
@@ -629,13 +729,15 @@ func _check_battle_end() -> bool:
 
 func _finish_battle(won: bool, message: String) -> void:
 	_battle_over = true
+	_buffered.clear()
+	_auto_enabled = false
 	_clock.active_unit_id = ""
 	if not chapter_battle:
 		GameState.complete_ferry_battle(_battle_route, won)
 	# 战斗逻辑已完成。等最后一道刀光落下再显示结算面板，重试会取消旧回调。
 	if _effects.is_processing():
 		_victory_wait = create_tween()
-		_victory_wait.tween_interval(0.52)
+		_victory_wait.tween_interval(maxf(0.52,_last_impact + 0.19))
 		_victory_wait.tween_callback(func() -> void: _end_modal.visible = true)
 	else:
 		_end_modal.visible = true
@@ -653,7 +755,8 @@ func _refresh_battle_visuals() -> void:
 		if actor == null:
 			continue
 		actor.visible = bool(u["alive"]) or actor.withdrawing
-		actor.position = _cell_to_world(u["cell"] as Vector2i)
+		if not actor.marching():
+			actor.position = _cell_to_world(u.cell)
 		actor.set_highlighted(uid == _clock.active_unit_id)
 		var direction: String = DIRECTIONS.get(u.facing, "")
 		var tag: String = "%s%s %d" % [u.name, direction if u.team != "escort" and not uid.begins_with("rope_") else "", u.hp]
@@ -675,6 +778,8 @@ func _refresh_battle_visuals() -> void:
 	# 只重绘本次变化的可达格。
 	var lit := {}
 	for cell: Vector2i in _reachable_cells:
+		if _auto_enabled:
+			break
 		lit[cell] = true
 		if not _highlighted.has(cell):
 			_tile_batches[cell].set_instance_color(_tile_slots[cell], _active_tint)
@@ -685,7 +790,7 @@ func _refresh_battle_visuals() -> void:
 
 	# 弩手红线预警
 	var xbow: Dictionary = _get_unit("enemy_crossbow")
-	var target: Dictionary = _get_unit("npc_ajiu") if _battle_route == "rescue" else _get_unit("mc_shen")
+	var target: Dictionary = _get_unit("cart" if chapter_battle else ("npc_ajiu" if _battle_route == "rescue" else "mc_shen"))
 	if _telegraph_line != null:
 		if not xbow.is_empty() and bool(xbow["alive"]) and bool(xbow["aiming"]) and not target.is_empty() and bool(target["alive"]):
 			var p1: Vector3 = _cell_to_world(xbow["cell"] as Vector2i) + Vector3(0, 0.5, 0)
@@ -701,7 +806,11 @@ func _refresh_battle_visuals() -> void:
 	# 更新顶栏数值
 	var mode_str: String = "回合模式" if GameState.combat_mode == "TURN_BASED" else "即时模式"
 	if _btn_mode != null:
-		_btn_mode.text = "%s　[Tab 切换]" % mode_str
+		_btn_mode.text = "%s  [Tab]" % mode_str
+		_btn_mode.disabled = _battle_over
+	_btn_auto.text = "手动接管  [R]" if _auto_enabled else "自动战斗  [R]"
+	_btn_auto.disabled = _battle_over
+	_btn_auto.set_pressed_no_signal(_auto_enabled)
 	var active_u: Dictionary = _get_unit(_clock.active_unit_id)
 	var active_txt: String = str(active_u.name) if not active_u.is_empty() else "众人集气中"
 	var goal_txt: String = ""
@@ -721,12 +830,23 @@ func _refresh_battle_visuals() -> void:
 	_order.text = "梆响　" + "◆ ".repeat(_clock.gong_count) + "◇ ".repeat(maxi(0,_clock.max_gongs-_clock.gong_count))
 	_character.show_unit(active_u if not active_u.is_empty() else _get_unit("mc_shen"))
 	_hud_stats.text = "战斗已结束" if _battle_over else "轮到 %s　·　%s" % [active_txt, "点击目标出招" if _turn_moved else "金格移动，点击敌人出招"]
+	if _bandaged and not chapter_battle:
+		_hud_stats.text += "　｜　包扎减伤 10"
 	if _canvas_ready:
 		_hud_stats.text += "　｜　湿篷可挡首箭"
 	var helper := _get_unit("ally")
 	if _assist_ready and not _battle_over and not helper.is_empty() and helper.alive:
 		_hud_stats.text += "　｜　" + ("苏晚晴 3 格内追针" if helper.sprite_role == "ally_su" else "陆铮 2 格内追刀" + ("" if chapter_battle else "，过河后 3 格"))
-	_skill_bar.visible = not active_u.is_empty() and not _battle_over
+	_intent.visible = _auto_enabled
+	if _auto_enabled:
+		var tactics := "拦下钩手，照看阿九" if _battle_route == "rescue" else "过桥合击，破押匣人的架势"
+		if chapter_battle:
+			tactics = goal_txt
+		elif _battle_route == "rescue" and not _get_unit("enemy_hook").alive:
+			tactics = "盯住弩手，护住阿九" if _get_unit("enemy_crossbow").alive else "护送阿九离岸"
+		_intent.text = "◆　" + tactics
+		_hud_stats.text = "自动战斗中　·　%s　　按 R 接管" % active_txt
+	_skill_bar.visible = not active_u.is_empty() and not _battle_over and not _auto_enabled
 	if _skill_bar.visible:
 		var hero: bool = active_u.id == "mc_shen"
 		var attack: Button = _skill_buttons.attack
@@ -756,9 +876,14 @@ func _occupied() -> Dictionary:
 
 
 func _walk(unit: Dictionary, route: Array[Vector2i], budget: int) -> void:
-	for index: int in range(mini(budget, route.size())):
+	var points: Array[Vector3] = []
+	for index: int in range(mini(budget,route.size())):
 		unit.facing = route[index] - unit.cell
 		unit.cell = route[index]
+		points.append(_cell_to_world(unit.cell))
+	if not points.is_empty():
+		var actor: Hd2dActor = _unit_actors[unit.id]
+		actor.march(points,0.16)
 
 
 func _is_walkable(cell: Vector2i) -> bool:
@@ -786,7 +911,13 @@ func _cell_to_world(cell: Vector2i) -> Vector3:
 
 
 func _pick_cell_under_mouse(screen_pos: Vector2) -> Vector2i:
-	# 先命中可出手的像素人，再落到脚下格，避免点上身反而向旁边移动。
+	var ground := _pick_floor(screen_pos)
+	# 下排人物的头顶可能正好压住上排金格。保留格心的一小块落脚区。
+	if not _turn_moved and _reachable_cells.has(ground):
+		var center := camera.unproject_position(_cell_to_world(ground))
+		var edge := camera.unproject_position(_cell_to_world(ground)+Vector3.RIGHT*TILE_SIZE)
+		if center.distance_to(screen_pos) < center.distance_to(edge)*0.15:
+			return ground
 	for unit: Dictionary in _units:
 		if not unit.alive or (unit.team == "enemy") == (_selected_skill == "heal"):
 			continue
@@ -795,6 +926,10 @@ func _pick_cell_under_mouse(screen_pos: Vector2) -> Vector2i:
 		var height := feet.y - head.y
 		if Rect2(feet.x-height*0.29,head.y,height*0.58,height*1.05).has_point(screen_pos):
 			return unit.cell
+	return ground
+
+
+func _pick_floor(screen_pos: Vector2) -> Vector2i:
 	var ro: Vector3 = camera.project_ray_origin(screen_pos)
 	var rd: Vector3 = camera.project_ray_normal(screen_pos)
 	if absf(rd.y) < 0.0001:
@@ -1081,7 +1216,15 @@ func _build_ui() -> void:
 		GameState.request_mode_toggle()
 		_refresh_battle_visuals()
 	)
+	_btn_mode.focus_mode = Control.FOCUS_NONE
 	btr.add_child(_btn_mode)
+	_btn_auto.toggle_mode = true
+	_btn_auto.focus_mode = Control.FOCUS_NONE
+	_btn_auto.custom_minimum_size = Vector2(234,54)
+	_btn_auto.add_theme_stylebox_override("pressed",WuxiaTheme.create_button_style(Color("#8f301e"),Scroll.BRASS))
+	_btn_auto.tooltip_text = "依当前战术行动，只在本场有效。按 R 随时接管。"
+	_btn_auto.pressed.connect(_toggle_auto)
+	btr.add_child(_btn_auto)
 
 	_hud_stats = Label.new()
 	_hud_stats.add_theme_color_override("font_color", WuxiaTheme.MUTED_TEXT)
@@ -1114,6 +1257,11 @@ func _build_ui() -> void:
 	_hud_log.custom_minimum_size.y = 44
 	_hud_log.add_theme_font_size_override("font_size",22)
 	_hud_log.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_intent.add_theme_font_size_override("font_size",30)
+	_intent.add_theme_font_override("font",WuxiaTheme.title_font())
+	_intent.add_theme_color_override("font_color",WuxiaTheme.GOLD_BRIGHT)
+	_intent.hide()
+	bbv.add_child(_intent)
 	bbv.add_child(_hud_log)
 
 	_skill_bar = HBoxContainer.new()
@@ -1127,7 +1275,7 @@ func _build_ui() -> void:
 	btn_wait.focus_mode = Control.FOCUS_NONE
 	btn_wait.pressed.connect(func() -> void:
 		var act: Dictionary = _get_unit(_clock.active_unit_id)
-		if not act.is_empty():
+		if not act.is_empty() and not _auto_enabled and not _battle_over:
 			_hud_log.text = "%s 待机。" % str(act["name"])
 			_finish_active_turn(act)
 	)
@@ -1243,8 +1391,9 @@ func _bind_loadout() -> void:
 
 
 func _select_move(key: String) -> void:
-	if _battle_over or _clock.active_unit_id.is_empty():
+	if _battle_over or _auto_enabled or _clock.active_unit_id.is_empty():
 		return
+	_buffered.clear()
 	_selected_skill = key
 	for id: String in _skill_buttons:
 		_skill_buttons[id].set_pressed_no_signal(id == key)
@@ -1379,7 +1528,7 @@ func _fit_wheel() -> void:
 		var sang := _get_unit("sang")
 		var next := Vector2i(3, mini(5,3+_fittings))
 		if _get_unit_at_cell(next).is_empty():
-			sang.cell = next
+			_walk(sang,_grid.path(sang.cell,next,_occupied()),MOVE_RANGE)
 		_hud_log.text = "桑禾钉稳第 %d 枚轮销。%s" % [_fittings,"木车已能上路！" if _fittings == 3 else "再替我挡一阵！"]
 	_refresh_battle_visuals()
 
@@ -1412,6 +1561,7 @@ func _workshop_enemy(enemy: Dictionary) -> void:
 				_hud_log.text = "稳鞍卸力，免去这次击退。"
 			elif _grid.can_step(hero.cell,hero.cell+step, _occupied()):
 				hero.cell += step
+				_unit_actors.mc_shen.recoil(_cell_to_world(hero.cell),maxf(0,_last_impact-0.24))
 	elif Grid.distance(enemy.cell,hero.cell) == 1:
 		hero.hp = maxi(0,hero.hp-18)
 		hero.alive = hero.hp > 0

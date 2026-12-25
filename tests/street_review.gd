@@ -42,6 +42,9 @@ func run() -> void:
 		await _movie()
 		return
 	await shot("title")
+	gs.party.assign(["mc_shen","ally_su","ally_lu"])
+	await shot("party",26)
+	gs.reset_new_game()
 	for b: Button in main._title_overlay.find_children("*", "Button", true, false):
 		if b.text == "踏入青溪镇":
 			click(b)
@@ -66,6 +69,10 @@ func run() -> void:
 	await shot("near", 10)
 	town._trigger_interaction(town._nearest_interactable)
 	await shot("talk", 18)
+	main._advance_dialogue()
+	await shot("question")
+	click(main._dlg_btn_box.get_child(1))
+	await shot("paper")
 	main._close_dialogue()
 	for entry: Array in [["inn",-1,2.4],["side",-4.2,1.4],["south",0,8.6],["cart",-6.2,7.6],["doctor",3.4,8.4],["smith",-12,8.6],["east",9.8,7.2],["chen",7.7,1.55]]:
 		town.player_body.position = Vector3(entry[1],0,entry[2])
@@ -90,8 +97,12 @@ func _movie() -> void:
 			118:
 				town._trigger_interaction(town._nearest_interactable)
 				success = success and main._dlg_speaker.text == "阿九"
-			183,236:
+			152,210,233:
 				main._advance_dialogue()
+			183:
+				main._dlg_btn_box.get_child(0).pressed.emit()
+			244:
+				main._close_dialogue()
 			249:
 				Input.action_press("move_right")
 			295:

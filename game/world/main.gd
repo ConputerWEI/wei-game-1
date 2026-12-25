@@ -165,7 +165,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_toast("槽位 1 为空或损坏")
 	elif event.is_action_pressed("interact") and _dlg_panel.visible:
 		get_viewport().set_input_as_handled()
-		_advance_dialogue()
+		if _dialogue.deciding:
+			(_dlg_btn_box.get_child(_dialogue.selection) as Button).pressed.emit()
+		else:
+			_advance_dialogue()
 
 
 func _connect_events() -> void:
@@ -367,16 +370,28 @@ func _continue_ferry(tactic: String) -> void:
 	var ids: Array[String] = []
 	if not tactic.is_empty():
 		ids.append("e05_" + tactic)
+	if DataLoader.dialogues.has("e05_paper"):
+		if GameState.flags.get("bowl_clue",false):
+			ids.append("e05_children")
+		match GameState.flags.get("first_question",""):
+			"e01_ask_paper": ids.append("e05_paper")
+			"e01_ask_hand": ids.append("e05_hand")
 	ids.append("e05_ferry_intro")
 	# 内置旧数据只有合并版对白。正式表按人物和支线状态分别选句。
 	if DataLoader.data_source == "generated_json":
 		if GameState.flags.q_herb_done:
 			ids.append("e05_herb")
+		match GameState.flags.get("post_response",""):
+			"bind": ids.append("e05_bind")
+			"parry": ids.append("e05_wrist")
 		ids.append("e05_su")
 		ids.append("e05_lu")
 		if GameState.flags.q_spear_done:
 			ids.append("e05_spear")
-		ids.append_array(["e05_ajiu", "e05_answer", "e05_oar"])
+		ids.append_array(["e05_ajiu", "e05_answer"])
+		if DataLoader.dialogues.has("e05_arrow"):
+			ids.append("e05_arrow")
+		ids.append("e05_oar")
 	_on_dialogue_requested({"dialogue_ids": ids, "on_finish": _open_ferry_modal})
 
 
