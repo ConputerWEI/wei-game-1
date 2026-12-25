@@ -224,11 +224,15 @@ func _trigger_interaction(entry: Dictionary) -> void:
 		"ally_lu":
 			if bool(GameState.flags.get("q_spear_collected", false)) and not bool(GameState.flags.get("q_spear_done", false)):
 				_play_event("q_spear_turnin")
+			elif _play_ferry_return("lu"):
+				return
 			elif int(GameState.affection.get("ally_lu", 40)) >= 80:
 				_say("陆铮", "“随时听候差遣！在【队伍/经脉】里就能正式邀我同行。”")
 			else:
 				_say("陆铮", "“墨麟楼往东边竹林跑了，咱们先赶去雁回渡口截他们！”")
 		"ally_su":
+			if _play_ferry_return("su"):
+				return
 			if int(GameState.affection.get("ally_su", 40)) >= 80:
 				_say("苏晚晴", "“我的针匣已备好。打开【队伍/经脉】即可邀我同行。”")
 			else:
@@ -250,25 +254,29 @@ func _trigger_interaction(entry: Dictionary) -> void:
 				EventBus.scene_change_requested.emit("world_map_mini", "")
 
 
+func _play_ferry_return(who: String) -> bool:
+	if GameState.quest_stage != "reported":
+		return false
+	var key: String = "e09_%s_%s" % [GameState.ferry_choice, who]
+	if not DataLoader.dialogues.has(key):
+		return false
+	var ids: Array[String] = [key]
+	if int(GameState.affection.get("ally_" + who, 0)) >= 80:
+		ids.append("e09_invite_" + who)
+	EventBus.dialogue_requested.emit({"dialogue_ids": ids})
+	return true
+
+
 func _play_event(event_id: String) -> void:
 	var res: Dictionary = GameState.submit_scene_event(event_id)
-	var dlg_ids: Array = res.get("dialogue_ids", [])
-	var combined_lines: Array[String] = []
-	var first_speaker: String = "旁白"
-	var first_id: String = ""
-	for i: int in range(dlg_ids.size()):
-		var d: Dictionary = DataLoader.get_dialogue(str(dlg_ids[i]), GameState.get_dialogue_vars())
-		if i == 0:
-			first_speaker = str(d.get("speaker_name", "旁白"))
-			first_id = str(d.get("speaker_id", ""))
-		for line: Variant in d.get("lines", []):
-			combined_lines.append(str(line))
-	if not combined_lines.is_empty():
-		EventBus.dialogue_requested.emit({
-			"speaker_id": first_id,
-			"speaker_name": first_speaker,
-			"lines": combined_lines
-		})
+	var ids: Array = res.get("dialogue_ids", [])
+	if DataLoader.data_source == "generated_json" and not ids.is_empty():
+		if event_id == "e02_inn_delivery":
+			ids.append_array(["e02_fee", "e02_debt", "e02_jest", "e02_signal", "e02_warning"])
+		elif event_id == "e04_ambush_jade":
+			ids.append("e04_escort")
+	if not ids.is_empty():
+		EventBus.dialogue_requested.emit({"dialogue_ids": ids})
 
 
 func _say(speaker: String, text: String) -> void:

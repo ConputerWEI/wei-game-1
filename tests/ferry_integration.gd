@@ -29,6 +29,9 @@ func _run() -> void:
 		check(dl.get(table) == expected, "loaded table differs from JSON: " + table)
 	await _check_town_input()
 	for route: String in ["rescue", "ledger"]:
+		for herb: bool in [false, true]:
+			for spear: bool in [false, true]:
+				await _check_ferry_dialogue(herb, spear, route)
 		for side: bool in [false, true]:
 			for live: bool in [false, true]:
 				_run_route(route, side, live)
@@ -60,6 +63,13 @@ func _check_town_input() -> void:
 	check(main._dlg_index == 0, "interaction skipped the first line")
 	main._open_save_modal()
 	check(not main._save_modal.visible, "do not open menus during dialogue")
+	main._close_dialogue()
+	gs.set_player_name("林过江")
+	main._current_scene._trigger_interaction({"id": "npc_tao"})
+	check("林过江" in main._dlg_speakers and "陈伯" in main._dlg_speakers, "inn speaker labels")
+	main._close_dialogue()
+	main._current_scene._trigger_interaction({"id": "npc_chen"})
+	check("陆铮" in main._dlg_speakers and "苏晚晴" in str(main._dlg_lines), "escort introduced before dock")
 	main.free()
 
 
@@ -190,3 +200,75 @@ func _run_route(route: String, side: bool, live: bool) -> void:
 	file.store_string(JSON.stringify(broken))
 	file.close()
 	check(not gs.load_slot("invalid").ok and gs.player_name == "江小雨", context + "reject blank name")
+
+
+func _press_button(panel: Control, label: String) -> bool:
+	for button: Node in panel.find_children("*", "Button", true, false):
+		if label in button.text and not button.is_queued_for_deletion() and button.is_visible_in_tree():
+			button.pressed.emit()
+			return true
+	return false
+
+
+func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
+	gs.reset_new_game("江小雨")
+	var main: Node = load("res://world/main.tscn").instantiate()
+	root.add_child(main)
+	main._title_overlay.visible = false
+	main._set_active_scene_locked(false)
+	for event: String in ["e01_letter_pickup", "e02_inn_delivery", "e04_ambush_jade"]:
+		gs.submit_scene_event(event)
+	if herb:
+		for event: String in ["q_herb_ask", "q_herb_collect", "q_herb_turnin"]:
+			gs.submit_scene_event(event)
+	if spear:
+		gs.submit_scene_event("q_spear_collect")
+		gs.submit_scene_event("q_spear_turnin")
+	main._switch_scene("qixi_bamboo", "")
+	await process_frame
+	var bamboo: Node = main._current_scene
+	check(_press_button(bamboo._dock_ui, "秦婆"), "dock conversation button")
+	var actors: Array[String] = []
+	var words: Array[String] = []
+	for step: int in range(32):
+		if not main._dlg_panel.visible:
+			break
+		check(not main._ferry_modal.visible and gs.ferry_choice.is_empty(), "no early choice")
+		actors.append(main._dlg_speaker.text)
+		words.append(main._dlg_text.text)
+		if step == 0:
+			root.get_node("EventBus").ferry_choice_requested.emit()
+		if main._dlg_index + 1 == main._dlg_lines.size():
+			check(_press_button(main._dlg_btn_box, "知道了"), "finish Qin's dialogue")
+		else:
+			var advance: InputEventAction = InputEventAction.new()
+			advance.action = "interact"
+			advance.pressed = true
+			root.push_input(advance)
+	check("苏晚晴" in actors and "陆铮" in actors and "阿九" in actors, "ferry speakers")
+	check("江小雨" in str(words) and "{player_name}" not in str(words), "ferry name")
+	for pair: Array in [["e05_herb", herb], ["e05_spear", spear]]:
+		check((dl.dialogues[pair[0]].lines[0] in words) == pair[1], "wrong branch " + pair[0])
+	check(main._ferry_modal.visible and not main._dlg_panel.visible, "dialogue then choice")
+	check(gs.quest_stage == "ambush_done" and gs.ferry_choice == "", "no choice before player confirms")
+	check(_press_button(main._ferry_modal, "选择守渡" if route == "rescue" else "选择截账"), "route button")
+	check(bamboo._in_battle and gs.ferry_choice == route, "chosen battle")
+	# Full battle is covered separately. Drive the actual inn and both follow-up conversations.
+	gs.complete_ferry_battle(route, true)
+	main._switch_scene("qixi_town", "inn")
+	await process_frame
+	var town: Node = main._current_scene
+	town._trigger_interaction({"id": "npc_tao"})
+	check(main._dlg_panel.visible and ("武当" in str(main._dlg_lines)) == (route == "rescue"), "inn clue")
+	check(("洛阳" in str(main._dlg_lines)) == (route == "ledger"), "inn rubbing")
+	main._close_dialogue()
+	for actor: String in ["su", "lu"]:
+		var key: String = "e09_" + route + "_" + actor
+		town._trigger_interaction({"id": "ally_" + actor})
+		check(main._dlg_panel.visible and main._dlg_text.text == dl.dialogues[key].lines[0], key)
+		var invite: bool = int(gs.affection["ally_" + actor]) >= 80
+		check((dl.dialogues["e09_invite_" + actor].lines[0] in main._dlg_lines) == invite, "invitation " + key)
+		main._close_dialogue()
+	check(gs.cultivation_points == 1, "no payout when revisiting")
+	check(gs.load_slot("auto_pre_ferry").ok and gs.ferry_choice.is_empty(), "dialogue auto save")
+	main.free()

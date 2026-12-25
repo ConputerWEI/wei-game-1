@@ -24,6 +24,8 @@ var _dlg_speaker: Label
 var _dlg_text: Label
 var _dlg_btn_box: HBoxContainer
 var _dlg_lines: Array[String] = []
+var _dlg_speakers: Array[String] = []
+var _dlg_finished: Callable
 var _dlg_index: int = 0
 var _dlg_choices: Array = []
 
@@ -88,7 +90,7 @@ func _connect_events() -> void:
 	EventBus.state_changed.connect(_refresh_hud)
 	EventBus.toast_requested.connect(_show_toast)
 	EventBus.save_notice.connect(_show_toast)
-	EventBus.ferry_choice_requested.connect(_open_ferry_modal)
+	EventBus.ferry_choice_requested.connect(_begin_ferry_dialogue)
 
 
 func _switch_scene(scene_id: String, spawn_id: String) -> void:
@@ -146,21 +148,33 @@ func _show_toast(msg: String) -> void:
 func _on_dialogue_requested(payload: Dictionary) -> void:
 	if _overlay_open():
 		return
-	var lines: Array[String] = []
-	for item: Variant in payload.get("lines", []):
-		lines.append(str(item))
-	if lines.is_empty():
+	# 事件可以连着发多段对白。沿用同一个对话框，每句保留自己的说话人。
+	_dlg_lines.clear()
+	_dlg_speakers.clear()
+	var dialogue_ids: Array = payload.get("dialogue_ids", [])
+	if dialogue_ids.is_empty():
+		_append_lines(payload)
+	else:
+		for id: String in dialogue_ids:
+			_append_lines(DataLoader.get_dialogue(id, GameState.get_dialogue_vars()))
+	if _dlg_lines.is_empty():
 		return
-	_dlg_lines = lines
 	_dlg_index = 0
-	_dlg_choices = payload.get("choices", []) as Array
-	_dlg_speaker.text = str(payload.get("speaker_name", "旁白"))
+	_dlg_choices = payload.get("choices", [])
+	_dlg_finished = payload.get("on_finish", Callable())
 	_dlg_panel.visible = true
 	_set_active_scene_locked(true)
 	_render_dialogue_line()
 
 
+func _append_lines(block: Dictionary) -> void:
+	for line: String in block.get("lines", []):
+		_dlg_speakers.append(str(block.get("speaker_name", "旁白")))
+		_dlg_lines.append(line)
+
+
 func _render_dialogue_line() -> void:
+	_dlg_speaker.text = _dlg_speakers[_dlg_index]
 	_dlg_text.text = _dlg_lines[_dlg_index]
 	for child: Node in _dlg_btn_box.get_children():
 		child.queue_free()
@@ -198,8 +212,33 @@ func _advance_dialogue() -> void:
 
 
 func _close_dialogue() -> void:
+	if not _dlg_panel.visible:
+		return
+	var finish: Callable = _dlg_finished
+	_dlg_finished = Callable()
 	_dlg_panel.visible = false
 	_set_active_scene_locked(false)
+	if finish.is_valid():
+		finish.call()
+
+
+func _begin_ferry_dialogue() -> void:
+	if _overlay_open() or GameState.current_map != "qixi_bamboo":
+		return
+	if GameState.quest_stage != "ambush_done":
+		_open_ferry_modal()
+		return
+	var ids: Array[String] = ["e05_ferry_intro"]
+	# 内置旧数据只有合并版对白。正式表按人物和支线状态分别选句。
+	if DataLoader.data_source == "generated_json":
+		if GameState.flags.q_herb_done:
+			ids.append("e05_herb")
+		ids.append("e05_su")
+		ids.append("e05_lu")
+		if GameState.flags.q_spear_done:
+			ids.append("e05_spear")
+		ids.append_array(["e05_ajiu", "e05_answer", "e05_oar"])
+	_on_dialogue_requested({"dialogue_ids": ids, "on_finish": _open_ferry_modal})
 
 
 func _open_ferry_modal() -> void:
