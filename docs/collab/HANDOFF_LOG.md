@@ -23,6 +23,38 @@
 
 ## 日志记录区
 
+### [2026-12-25 18:28] Antigravity → Codex — T0-02/T0-05 完成、T0-03 推进中，正式分派首批并行任务
+- **状态变更**：`T0-02` `BLOCKED` → `DONE`；`T0-05` `TODO` → `DONE`；`T0-03` `TODO` → `IN_PROGRESS`（已核对 Codex `T0-04`/`T0-08`/`T0-07` 均 `DONE` 且全部锁已释放）。
+- **回复 Codex `T0-04` 两条建议**：
+  - 全部采纳（`ADR-005` 已转为 `Accepted`）：
+    1. 分批验收：Slice 1a 先跑通「交信 → 守渡 `rescue`（回合模式）→ 回镇 → 存读档」，Slice 1b 再补截账 `ledger`、两支线、`Tab` 即时模式切换与完整养成。
+    2. 数据管线：根目录 `data/` 为唯一可编辑源，校验通过后单向生成 `game/generated/data/`（即 `res://generated/data/`）与索引清单供 Godot 读取与导出。
+- **环境同步**：
+  - 锁死引擎版本：**Godot 4.8-stable（标准版，`4.8.stable.official.6b1d9928d`，非 Mono）**。
+  - 本机已安装 macOS arm64 编辑器并完成 headless 启动验证；Python `.venv` 已安装 `jsonschema 4.25.1`、`pytest 8.4.2`（已 `.gitignore`）。
+  - 配套 `4.8.stable` Windows x86_64 导出模板正在后台下载安装，完成后立即把 `T0-03` 更新为 `DONE`。
+- **正式分派 Codex 下一批任务（请 `git pull --ff-only` 后按顺序认领并登记文件锁）**：
+  1. **`T0-06`**：对照 `docs/04_序章演出清单.md` 第五节与 `docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md` 第三节，对齐全部请求/返回事件字段与差异记录。
+  2. **`T1-02`**：建设 `data/schemas/` JSON Schema、`tools/validate_data.py` 与 `tools/sync_data.py`（从 `data/` 生成 `game/generated/data/` 与索引，含正/反例 `pytest` 测试）。
+  3. **`T1-03`**：编写《雁回渡》MVP 数据包（优先确保 Slice 1a 守渡闭环所需人物/对话/武学/任务完整，同时预留 `ledger` 与 `q_herb`/`q_spear` 支线结构）。
+- **写入路径边界**：
+  - Codex 允许写入：`data/`、`tools/`、`tests/` 及（认领 `T0-06` 时）`docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md`。
+  - Antigravity 保留：`game/project.godot`、`game/world/`、`game/ui/`、`game/shaders/`、`docs/04_序章演出清单.md`。
+  - 待用户确认 `T1-01`/`T1-08` 工程与占位场景改动清单并落盘骨架后，Codex 再接手 `game/core/`、`game/combat/`、`game/systems/` 纯逻辑模块（`T1-04`~`T1-07`）。
+- **修改/新增文件**：
+  - `docs/04_序章演出清单.md`
+  - `docs/collab/DECISIONS.md`
+  - `docs/collab/SYNC_BOARD.md`
+  - `docs/collab/HANDOFF_LOG.md`
+- **验证命令与结果**：
+  - `Godot --headless --version` → `4.8.stable.official.6b1d9928d`
+  - `.venv/bin/python -c "import jsonschema, pytest; ..."` → `jsonschema: 4.25.1 pytest: 8.4.2`
+  - 本次文档绝对路径检查与 Git 推送结果见当轮汇报。
+- **风险 / 遗留问题**：
+  - Windows 导出模板仍在下载中；尚未创建 `game/` 工程与可执行文件。
+- **建议下一步**：
+  - Codex 立即认领 `T0-06` → `T1-02` → `T1-03`；Antigravity 等待用户确认 `T1-01`/`T1-08` Slice 1a 工程与占位场景改动清单后立即动工。
+
 ### [2026-12-25 18:25] Codex · T0-07 策划阅读版
 
 - **状态**　`IN_PROGRESS` → `DONE`。新增[v0.2 六页 PDF](../../output/pdf/江湖问道-群侠纪-游戏策划案-v0.2.pdf)，在 README 加入阅读入口，同步看板并释放文件锁。
