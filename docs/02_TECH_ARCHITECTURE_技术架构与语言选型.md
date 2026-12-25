@@ -63,16 +63,16 @@ wei-game-1/
 | --- | --- | --- |
 | `event_id=set_player_name`、`player_name` | 新游戏 `reset_new_game`，改名 `set_player_name` | 空名开局回落默认，主动改空名报 INVALID_NAME，截至 12 字。对白注入 `vars.player_name`。 |
 | `event_id`、`quest_id`、`target_id` | `submit_scene_event(event_id, payload)` | 目前站位由场景判断，状态机按事件号分派。返回 `dialogue_ids`、`flags_delta`、`affection_delta[]`。按 ID 调 `DataLoader.get_dialogue` 得 `speaker_id`、姓名和行数组。 |
-| `quest_id=q_ferry`、`choice` | `choose_ferry_route(choice)` | 仅 ambush_done 可选。返回 `ally_id`、`goal` 和 `auto_save_result`。自动档写入失败应阻止选船，原型须另测写失败。 |
+| `quest_id=q_ferry`、`choice` | `choose_ferry_route(choice)` | 仅 ambush_done 可选。返回 `ally_id`、`goal` 和 `auto_save_result`。自动档写入失败会阻止选船。隔离测试用同名目录模拟临时文件写入失败，再恢复重试。 |
 | `actor_id`、`path`、`skill_id`、`target_cell`、`cmd_seq` | 现由 qixi_bamboo 场景选格和发动招式 | 位置为从 1 开始的整数格。当前由场景直接演出，后续提取 `combat_events[]`、`gong_count`、`atb_snapshot`。指令去重与拒绝无效移动须在提取后复验。 |
-| `mode_request` | `request_mode_toggle()` | 返回 TURN_BASED 或 REAL_TIME。请求与当前一致时无需反转。安全边界、待执行命令和冷却按 F06 验收。 |
+| `mode_request` | `request_mode(mode_request)` 与 `request_mode_toggle()` | 指定模式返回 `ok`、`combat_mode`、`changed`，相同模式不反转。按钮切换返回 TURN_BASED 或 REAL_TIME。安全边界、待执行命令和冷却按 F06 验收。 |
 | `combat_id`、`event_id=turn_in` | `complete_ferry_battle(route, won)`，回镇调用 `request_turn_in()` | 序章只有这场主线战，暂以路线和状态代替战斗 ID。首次交差发奖，重复返回 `already_claimed`。线索 `clue_unlocked` 只取 wudang_cipher 或 luoyang_rubbing，未获得为空串。 |
 | `meridian_node_id`、`invite_actor_id` | `unlock_meridian_node`、`invite_companion` | 消耗修为并检查前置，邀请需 80 好感。重新读取队伍和解锁列表。 |
 | `action`、`slot_id` | `save_slot`、`load_slot`，load_auto 指定 auto_pre_ferry | 检查 `ok` 与 `error_code`，成功重画 `current_map`。场景物件用 `get_scene_props()` 快照与 props_updated 信号，等价于消费 `scene_props_delta` 后重画。 |
 
 好感条目为 actor_id、delta、new_value、deferred。未见面先累计，初见时补显。所有返回均以 ok 判定，成功时错误码可缺省。状态顺序为 start → letter_received → inn_delivered → ambush_done → ferry_chosen → battle_won → reported。失败不能直接进入 battle_won。
 
-**两处设计衔接**　采药需要进竹林再回镇，出镇口只提醒，正式锁定在选船时。还枪即增加好感，原型里暂时直接学横江拦，后续补切磋胜利条件。e10 仅在序章展示去向，完整版才进入 M01。数据索引使用 `tables` 将表名映射到 `res://generated/data/*.json`，当前加载器读取 martial_arts、npcs、meridians、dialogues。物品、地图、任务表随包校验，逐项替换剩余硬编码。
+**两处设计衔接**　采药需要进竹林再回镇，出镇口只提醒，正式锁定在选船时。还枪即增加好感，原型里暂时直接学横江拦，后续补切磋胜利条件。e10 仅在序章展示去向，完整版才进入 M01。数据索引使用 `tables` 将表名映射到 `res://generated/data/*.json`，运行时一次读取七表。martial_arts、npcs、meridians、dialogues 提供基础数据，maps 提供战场尺寸、河道、通道和全部初始坐标，quests 决定同行与交差奖励，items 提供奖励名称。索引不齐或某表缺失、为空时，整批回退到内置数据。城镇几何、敌人属性和部分 UI 文本仍在场景脚本中。
 
 ### 战斗时钟与计算
 
