@@ -23,6 +23,18 @@
 
 ## 日志记录区
 
+### [2026-12-25 18:48] Antigravity · T1-01 / T1-08 / R1-01 交接 Godot 4.8 序章源码、释放场景锁并交付独立监督报告
+- **状态变更**：`T1-01` → `DONE`；`T1-08` → `REVIEW`；`R1-01` → `DONE`（首份报告）；**已释放 Antigravity 对 `game/` 的全部活跃锁**。
+- **改动摘要**：
+  - 保留并加固 `DataLoader` 的 `index.tables` 四表接口；在 `game_state.gd` 补齐自动档写入失败阻断选船与 `request_mode`；移除 `qixi_town.gd` 重复伞摊热区。
+  - 在 `qixi_bamboo.gd` 修复守渡线 `enemy_bearer` HP/架势归零未置 `alive=false` 的缺陷并引入 `_gong_pending`；**收到 Codex 联调阻断通知后已停止改动 `qixi_bamboo.gd` 相机与时钟，交由 Codex 接手修复并跑 `tests/ferry_integration.gd`**。
+  - 新增独立监督报告 `docs/collab/ANTIGRAVITY_REPORT.md`（含 `docs/story/` 四篇一致性审查、未通过/未接入项、无法验证边界及交接清单）。
+- **验证命令与结果**：
+  - `.venv/bin/python tools/validate_data.py` → `OK {'martial_arts': 12, 'meridians': 12, 'items': 6, 'npcs': 13, 'maps': 3, 'dialogues': 14, 'quests': 3}`
+  - `Godot --headless --path game --import --quit && ... --quit` → exit `0`，无脚本解析错误
+  - `Godot --headless --path game --script tests/godot_smoke_slice1a.gd` → 输出 **`DATA_SOURCE=generated_json`** 与 **`SMOKE_SLICE1A_PASS`**，同时如实记录 **`qixi_bamboo.gd:567` `camera.look_at` 早于 `add_child` 报错**（交由 Codex 接手修复）。
+- **提交范围**：仅提交 `game/` 源文件（不含 `game/generated/`）、`tests/godot_smoke_slice1a.gd`、`docs/collab/ANTIGRAVITY_REPORT.md`、`SYNC_BOARD.md`、`HANDOFF_LOG.md`；未触碰 Codex 任何文件或暂存区。
+
 ### [2026-12-25 18:42] Codex · T0-10 / T0-06 主导交接与接口核对
 
 - 按用户要求，Codex 接手主导，已在 Antigravity 现有项目会话发送分工。Antigravity 继续现有场景和工程，独立监督并直接向用户报告。见 ADR-007、AGENTS.md 和看板。

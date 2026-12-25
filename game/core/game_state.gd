@@ -1,0 +1,507 @@
+extends Node
+
+## 全局状态容器与规则契约入口（Slice 1a/1b 完整实现）。
+## 接口严格对齐 docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md 第三节 与 docs/04_序章演出清单.md 第五节。
+## 后续 Codex 在 T1-07 强化存档校验、迁移或状态机时，可保持以下公开方法签名不变。
+
+const SAVE_SCHEMA_VERSION: int = 1
+const SAVE_DIR: String = "user://saves"
+const AUTO_PRE_FERRY_SLOT: String = "auto_pre_ferry"
+
+var schema_version: int = SAVE_SCHEMA_VERSION
+var player_name: String = "沈清尘"
+var current_map: String = "qixi_town"
+var quest_stage: String = "start"
+# start -> letter_received -> inn_delivered -> ambush_done -> ferry_chosen -> battle_won -> reported
+
+var ferry_choice: String = "" # "" | "rescue" | "ledger"
+var combat_mode: String = "TURN_BASED" # "TURN_BASED" | "REAL_TIME"
+
+var flags: Dictionary = {}
+var affection: Dictionary = {}
+var party: Array[String] = []
+var cultivation_points: int = 0
+var unlocked_meridians: Array[String] = []
+var learned_skills: Array[String] = []
+var inventory: Array[String] = []
+var clue_unlocked: String = "" # "" | "wudang_cipher" | "luoyang_rubbing"
+
+
+func _ready() -> void:
+	reset_new_game("沈清尘")
+
+
+func reset_new_game(custom_name: String = "沈清尘") -> void:
+	schema_version = SAVE_SCHEMA_VERSION
+	var clean_name: String = custom_name.strip_edges()
+	if clean_name.is_empty():
+		clean_name = "沈清尘"
+	player_name = clean_name.substr(0, 12)
+	current_map = "qixi_town"
+	quest_stage = "start"
+	ferry_choice = ""
+	combat_mode = "TURN_BASED"
+	flags = {
+		"umbrella_clue": false,
+		"chen_awake": false,
+		"q_herb_accepted": false,
+		"q_herb_collected": false,
+		"q_herb_done": false,
+		"q_spear_collected": false,
+		"q_spear_done": false,
+		"bowl_state": "empty", # empty | inverted | broken | returned_chipped
+		"rubbing_visible": false,
+		"bamboo_unlocked": false,
+		"departure_unlocked": false,
+		"battle_reward_claimed": false,
+		"turn_in_claimed": false
+	}
+	affection = {
+		"ally_su": 40,
+		"ally_lu": 40,
+		"ally_su_pending": 0,
+		"ally_lu_pending": 0,
+		"ally_su_met": false,
+		"ally_lu_met": false
+	}
+	party = ["mc_shen"]
+	cultivation_points = 0
+	unlocked_meridians = []
+	learned_skills = ["skill_boyu", "skill_koumen", "skill_tingchaojue"]
+	inventory = []
+	clue_unlocked = ""
+	EventBus.state_changed.emit()
+
+
+func set_player_name(custom_name: String) -> Dictionary:
+	var clean_name: String = custom_name.strip_edges()
+	if clean_name.is_empty():
+		return {"ok": false, "error_code": "INVALID_NAME"}
+	if clean_name.length() > 12:
+		clean_name = clean_name.substr(0, 12)
+	player_name = clean_name
+	EventBus.state_changed.emit()
+	return {"ok": true, "player_name": player_name}
+
+
+func get_dialogue_vars() -> Dictionary:
+	return {"player_name": player_name}
+
+
+func get_quest_objective() -> String:
+	match quest_stage:
+		"start":
+			return "在镇口查看负伤信使阿九"
+		"letter_received":
+			return "沿长街将讣帖送往陶记客栈"
+		"inn_delivered":
+			return "可调查对街伞摊，再前往镇外驿站找陈伯"
+		"ambush_done":
+			return "从东头出镇口前往青溪竹林 · 雁回渡"
+		"ferry_chosen":
+			if ferry_choice == "rescue":
+				return "守渡：保护阿九撑过四声梆响或击退敌军"
+			return "截账：在第四声梆响前破防押匣人"
+		"battle_won":
+			return "返回青溪镇陶记客栈交差"
+		"reported":
+			if clue_unlocked == "wudang_cipher":
+				return "已获武当接头暗号 · 可邀同伴/点经脉/赴远行"
+			return "已获洛阳票号拓印 · 可邀同伴/点经脉/赴远行"
+	return "游历青溪镇"
+
+
+func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictionary:
+	var result: Dictionary = {"ok": true, "event_id": event_id, "dialogue_ids": [], "flags_delta": {}, "affection_delta": []}
+
+	match event_id:
+		"e01_letter_pickup":
+			if quest_stage == "start":
+				quest_stage = "letter_received"
+				_add_item_once("item_obituary")
+				result["dialogue_ids"] = ["e01_letter_pickup"]
+				result["flags_delta"] = {"quest_stage": quest_stage}
+		"e02_inn_delivery":
+			if quest_stage == "letter_received":
+				quest_stage = "inn_delivered"
+				flags["bowl_state"] = "broken"
+				result["dialogue_ids"] = ["e02_inn_delivery"]
+				result["flags_delta"] = {"quest_stage": quest_stage, "bowl_state": "broken"}
+		"e03_umbrella_clue":
+			if not bool(flags["umbrella_clue"]) and quest_stage in ["inn_delivered", "ambush_done", "ferry_chosen"]:
+				flags["umbrella_clue"] = true
+				result["flags_delta"] = {"umbrella_clue": true}
+			result["dialogue_ids"] = ["e03_umbrella_clue"]
+		"e04_ambush_jade":
+			if quest_stage == "inn_delivered":
+				quest_stage = "ambush_done"
+				flags["bamboo_unlocked"] = true
+				_add_item_once("item_jade_half")
+				_mark_met("ally_lu")
+				result["dialogue_ids"] = ["e04_ambush_jade"]
+				result["flags_delta"] = {"quest_stage": quest_stage, "bamboo_unlocked": true}
+			elif quest_stage == "ambush_done":
+				result["dialogue_ids"] = ["e04_ambush_jade"]
+		"q_herb_ask":
+			if not bool(flags["q_herb_done"]):
+				flags["q_herb_accepted"] = true
+				result["dialogue_ids"] = ["q_herb_ask"]
+		"q_herb_collect":
+			if not bool(flags["q_herb_collected"]):
+				flags["q_herb_collected"] = true
+				_add_item_once("item_herb_basket")
+				result["dialogue_ids"] = ["q_herb_collect"]
+		"q_herb_turnin":
+			if bool(flags["q_herb_collected"]) and not bool(flags["q_herb_done"]):
+				flags["q_herb_done"] = true
+				flags["chen_awake"] = true
+				_erase_item("item_herb_basket")
+				var aff_res: Dictionary = _grant_affection("ally_su", 40)
+				result["affection_delta"] = [aff_res]
+				result["dialogue_ids"] = ["q_herb_turnin", "e04_chen_awake_note"]
+		"q_spear_collect":
+			if not bool(flags["q_spear_collected"]) and not bool(flags["q_spear_done"]):
+				flags["q_spear_collected"] = true
+				_add_item_once("item_repaired_spear")
+				result["dialogue_ids"] = ["q_spear_collect"]
+		"q_spear_turnin":
+			if bool(flags["q_spear_collected"]) and not bool(flags["q_spear_done"]):
+				flags["q_spear_done"] = true
+				_erase_item("item_repaired_spear")
+				_learn_skill_once("skill_hengjianglan")
+				var aff_lu: Dictionary = _grant_affection("ally_lu", 40)
+				result["affection_delta"] = [aff_lu]
+				result["dialogue_ids"] = ["q_spear_turnin"]
+		"mark_met_su":
+			result["affection_delta"] = _mark_met("ally_su")
+		"e09_town_report":
+			return request_turn_in()
+		_:
+			return {"ok": false, "error_code": "UNKNOWN_EVENT", "event_id": event_id}
+
+	EventBus.props_updated.emit(get_scene_props())
+	EventBus.state_changed.emit()
+	return result
+
+
+func choose_ferry_route(choice: String) -> Dictionary:
+	if choice != "rescue" and choice != "ledger":
+		return {"ok": false, "error_code": "INVALID_CHOICE"}
+	if quest_stage != "ambush_done":
+		return {"ok": false, "error_code": "INVALID_STATE_FOR_FERRY_CHOICE"}
+	if not ferry_choice.is_empty():
+		return {"ok": false, "error_code": "FERRY_ALREADY_CHOSEN"}
+
+	# 关键约束：选船前强制写入渡前自动存档；写入失败必须阻止选船（T0-06）
+	var auto_res: Dictionary = save_slot(AUTO_PRE_FERRY_SLOT)
+	if not bool(auto_res.get("ok", false)):
+		return {"ok": false, "error_code": "AUTO_SAVE_FAILED", "auto_save_result": auto_res}
+	ferry_choice = choice
+	quest_stage = "ferry_chosen"
+	_mark_met("ally_su")
+	_mark_met("ally_lu")
+
+	EventBus.state_changed.emit()
+	return {
+		"ok": true,
+		"choice": choice,
+		"ally_id": "ally_su" if choice == "rescue" else "ally_lu",
+		"goal": "PROTECT_AJIU_4_GONGS" if choice == "rescue" else "BREAK_BEARER_BEFORE_4_GONGS",
+		"auto_save_result": auto_res
+	}
+
+
+func complete_ferry_battle(route: String, won: bool) -> Dictionary:
+	if route != ferry_choice:
+		return {"ok": false, "error_code": "ROUTE_MISMATCH"}
+	if not won:
+		# 失败不得写任何永久奖励或推进阶段（F05）
+		return {"ok": true, "won": false, "permanent_changed": false}
+	if quest_stage == "ferry_chosen":
+		quest_stage = "battle_won"
+		EventBus.state_changed.emit()
+	return {"ok": true, "won": true, "quest_stage": quest_stage}
+
+
+func request_turn_in() -> Dictionary:
+	if quest_stage == "reported" or bool(flags["turn_in_claimed"]):
+		return {
+			"ok": true,
+			"already_claimed": true,
+			"clue_unlocked": clue_unlocked,
+			"dialogue_ids": ["e09_already_claimed"]
+		}
+	if quest_stage != "battle_won":
+		return {"ok": false, "error_code": "BATTLE_NOT_WON"}
+
+	flags["battle_reward_claimed"] = true
+	flags["turn_in_claimed"] = true
+	flags["departure_unlocked"] = true
+	quest_stage = "reported"
+	cultivation_points += 1
+
+	var aff_delta: Array[Dictionary] = []
+	var dlg_id: String = ""
+	if ferry_choice == "rescue":
+		clue_unlocked = "wudang_cipher"
+		flags["bowl_state"] = "returned_chipped"
+		flags["rubbing_visible"] = false
+		_add_item_once("item_chipped_bowl")
+		aff_delta.append(_grant_affection("ally_su", 40))
+		dlg_id = "e09_report_rescue"
+	else:
+		clue_unlocked = "luoyang_rubbing"
+		flags["rubbing_visible"] = true
+		if str(flags["bowl_state"]) == "returned_chipped":
+			flags["bowl_state"] = "broken"
+		_add_item_once("item_luoyang_rubbing")
+		aff_delta.append(_grant_affection("ally_lu", 40))
+		dlg_id = "e09_report_ledger"
+
+	EventBus.props_updated.emit(get_scene_props())
+	EventBus.state_changed.emit()
+	return {
+		"ok": true,
+		"already_claimed": false,
+		"cultivation_gained": 1,
+		"clue_unlocked": clue_unlocked,
+		"affection_delta": aff_delta,
+		"dialogue_ids": [dlg_id]
+	}
+
+
+func request_mode(mode_request: String) -> Dictionary:
+	if mode_request != "TURN_BASED" and mode_request != "REAL_TIME":
+		return {"ok": false, "error_code": "INVALID_COMBAT_MODE", "combat_mode": combat_mode}
+	var changed: bool = (combat_mode != mode_request)
+	combat_mode = mode_request
+	if changed:
+		EventBus.state_changed.emit()
+	return {"ok": true, "combat_mode": combat_mode, "changed": changed}
+
+
+func request_mode_toggle() -> String:
+	combat_mode = "REAL_TIME" if combat_mode == "TURN_BASED" else "TURN_BASED"
+	EventBus.state_changed.emit()
+	return combat_mode
+
+
+func unlock_meridian_node(node_id: String) -> Dictionary:
+	if unlocked_meridians.has(node_id):
+		return {"ok": false, "error_code": "ALREADY_UNLOCKED"}
+	var target_node: Dictionary = {}
+	for node: Dictionary in DataLoader.meridians:
+		if str(node.get("id", "")) == node_id:
+			target_node = node
+			break
+	if target_node.is_empty():
+		return {"ok": false, "error_code": "NODE_NOT_FOUND"}
+	var req_id: String = str(target_node.get("requires", ""))
+	if not req_id.is_empty() and not unlocked_meridians.has(req_id):
+		return {"ok": false, "error_code": "PREREQUISITE_MISSING"}
+	var cost: int = int(target_node.get("cost", 1))
+	if cultivation_points < cost:
+		return {"ok": false, "error_code": "INSUFFICIENT_CULTIVATION"}
+	cultivation_points -= cost
+	unlocked_meridians.append(node_id)
+	EventBus.state_changed.emit()
+	return {"ok": true, "node_id": node_id, "cultivation_points": cultivation_points}
+
+
+func reset_meridians() -> Dictionary:
+	var refund: int = unlocked_meridians.size()
+	unlocked_meridians.clear()
+	cultivation_points += refund
+	EventBus.state_changed.emit()
+	return {"ok": true, "refunded": refund, "cultivation_points": cultivation_points}
+
+
+func invite_companion(actor_id: String) -> Dictionary:
+	if actor_id != "ally_su" and actor_id != "ally_lu":
+		return {"ok": false, "error_code": "NOT_INVITABLE"}
+	if party.has(actor_id):
+		return {"ok": true, "already_in_party": true}
+	var current_aff: int = int(affection.get(actor_id, 0))
+	if current_aff < 80:
+		return {"ok": false, "error_code": "AFFECTION_TOO_LOW", "affection": current_aff}
+	party.append(actor_id)
+	EventBus.state_changed.emit()
+	return {"ok": true, "actor_id": actor_id, "party": party}
+
+
+func get_scene_props() -> Dictionary:
+	return {
+		"bowl_state": str(flags.get("bowl_state", "empty")),
+		"umbrella_empty": quest_stage in ["inn_delivered", "ambush_done", "ferry_chosen", "battle_won", "reported"],
+		"rubbing_visible": bool(flags.get("rubbing_visible", false)),
+		"chen_awake": bool(flags.get("chen_awake", false)),
+		"ajiu_in_inn": quest_stage == "reported" and ferry_choice == "rescue",
+		"clue_unlocked": clue_unlocked
+	}
+
+
+func has_unfinished_side_quests() -> bool:
+	return (not bool(flags["q_herb_done"])) or (not bool(flags["q_spear_done"]))
+
+
+func serialize_state() -> Dictionary:
+	return {
+		"schema_version": SAVE_SCHEMA_VERSION,
+		"saved_at": Time.get_datetime_string_from_system(false, true),
+		"player_name": player_name,
+		"current_map": current_map,
+		"quest_stage": quest_stage,
+		"ferry_choice": ferry_choice,
+		"combat_mode": combat_mode,
+		"flags": flags.duplicate(true),
+		"affection": affection.duplicate(true),
+		"party": party.duplicate(),
+		"cultivation_points": cultivation_points,
+		"unlocked_meridians": unlocked_meridians.duplicate(),
+		"learned_skills": learned_skills.duplicate(),
+		"inventory": inventory.duplicate(),
+		"clue_unlocked": clue_unlocked
+	}
+
+
+func save_slot(slot_id: String) -> Dictionary:
+	var dir_err: Error = DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+	if dir_err != OK and not DirAccess.dir_exists_absolute(SAVE_DIR):
+		return {"ok": false, "slot_id": slot_id, "error_code": "DIR_CREATE_FAILED"}
+
+	var final_path: String = "%s/%s.json" % [SAVE_DIR, slot_id]
+	var tmp_path: String = final_path + ".tmp"
+	var bak_path: String = final_path + ".bak"
+	var payload_json: String = JSON.stringify(serialize_state(), "\t")
+
+	var tmp_file: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
+	if tmp_file == null:
+		return {"ok": false, "slot_id": slot_id, "error_code": "WRITE_OPEN_FAILED"}
+	tmp_file.store_string(payload_json)
+	tmp_file.flush()
+	tmp_file.close()
+
+	# 回读校验确保写盘完整
+	var check_file: FileAccess = FileAccess.open(tmp_path, FileAccess.READ)
+	if check_file == null:
+		return {"ok": false, "slot_id": slot_id, "error_code": "VERIFY_OPEN_FAILED"}
+	var verified: Variant = JSON.parse_string(check_file.get_as_text())
+	check_file.close()
+	if typeof(verified) != TYPE_DICTIONARY:
+		return {"ok": false, "slot_id": slot_id, "error_code": "VERIFY_PARSE_FAILED"}
+
+	if FileAccess.file_exists(final_path):
+		DirAccess.copy_absolute(final_path, bak_path)
+	var ren_err: Error = DirAccess.rename_absolute(tmp_path, final_path)
+	if ren_err != OK:
+		return {"ok": false, "slot_id": slot_id, "error_code": "ATOMIC_RENAME_FAILED"}
+
+	EventBus.save_notice.emit("已保存：" + slot_id)
+	return {"ok": true, "slot_id": slot_id, "error_code": ""}
+
+
+func load_slot(slot_id: String) -> Dictionary:
+	var path: String = "%s/%s.json" % [SAVE_DIR, slot_id]
+	if not FileAccess.file_exists(path):
+		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_NOT_FOUND"}
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {"ok": false, "slot_id": slot_id, "error_code": "READ_OPEN_FAILED"}
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_CORRUPTED"}
+	var data: Dictionary = parsed
+	var file_version: int = int(data.get("schema_version", 0))
+	if file_version > SAVE_SCHEMA_VERSION:
+		return {"ok": false, "slot_id": slot_id, "error_code": "NEWER_SCHEMA_UNSUPPORTED"}
+
+	player_name = str(data.get("player_name", "沈清尘"))
+	current_map = str(data.get("current_map", "qixi_town"))
+	quest_stage = str(data.get("quest_stage", "start"))
+	ferry_choice = str(data.get("ferry_choice", ""))
+	combat_mode = str(data.get("combat_mode", "TURN_BASED"))
+	if typeof(data.get("flags")) == TYPE_DICTIONARY:
+		flags = (data["flags"] as Dictionary).duplicate(true)
+	if typeof(data.get("affection")) == TYPE_DICTIONARY:
+		affection = (data["affection"] as Dictionary).duplicate(true)
+	party.clear()
+	for p_item: Variant in data.get("party", ["mc_shen"]):
+		party.append(str(p_item))
+	cultivation_points = int(data.get("cultivation_points", 0))
+	unlocked_meridians.clear()
+	for m_item: Variant in data.get("unlocked_meridians", []):
+		unlocked_meridians.append(str(m_item))
+	learned_skills.clear()
+	for s_item: Variant in data.get("learned_skills", []):
+		learned_skills.append(str(s_item))
+	inventory.clear()
+	for i_item: Variant in data.get("inventory", []):
+		inventory.append(str(i_item))
+	clue_unlocked = str(data.get("clue_unlocked", ""))
+
+	EventBus.props_updated.emit(get_scene_props())
+	EventBus.state_changed.emit()
+	return {"ok": true, "slot_id": slot_id, "current_map": current_map, "error_code": ""}
+
+
+func list_save_summary(slot_id: String) -> String:
+	var path: String = "%s/%s.json" % [SAVE_DIR, slot_id]
+	if not FileAccess.file_exists(path):
+		return "空槽位"
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return "读取失败"
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return "已损坏"
+	var d: Dictionary = parsed
+	return "%s · %s · %s" % [
+		str(d.get("player_name", "沈清尘")),
+		str(d.get("quest_stage", "start")),
+		str(d.get("saved_at", ""))
+	]
+
+
+func _grant_affection(actor_id: String, delta: int) -> Dictionary:
+	var met_key: String = actor_id + "_met"
+	var pending_key: String = actor_id + "_pending"
+	if bool(affection.get(met_key, false)):
+		var next_val: int = mini(100, int(affection.get(actor_id, 40)) + delta)
+		affection[actor_id] = next_val
+		return {"actor_id": actor_id, "delta": delta, "new_value": next_val, "deferred": false}
+	affection[pending_key] = int(affection.get(pending_key, 0)) + delta
+	return {"actor_id": actor_id, "delta": delta, "new_value": int(affection.get(actor_id, 40)), "deferred": true}
+
+
+func _mark_met(actor_id: String) -> Array[Dictionary]:
+	var met_key: String = actor_id + "_met"
+	var pending_key: String = actor_id + "_pending"
+	var out: Array[Dictionary] = []
+	if bool(affection.get(met_key, false)):
+		return out
+	affection[met_key] = true
+	var pending: int = int(affection.get(pending_key, 0))
+	if pending > 0:
+		var next_val: int = mini(100, int(affection.get(actor_id, 40)) + pending)
+		affection[actor_id] = next_val
+		affection[pending_key] = 0
+		out.append({"actor_id": actor_id, "delta": pending, "new_value": next_val, "deferred": false})
+	return out
+
+
+func _add_item_once(item_id: String) -> void:
+	if not inventory.has(item_id):
+		inventory.append(item_id)
+
+
+func _erase_item(item_id: String) -> void:
+	var idx: int = inventory.find(item_id)
+	if idx >= 0:
+		inventory.remove_at(idx)
+
+
+func _learn_skill_once(skill_id: String) -> void:
+	if not learned_skills.has(skill_id):
+		learned_skills.append(skill_id)

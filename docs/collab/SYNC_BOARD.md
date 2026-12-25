@@ -29,7 +29,6 @@
 | --- | --- | --- | --- | --- |
 | `docs/01*`、`README.md` | `T0-09` | Codex | 2026-12-25 18:41 | 交接、技术契约及索引 |
 | `data/`、`tools/`、`tests/`、`game/generated/data/`、`builds/codex/` | `T1-02`、`T1-03`、`T1-11` | Codex | 2026-12-25 18:41 | 数据、测试、隔离导出 |
-| 已有 `game/core/`、`game/world/`、`game/ui/`、工程配置与图标 | `T1-01`、`T1-08` | Antigravity | 2026-12-25 18:41 | 按用户分工保留已在写入的路径，交接后释放 |
 | `docs/story/`、`output/pdf/江湖问道-群侠纪-全篇故事与支线-v0.3.pdf` | `T0-09` | Codex | 2026-12-25 18:29 | 用户指定扩写全篇，独立提案。Antigravity 可继续处理工程、演出和其他文档。 |
 
 ---
@@ -55,15 +54,15 @@
 
 | Task ID | 任务标题 | 推荐负责 | 状态 | 依赖 | 验收标准 |
 | --- | --- | --- | --- | --- | --- |
-| `T1-01` | 创建工程、注册单例、设置输入映射与导出预设 | Antigravity | `IN_PROGRESS` | `T0-03` | 无报错空工程启动，Windows 导出预设配置完毕 |
+| `T1-01` | 创建工程、注册单例、设置输入映射与导出预设 | Antigravity | `DONE` | `T0-03` | Godot 4.8 工程、单例、输入映射与 Windows 导出预设已交付并释放锁 |
 | `T1-02` | 设计 JSON Schema、校验器及导出前的数据复制步骤 | Codex | `IN_PROGRESS` | `T0-02` | 覆盖武学/NPC/物品/经脉/任务/地图，错误样例可检出 |
 | `T1-03` | 编写 MVP 数据包（12 武学、12 经脉节点、6 NPC、1 主线+2 支线） | Codex | `IN_PROGRESS` | `T1-02` | 全部通过 `validate_data.py`，字段无悬空引用 |
 | `T1-04` | 实现无渲染战斗数学内核与单元测试（伤害/朝向/破防/克制） | Codex | `TODO` | `T1-01` | Headless 单元测试全绿，覆盖边界值（防御溢出/暴击/背击） |
 | `T1-05` | 实现战棋网格、A* 寻路与范围模板（单体/直线/扇形/十字/环周） | Codex | `TODO` | `T1-01` | 正确处理障碍、高低差与范围越界 |
 | `T1-06` | 实现双模式 `CombatController`（ATB 队列 + `Tab` 即时/回合切换） | Codex（逻辑） / Antigravity（输入） | `TODO` | `T1-04`, `T1-05` | 切换模式不丢进度与冷却，AI 可驱动队友/敌方 |
 | `T1-07` | 实现状态、加载、事件接口和 NPC 交互矩阵（观察/送礼/切磋/请教/入队）与存档系统 | Codex | `TODO` | `T1-03` | 存档含版本号与往返一致性测试通过 |
-| `T1-08` | 搭建 HD-2D 占位场景（`青溪镇`、`青溪竹林`、简化大地图节点） | Antigravity | `IN_PROGRESS` | `T1-01` | 像素 Nearest 过滤 + 灯光泛光 + 角色移动与传送门畅通 |
+| `T1-08` | 搭建 HD-2D 占位场景（`青溪镇`、`青溪竹林`、简化大地图节点） | Antigravity | `REVIEW` | `T1-01` | 已交付源码并释放场景锁；`generated_json` 与 `SMOKE_SLICE1A_PASS` 通过，`qixi_bamboo.gd:567` 相机 `look_at` 与边界时钟交由 Codex 接手修复 |
 | `T1-09` | 实现 MVP UI 界面（HUD、对话、武学/经脉、NPC 面板、存档） | Antigravity | `TODO` | `T1-06`, `T1-07` | 先出预览截图经用户确认，1080p/720p 无裁切 |
 | `T1-10` | 导出 Windows `.exe` 并执行跨平台冒烟与路径合规检查 | Antigravity（导出） / Codex（验收） | `TODO` | `T1-08`, `T1-09` | 导出清单通过，记录 Windows 10 / 11 启动、两路线及存读档结果 |
 | `T1-11` | 首轮集成验证与 Windows 测试包 | Codex | `IN_PROGRESS` | T1-01、T1-03 可联调版本 | 明确逻辑、场景、导出和 Windows 实测各自结果 |
-| `R1-01` | 独立监督 Codex 的文档与实现，直接向用户汇报 | Antigravity | `TODO` | — | 报告实测证据、问题和未验证范围，保留独立意见 |
+| `R1-01` | 独立监督 Codex 的文档与实现，直接向用户汇报 | Antigravity | `DONE` | — | 首份报告见 [`ANTIGRAVITY_REPORT.md`](./ANTIGRAVITY_REPORT.md)，已直接向用户汇报（后续持续复核） |
