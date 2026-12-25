@@ -1,0 +1,38 @@
+# Operating systems and personal editors
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.tmp
+~$*
+
+# Local build products, caches, and saved games
+.godot/
+.import/
+builds/
+tmp/
+logs/
+saves/
+*.log
+*.pck
+*.exe
+__pycache__/
+.pytest_cache/
+.venv/
+node_modules/
+
+# Never share credentials or signing material
+.env
+.env.*
+!.env.example
+export_credentials.cfg
+*.keystore
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Generated runtime copies of the editable data/ sources
+/game/generated/data/
