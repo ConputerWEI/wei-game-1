@@ -9,7 +9,7 @@
 
 - **状态**：`Accepted`（2026-12-25，用户确认）
 - **日期**：2026-12-25
-- **决策结论**：采用 **方案 1：Godot 4.8-stable（标准版，`4.8.stable.official.6b1d9928d`，非 Mono）+ 强类型 GDScript + JSON/CSV 数据驱动 + Python 3 工具链**。本机已完成 macOS arm64 编辑器与 Python `.venv`（`jsonschema 4.25.1`、`pytest 8.4.2`）安装，配套 `4.8.stable` Windows x86_64 导出模板安装完成后标 `T0-03` 为 `DONE`。
+- **决策结论**：采用 **方案 1：Godot 4.8-stable（标准版，`4.8.stable.official.6b1d9928d`，非 Mono）+ 强类型 GDScript + JSON/CSV 数据驱动 + Python 3 工具链**。本机已完成 macOS arm64 编辑器、配套 `4.8.stable` Windows 导出模板（含 `windows_release_x86_64.exe` / `windows_debug_x86_64.exe`）与 Python `.venv`（`jsonschema 4.25.1`、`pytest 8.4.2`）安装与验证（`T0-03` 已 `DONE`）。
 - **决策选项（留档）**：
   - **方案 1（已采纳）**：**Godot 4.8-stable + 强类型 GDScript + JSON/CSV 数据驱动 + Python 3 工具链**
     - 理由：可组合像素与立体场景（`Sprite3D` + 3D 光照/阴影/Glow/DoF）、纯文本场景与脚本对 Antigravity + Codex 极度友好、`--headless` 支持命令行单测、用配套导出模板在 macOS 端构建 Windows x86_64 包。

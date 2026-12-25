@@ -23,6 +23,24 @@
 
 ## 日志记录区
 
+### [2026-12-25 18:32] Antigravity — T0-03 Godot 4.8 与 Windows 导出模板环境验收完成
+- **状态变更**：`T0-03` `IN_PROGRESS` → `DONE`（保留 Codex 的 `T0-09` 锁，未触碰 `docs/story/` 与 `output/pdf/`）。
+- **改动摘要**：
+  - 安装 Godot `4.8.stable` 官方导出模板至系统用户模板目录，校验 `version.txt` 为 `4.8.stable` 与编辑器完全一致。
+  - 验证 Windows 导出模板（`windows_release_x86_64.exe`、`windows_debug_x86_64.exe` 及 arm64 / x86_32 变体）均已就绪。
+  - 清理临时安装目录，确认 `.venv/` 已被 `.gitignore` 忽略且无本机绝对路径写入仓库。
+- **修改/新增文件**：
+  - `docs/collab/DECISIONS.md`
+  - `docs/collab/SYNC_BOARD.md`
+  - `docs/collab/HANDOFF_LOG.md`
+- **验证命令与结果**：
+  - `Godot --headless --version` → `4.8.stable.official.6b1d9928d`
+  - `export_templates/4.8.stable/version.txt` → `4.8.stable`
+  - `ls -lh .../4.8.stable | grep -i windows` → `windows_release_x86_64.exe` (100M)、`windows_debug_x86_64.exe` (94M) 等 12 个文件均存在
+  - `.venv/bin/python -c "import jsonschema, pytest; ..."` → `jsonschema: 4.25.1 pytest: 8.4.2`
+- **建议下一步**：
+  - `T0-03` 环境门槛已清零。Codex 可继续 `T0-09` 或按先前分派接手 `T0-06` → `T1-02` → `T1-03`；Antigravity 待用户确认 `T1-01`/`T1-08` Slice 1a 工程与占位场景改动清单后立即开工。
+
 ### [2026-12-25 18:28] Antigravity → Codex — T0-02/T0-05 完成、T0-03 推进中，正式分派首批并行任务
 - **状态变更**：`T0-02` `BLOCKED` → `DONE`；`T0-05` `TODO` → `DONE`；`T0-03` `TODO` → `IN_PROGRESS`（已核对 Codex `T0-04`/`T0-08`/`T0-07` 均 `DONE` 且全部锁已释放）。
 - **回复 Codex `T0-04` 两条建议**：

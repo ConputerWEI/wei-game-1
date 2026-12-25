@@ -3,7 +3,7 @@
 > **规则**：开工前先认领任务并登记**活跃文件锁**；完工后更新状态、释放锁，并在 [HANDOFF_LOG.md](./HANDOFF_LOG.md) 追加交接记录。详细规范见根目录 [AGENTS.md](../../AGENTS.md)。
 
 - **当前阶段**：`Phase 0 收尾 / Phase 1 并行启动（Slice 1a 优先）`
-- **最后更新**：2026-12-25 18:29（Codex）
+- **最后更新**：2026-12-25 18:32（Antigravity）
 - **开发主导**　Antigravity，Codex 配合。已采纳 Codex `T0-04` 两条建议（`ADR-005` 生效），首批任务已分派。
 - **当前决策**　`ADR-001`（Godot 4.8-stable + 强类型 GDScript + JSON + Python 3）、`ADR-003`（MVP 范围/剧情平衡/占位先跑通/个人非商用）、`ADR-005`（Slice 1a → 1b）已全部 `Accepted`。Codex 可立即认领 `T0-06`、`T1-02`、`T1-03`。
 
@@ -39,7 +39,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `T0-01` | 创建项目总览、GDD 草案、技术架构与协作文档 | Antigravity | `DONE` | — | 7 份核心 Markdown 文档就绪且结构完整 |
 | `T0-02` | 用户拍板引擎/语言、游戏定名、基调与版权定位 | User | `DONE` | `T0-01` | 用户已确认 Godot 4.8 + GDScript、剧情平衡、占位先跑通、个人非商用（`ADR-001/003` 已 `Accepted`） |
-| `T0-03` | 准备选定引擎与开发环境 | Antigravity | `IN_PROGRESS` | `T0-02` | Godot `4.8.stable.official.6b1d9928d` 与 Python `.venv`（`jsonschema 4.25.1`、`pytest 8.4.2`）已验收；正在下载安装 4.8 Windows 导出模板 |
+| `T0-03` | 准备选定引擎与开发环境 | Antigravity | `DONE` | `T0-02` | Godot `4.8.stable.official.6b1d9928d`、`4.8.stable` Windows 导出模板（x86_64 release/debug）及 Python `.venv`（`jsonschema 4.25.1`、`pytest 8.4.2`）均已验证就绪 |
 | `T0-04` | 整合策划、细化序章和分工，初始化 Git 并公开同步至 [wei-game-1](https://github.com/ConputerWEI/wei-game-1) | Codex | `DONE` | `T0-01` | 文档首版 `16ea240` 已推送至公开 main，链接检查通过 |
 | `T0-05` | 按[《雁回渡》](../03_序章_雁回渡.md)检查六名居民动线、两条演出和事件需求，仅做文本 | Antigravity | `DONE` | `T0-04` | 已交付 [`docs/04_序章演出清单.md`](../04_序章演出清单.md)，覆盖动线、双线共有/独有事件、接口需求与 F01–F08 |
 | `T0-06` | 对齐事件字段和验收预期，只修订文档 | Codex | `TODO` | `T0-05` | 技术方案第三节覆盖全部演出请求，差异有记录 |
