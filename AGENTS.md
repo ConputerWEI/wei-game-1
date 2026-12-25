@@ -1,6 +1,6 @@
 # AGENTS.md — 双 Agent 协同开发规范（Antigravity & Codex）
 
-**根据用户最新分工，Antigravity主导开发，Codex 配合。** Antigravity 统筹版本范围、技术方案、任务拆分、集成和合入。Codex 提建议、复核接口并承接双方约定的模块，变更范围前先与主导方协调。用户的明确决定优先。
+**Codex 主导开发，Antigravity 协作并独立监督。** 用户已明确授权同步计划并开工，见 ADR-007。Codex 统筹任务和集成。Antigravity 负责场景、交互与工程支持，独立复核 Codex 的成果并直接在项目会话向用户汇报。Codex 不代写或审批监督结论。
 
 双方共用本文件。以仓库根目录为起点，按下列顺序同步工作。
 
@@ -74,13 +74,13 @@
 
 | 领域 | 推荐主责 | 典型文件与产物 |
 | --- | --- | --- |
-| 策划案、世界观剧情大纲、任务流设计 | Antigravity | `docs/01_GDD_游戏策划案.md`、场景对白和演出清单 |
+| 策划案、世界观剧情大纲、任务流设计 | Codex 主笔，Antigravity 复核 | `docs/01_GDD_游戏策划案.md`、场景对白和演出清单 |
 | 架构把控、场景组装、HD-2D 渲染/Shader、UI 集成与视觉验收 | Antigravity | `game/world/`、`game/ui/`、`game/shaders/` |
 | 数据 Schema、Python 导表/校验器、数值模拟工具 | Codex | `data/schemas/`、`tools/` |
 | 核心战斗数学、状态机、存档序列化、无渲染纯逻辑模块与单元测试 | Codex | `game/core/`、`game/combat/`、`tests/` |
 | 批量 JSON 内容生成（武学、NPC、道具、经脉、对话树） | Codex（按 GDD 与 Schema） | `data/martial_arts/`、`data/npcs/`、`data/items/`、`data/quests/` |
 
-> **接口分工**　Antigravity 负责 `project.godot`、单例注册、场景脚本与输入。Codex 负责 `game/core/`、`game/systems/`、`game/combat/` 和数据定义。选船、战斗、结算、读档的交接格式见[技术方案第三节](docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md)。
+> **接口分工**　Antigravity 负责 `project.godot`、单例注册、场景脚本与输入。现有 `game/core/` 由 Antigravity 保留至交接，交接后 Codex 负责 `game/core/`、`game/systems/`、`game/combat/` 和数据定义。选船、战斗、结算、读档的交接格式见[技术方案第三节](docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md)。
 
 > **协作关键**：核心逻辑（伤害公式、ATB 集气、经脉加成、好感度/请教判定）必须保持为**无渲染依赖的纯函数/纯类**，确保 Codex 可在无 GUI 的终端环境下通过自动化测试验证正确性。
 
@@ -103,7 +103,7 @@
 
 按项目约定执行以下工作流程。
 
-1. **原型设计前先确认**：在创建或修改产品原型、美术效果图、UI 原型、可玩 Demo 或工程骨架代码之前，必须先向用户给出具体改动清单并获得明确同意。**目前项目处于 Phase 0，未获用户确认前禁止擅自建工程写代码或安装引擎。**
+1. **原型设计前先确认**：在创建或修改产品原型、美术效果图、UI 原型、可玩 Demo 或工程骨架代码之前，必须先向用户给出具体改动清单并获得明确同意。用户已确认序章工程及占位场景开工。后续超出已确认范围的原型改动仍依用户偏好先沟通。
 2. **UI 先预览再合并**：任何 UI 改动优先提供可查看的预览/截图，待用户确认后再合并到主入口。
 3. **禁止静默切换技术栈或推翻 ADR**：未经用户同意，不得擅自更换引擎/语言、删除或覆盖已确认的策划设定，也不得更改 `DECISIONS.md` 中 `Accepted` 的记录。
 4. **版权与合规意识**：本游戏基于金庸群侠背景编写原创剧情，若未来涉及公开发行或商业化，须先处理原作角色/武学名称授权或原创化名替换方案；开发文档与代码仓库内不得存放盗版或未授权商业素材。

@@ -1,12 +1,12 @@
 # 技术架构与语言选型
 
-**v0.2 · 建议稿**　目标为 Windows 10 / 11 x86_64 单机版。项目处在设计阶段。下文是开发与验证方案，仓库尚无游戏工程或可执行文件。
+**v0.3 · 序章开发中**　目标为 Windows 10 / 11 x86_64 单机版。技术选型已确认，工程和数据正在联调。
 
 ## 一、用什么语言
 
 | 用途 | 首选 | 具体用法 |
 | --- | --- | --- |
-| 引擎 | Godot 4.3 或更高的 4.x 稳定版，标准版 | 在开工时记录确定的补丁版本，两边用同版编辑器和导出模板。 |
+| 引擎 | Godot 4.8-stable 标准版 | 编辑器与模板均使用 4.8.stable。 |
 | 游戏编程 | **GDScript，显式标注静态类型** | 写探索、对话、战斗、界面与存档。技能、战斗指令和结果定义明确的类型，错误尽量在编辑阶段发现。[静态类型说明](https://docs.godotengine.org/zh-cn/stable/tutorials/scripting/gdscript/static_typing.html) |
 | 内容 | UTF-8 JSON，必要时从 CSV 导入 | 每个任务、人物、武学用稳定 ID 互相引用。中文显示名可以修改，旧存档继续按 ID 查找。 |
 | 开发工具 | Python 3 | 检查格式与交叉引用、模拟战斗、整理导出清单。玩家无需安装 Python。 |
@@ -18,7 +18,7 @@
 
 ## 二、工程与内容怎样进安装包
 
-拟定目录如下。根目录的 `data/` 保留为唯一可编辑内容源，`game/` 才是 Godot 工程根目录。
+目录约定如下。根目录的 `data/` 保留为唯一可编辑内容源，`game/` 才是 Godot 工程根目录。
 
 ```text
 wei-game-1/
@@ -54,6 +54,25 @@ wei-game-1/
 | 切换模式 | 请求 `TURN_BASED` 或 `REAL_TIME` | 下一安全边界切换，保留集气、目标、待执行指令和冷却。 |
 | 结算 | 已结算战斗 ID、回镇交差请求 | 仅第一次成功发奖。回报队友好感、修为、线索与场景标记。 |
 | 读档 | 存档槽位 | 返回可重画的地图、交互对象、队伍、分支和任务状态。缺失或损坏时保留原档并提示。 |
+
+### 序章实际接口对照（T0-06）
+
+以[演出清单第五节](04_序章演出清单.md)为需求。当前工程用单例方法和信号传递字段，不要求场景重新组装网络消息。以下注明现状与目标的差别。
+
+| 请求字段 | 现有入口 | 返回及适配 |
+| --- | --- | --- |
+| `event_id=set_player_name`、`player_name` | 新游戏 `reset_new_game`，改名 `set_player_name` | 空名开局回落默认，主动改空名报 INVALID_NAME，截至 12 字。对白注入 `vars.player_name`。 |
+| `event_id`、`quest_id`、`target_id` | `submit_scene_event(event_id, payload)` | 目前站位由场景判断，状态机按事件号分派。返回 `dialogue_ids`、`flags_delta`、`affection_delta[]`。按 ID 调 `DataLoader.get_dialogue` 得 `speaker_id`、姓名和行数组。 |
+| `quest_id=q_ferry`、`choice` | `choose_ferry_route(choice)` | 仅 ambush_done 可选。返回 `ally_id`、`goal` 和 `auto_save_result`。自动档写入失败应阻止选船，原型须另测写失败。 |
+| `actor_id`、`path`、`skill_id`、`target_cell`、`cmd_seq` | 现由 qixi_bamboo 场景选格和发动招式 | 位置为从 1 开始的整数格。当前由场景直接演出，后续提取 `combat_events[]`、`gong_count`、`atb_snapshot`。指令去重与拒绝无效移动须在提取后复验。 |
+| `mode_request` | `request_mode_toggle()` | 返回 TURN_BASED 或 REAL_TIME。请求与当前一致时无需反转。安全边界、待执行命令和冷却按 F06 验收。 |
+| `combat_id`、`event_id=turn_in` | `complete_ferry_battle(route, won)`，回镇调用 `request_turn_in()` | 序章只有这场主线战，暂以路线和状态代替战斗 ID。首次交差发奖，重复返回 `already_claimed`。线索 `clue_unlocked` 只取 wudang_cipher 或 luoyang_rubbing，未获得为空串。 |
+| `meridian_node_id`、`invite_actor_id` | `unlock_meridian_node`、`invite_companion` | 消耗修为并检查前置，邀请需 80 好感。重新读取队伍和解锁列表。 |
+| `action`、`slot_id` | `save_slot`、`load_slot`，load_auto 指定 auto_pre_ferry | 检查 `ok` 与 `error_code`，成功重画 `current_map`。场景物件用 `get_scene_props()` 快照与 props_updated 信号，等价于消费 `scene_props_delta` 后重画。 |
+
+好感条目为 actor_id、delta、new_value、deferred。未见面先累计，初见时补显。所有返回均以 ok 判定，成功时错误码可缺省。状态顺序为 start → letter_received → inn_delivered → ambush_done → ferry_chosen → battle_won → reported。失败不能直接进入 battle_won。
+
+**两处设计衔接**　采药需要进竹林再回镇，出镇口只提醒，正式锁定在选船时。还枪即增加好感，原型里暂时直接学横江拦，后续补切磋胜利条件。e10 仅在序章展示去向，完整版才进入 M01。数据索引使用 `tables` 将表名映射到 `res://generated/data/*.json`，当前加载器读取 martial_arts、npcs、meridians、dialogues。物品、地图、任务表随包校验，逐项替换剩余硬编码。
 
 ### 战斗时钟与计算
 

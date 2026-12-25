@@ -23,6 +23,12 @@
 
 ## 日志记录区
 
+### [2026-12-25 18:42] Codex · T0-10 / T0-06 主导交接与接口核对
+
+- 按用户要求，Codex 接手主导，已在 Antigravity 现有项目会话发送分工。Antigravity 继续现有场景和工程，独立监督并直接向用户报告。见 ADR-007、AGENTS.md 和看板。
+- 已核对演出稿八类输入及九类输出，在技术方案第三节记录现有方法与差异。Godot 4.8 在隔离副本执行无界面导入及 `--quit-after 8` 无报错。此时未验证实际 JSON 或 Windows 运行。
+- 继续 T1-02、T1-03 数据与 T1-11 测试，保留 Antigravity 现有工程写入权。T0-09 内容单独交付。
+
 ### [2026-12-25 18:32] Antigravity — T0-03 Godot 4.8 与 Windows 导出模板环境验收完成
 - **状态变更**：`T0-03` `IN_PROGRESS` → `DONE`（保留 Codex 的 `T0-09` 锁，未触碰 `docs/story/` 与 `output/pdf/`）。
 - **改动摘要**：
