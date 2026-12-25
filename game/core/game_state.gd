@@ -420,6 +420,8 @@ func _valid_snapshot(data: Dictionary) -> bool:
 					continue
 				if typeof(actual) != field_type:
 					return false
+	if data.player_name.strip_edges().is_empty() or data.player_name.length() > 12:
+		return false
 	if data.current_map not in ["qixi_town", "world_map_mini", "qixi_bamboo"] or data.combat_mode not in ["TURN_BASED", "REAL_TIME"]:
 		return false
 	if data.quest_stage in ["start", "letter_received", "inn_delivered", "ambush_done"]:

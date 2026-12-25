@@ -66,6 +66,11 @@ def validate(src=ROOT / 'data'):
             and pred['branch'] == row['branch'])
         require(valid, f'{key}: invalid meridian predecessor')
 
+    ref('maps', 'qixi_bamboo', 'prologue')
+    ferry = tables['maps']['qixi_bamboo'].get('battle', {})
+    required = {'mc_shen', 'ally_su', 'ally_lu', 'npc_ajiu', 'enemy_bearer', 'enemy_hook', 'enemy_crossbow'}
+    require(required <= set(ferry.get('spawns', {})), 'missing ferry spawn')
+    require(ferry['gongs'] == 4, 'prologue requires four gongs')
     for key, row in tables['maps'].items():
         for dest in row['exits']:
             ref('maps', dest, key)
@@ -73,13 +78,16 @@ def validate(src=ROOT / 'data'):
         if area:
             require(area['river'] <= area['width'] and max(area['crossings']) <= area['height'],
                     f'{key}: crossing out of bounds')
-            taken = set()
+            taken = {}
             for unit, (x, y) in area['spawns'].items():
                 ref('npcs', unit, key)
-                require((x, y) not in taken and x <= area['width'] and y <= area['height']
+                # The two mutually exclusive companions can use the same slot.
+                occupants = taken.setdefault((x, y), set())
+                shared = key == 'qixi_bamboo' and occupants | {unit} == {'ally_su', 'ally_lu'}
+                require((not occupants or shared) and x <= area['width'] and y <= area['height']
                         and (x != area['river'] or y in area['crossings']),
                         f'{key}: invalid spawn {unit}')
-                taken.add((x, y))
+                occupants.add(unit)
 
     for key, row in tables['quests'].items():
         ref('npcs', row['actor'], key)

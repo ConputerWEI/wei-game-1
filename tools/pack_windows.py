@@ -50,7 +50,7 @@ def run():
               project / "generated/data", package / "Godot-LICENSE.txt", marker="PACK_CHECK_PASS")
         # Use the build host's Godot binary to boot the exported assets only.
         check(empty, "--main-pack", pack, "--quit-after", "8")
-        shutil.copyfile(ROOT / "tools/试玩说明.txt", package / "试玩说明.txt")
+        shutil.copyfile(ROOT / "tools/试玩说明.txt", package / "README_Windows.txt")
         archive = base / "Yanhui-Win64.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
             for path in sorted(package.rglob("*")):

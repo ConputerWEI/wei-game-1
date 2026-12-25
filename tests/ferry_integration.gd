@@ -30,7 +30,8 @@ func _run() -> void:
 	await _check_town_input()
 	for route: String in ["rescue", "ledger"]:
 		for side: bool in [false, true]:
-			_run_route(route, side)
+			for live: bool in [false, true]:
+				_run_route(route, side, live)
 	# Only in the isolated project. Hide a table and verify all seven fall back together.
 	var path: String = "res://generated/data/items.json"
 	check(DirAccess.rename_absolute(path, path + ".off") == OK, "hide items table")
@@ -62,8 +63,8 @@ func _check_town_input() -> void:
 	main.free()
 
 
-func _run_route(route: String, side: bool) -> void:
-	var context: String = "%s side=%s " % [route, side]
+func _run_route(route: String, side: bool, live: bool) -> void:
+	var context: String = "%s side=%s live=%s " % [route, side, live]
 	gs.reset_new_game("江小雨")
 	check(not gs.choose_ferry_route(route).ok, context + "cannot skip introduction")
 	for event: String in ["e01_letter_pickup", "e02_inn_delivery", "e03_umbrella_clue", "e04_ambush_jade"]:
@@ -104,10 +105,37 @@ func _run_route(route: String, side: bool) -> void:
 		check(battle._battle_over and gs.quest_stage == "ferry_chosen", context + "timeout")
 		check(gs.cultivation_points == 0 and not gs.request_turn_in().ok, context + "failed fight paid rewards")
 		battle._btn_retry.pressed.emit()
+	if live:
+		# Exercise the Tab action while the next command is pending, including the last 10 ATB.
+		var tab: InputEventAction = InputEventAction.new()
+		tab.action = "toggle_combat_mode"
+		tab.pressed = true
+		root.push_input(tab)
+		check(gs.combat_mode == "REAL_TIME", context + "Tab selects live")
+		battle._finish_active_turn(battle._get_unit("mc_shen"))
+		root.push_input(tab)
+		battle._process(0.01)
+		check(battle._active_unit_id == "ally", context + "no stall returning to turns")
+		battle.start_ferry_battle(route)
+		battle._active_unit_id = ""
+		battle._gong_pending = false
+		battle._sim_steps = 99
+		for unit: Dictionary in battle._units:
+			if unit.team != "escort":
+				unit.atb = 990
+		root.push_input(tab)
+		battle._process(0.09)
+		check(battle._active_unit_id == "mc_shen" and battle._sim_steps == 100 and battle._gong_count == 0, context + "990 + 10")
 	var hero_turn: int = 0
 	for turn: int in range(16):
 		if battle._battle_over:
 			break
+		if live and battle._active_unit_id.is_empty():
+			battle._process(0.09)
+			if battle._battle_over:
+				break
+		if live:
+			check(battle._active_unit_id == "mc_shen", context + "companion should use AI")
 		var active: Dictionary = battle._get_unit(battle._active_unit_id)
 		if active.is_empty():
 			break
@@ -130,6 +158,8 @@ func _run_route(route: String, side: bool) -> void:
 	check(battle._battle_over and gs.quest_stage == "battle_won", context + "battle " + str(battle._hud_log.text))
 	if route == "rescue":
 		check(battle._gong_count == 4 and battle._get_unit("npc_ajiu").hp > 0, context + "escort")
+		if live:
+			check(battle._get_unit("npc_ajiu").hp == 40, context + "Su healed escort before last shot")
 	battle.free()
 	gs.current_map = "qixi_town"
 	var turn_in: Dictionary = gs.request_turn_in()
@@ -154,3 +184,9 @@ func _run_route(route: String, side: bool) -> void:
 	file.store_string(JSON.stringify(broken))
 	file.close()
 	check(not gs.load_slot("invalid").ok and gs.player_name == "江小雨", context + "reject incomplete save")
+	broken = gs.serialize_state()
+	broken.player_name = "  "
+	file = FileAccess.open("user://saves/invalid.json", FileAccess.WRITE)
+	file.store_string(JSON.stringify(broken))
+	file.close()
+	check(not gs.load_slot("invalid").ok and gs.player_name == "江小雨", context + "reject blank name")

@@ -4,11 +4,11 @@ extends Node3D
 ## 坐标规则严格对齐 docs/03_序章_雁回渡.md：左上角 (1,1)，向右向下递增；
 ## 第 6 列为浅河，仅第 3 / 4 / 6 行可过（第 4 行近桥、第 6 行绕侧）。
 
-const GRID_W: int = 12
-const GRID_H: int = 8
+var _grid_w: int = 12
+var _grid_h: int = 8
 const TILE_SIZE: float = 1.65
-const RIVER_COL: int = 6
-const PASSABLE_RIVER_ROWS: Array[int] = [3, 4, 6]
+var _river_col: int = 6
+var _crossings: Array[int] = [3, 4, 6]
 const MAX_GONGS: int = 4
 const GONG_STEP_INTERVAL: int = 100
 const ATB_THRESHOLD: int = 1000
@@ -54,6 +54,14 @@ var _btn_herb: Button
 
 
 func _ready() -> void:
+	var area: Dictionary = DataLoader.maps.get("qixi_bamboo", {}).get("battle", {})
+	if not area.is_empty():
+		_grid_w = int(area.width)
+		_grid_h = int(area.height)
+		_river_col = int(area.river)
+		_crossings.clear()
+		for row: Variant in area.crossings:
+			_crossings.append(int(row))
 	_build_environment()
 	_build_dock_scene()
 	_build_battle_grid()
@@ -112,9 +120,9 @@ func start_ferry_battle(route: String) -> void:
 	_add_unit("mc_shen", GameState.player_name, "player", _spawn_cell("mc_shen", Vector2i(4, 4)), 120, 120, 60, 60, 0)
 	var ally_id: String = "ally_su" if route == "rescue" else "ally_lu"
 	var ally_name: String = "苏晚晴" if route == "rescue" else "陆铮"
-	_add_unit("ally", ally_name, "ally", Vector2i(4, 5), 100, 100, 50, 50, 0, ally_id)
+	_add_unit("ally", ally_name, "ally", _spawn_cell(ally_id, Vector2i(4, 5)), 100, 100, 50, 50, 0, ally_id)
 	if route == "rescue":
-		_add_unit("npc_ajiu", "阿九", "escort", Vector2i(2, 4), 60, 60, 30, 30, 0)
+		_add_unit("npc_ajiu", "阿九", "escort", _spawn_cell("npc_ajiu", Vector2i(2, 4)), 60, 60, 30, 30, 0)
 
 	_add_unit("enemy_bearer", "押匣人", "enemy", _spawn_cell("enemy_bearer", Vector2i(9, 4)), 140, 140, 60, 60, 0)
 	_add_unit("enemy_hook", "钩手", "enemy", _spawn_cell("enemy_hook", Vector2i(7, 5)), 75, 75, 40, 40, 0)
@@ -154,20 +162,31 @@ func _add_unit(id: String, display: String, team: String, cell: Vector2i, hp: in
 func _process(delta: float) -> void:
 	if not _in_battle or _battle_over:
 		return
-	if GameState.combat_mode == "REAL_TIME" and _active_unit_id.is_empty():
+	if not _active_unit_id.is_empty():
+		return
+	# 切回回合制时，队友尚未行动也必须继续推进，不能卡在两个指令之间。
+	if GameState.combat_mode == "TURN_BASED":
+		_advance_to_next_ready()
+	else:
 		_rt_accum += delta
 		if _rt_accum >= 0.08:
 			_rt_accum = 0.0
 			_advance_to_next_ready()
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if not _in_battle or _battle_over:
 		return
 	if event.is_action_pressed("toggle_combat_mode"):
+		get_viewport().set_input_as_handled()
 		var new_mode: String = GameState.request_mode_toggle()
 		_hud_log.text = "已切换至【%s】，当前集气与梆声（%d/%d）完整保留。" % ["回合模式" if new_mode == "TURN_BASED" else "即时模式", _gong_count, MAX_GONGS]
 		_refresh_battle_visuals()
+		return
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not _in_battle or _battle_over:
 		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
@@ -436,9 +455,9 @@ func _refresh_battle_visuals() -> void:
 		var mat: StandardMaterial3D = mi.material_override as StandardMaterial3D
 		if _reachable_cells.has(c):
 			mat.albedo_color = Color(0.88, 0.80, 0.40)
-		elif c.x == RIVER_COL and not PASSABLE_RIVER_ROWS.has(c.y):
+		elif c.x == _river_col and not _crossings.has(c.y):
 			mat.albedo_color = Color(0.24, 0.48, 0.60)
-		elif c.x == RIVER_COL and PASSABLE_RIVER_ROWS.has(c.y):
+		elif c.x == _river_col and _crossings.has(c.y):
 			mat.albedo_color = Color(0.62, 0.45, 0.28)
 		else:
 			mat.albedo_color = Color(0.32, 0.44, 0.28) if (c.x + c.y) % 2 == 0 else Color(0.28, 0.39, 0.24)
@@ -500,9 +519,9 @@ func _compute_reachable_cells(origin: Vector2i, max_steps: int) -> Array[Vector2
 
 
 func _is_walkable(cell: Vector2i) -> bool:
-	if cell.x < 1 or cell.x > GRID_W or cell.y < 1 or cell.y > GRID_H:
+	if cell.x < 1 or cell.x > _grid_w or cell.y < 1 or cell.y > _grid_h:
 		return false
-	if cell.x == RIVER_COL and not PASSABLE_RIVER_ROWS.has(cell.y):
+	if cell.x == _river_col and not _crossings.has(cell.y):
 		return false
 	return true
 
@@ -522,8 +541,8 @@ func _get_unit_at_cell(cell: Vector2i) -> Dictionary:
 
 
 func _cell_to_world(cell: Vector2i) -> Vector3:
-	var ox: float = (float(cell.x) - (float(GRID_W) + 1.0) * 0.5) * TILE_SIZE
-	var oz: float = (float(cell.y) - (float(GRID_H) + 1.0) * 0.5) * TILE_SIZE
+	var ox: float = (float(cell.x) - (float(_grid_w) + 1.0) * 0.5) * TILE_SIZE
+	var oz: float = (float(cell.y) - (float(_grid_h) + 1.0) * 0.5) * TILE_SIZE
 	return Vector3(ox, 0.0, oz)
 
 
@@ -536,9 +555,9 @@ func _pick_cell_under_mouse(screen_pos: Vector2) -> Vector2i:
 	if t < 0.0:
 		return Vector2i(-1, -1)
 	var hit: Vector3 = ro + rd * t
-	var fx: int = roundi(hit.x / TILE_SIZE + (float(GRID_W) + 1.0) * 0.5)
-	var fz: int = roundi(hit.z / TILE_SIZE + (float(GRID_H) + 1.0) * 0.5)
-	if fx < 1 or fx > GRID_W or fz < 1 or fz > GRID_H:
+	var fx: int = roundi(hit.x / TILE_SIZE + (float(_grid_w) + 1.0) * 0.5)
+	var fz: int = roundi(hit.z / TILE_SIZE + (float(_grid_h) + 1.0) * 0.5)
+	if fx < 1 or fx > _grid_w or fz < 1 or fz > _grid_h:
 		return Vector2i(-1, -1)
 	return Vector2i(fx, fz)
 
@@ -631,8 +650,8 @@ func _build_battle_grid() -> void:
 	_battle_root.visible = false
 	add_child(_battle_root)
 
-	for y: int in range(1, GRID_H + 1):
-		for x: int in range(1, GRID_W + 1):
+	for y: int in range(1, _grid_h + 1):
+		for x: int in range(1, _grid_w + 1):
 			var c: Vector2i = Vector2i(x, y)
 			var mi: MeshInstance3D = MeshInstance3D.new()
 			var bm: BoxMesh = BoxMesh.new()
@@ -640,9 +659,9 @@ func _build_battle_grid() -> void:
 			mi.mesh = bm
 			var mat: StandardMaterial3D = StandardMaterial3D.new()
 			var tex_kind: String = "grass"
-			if x == RIVER_COL and PASSABLE_RIVER_ROWS.has(y):
+			if x == _river_col and _crossings.has(y):
 				tex_kind = "bridge"
-			elif x == RIVER_COL:
+			elif x == _river_col:
 				tex_kind = "water"
 			mat.albedo_texture = PixelSpriteFactory.get_ground_texture(tex_kind)
 			mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST

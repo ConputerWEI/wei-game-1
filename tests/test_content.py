@@ -33,6 +33,8 @@ def test_runtime_copy(tmp_path, source):
     ('dialogues', ('e01_letter_pickup', 'lines', 0), '{player_wrong}'),
     ('items', ('item_chipped_bowl', 'id'), 'item_mismatch'),
     ('maps', ('qixi_bamboo', 'battle', 'spawns', 'mc_shen'), [6, 5]),
+    ('maps', ('qixi_bamboo', 'battle', 'spawns', 'npc_ajiu'), [4, 5]),
+    ('maps', ('qixi_bamboo', 'battle', 'gongs'), 3),
     ('maps', ('qixi_bamboo', 'exits', 0), 'unknown_map'),
     ('quests', ('q_herb', 'items', 0), 'item_nothing'),
     ('quests', ('q_ferry', 'routes', 'rescue', 'clue'), 'luoyang_rubbing'),

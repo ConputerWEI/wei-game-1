@@ -39,6 +39,18 @@
         "enemy_crossbow": [
           10,
           3
+        ],
+        "ally_su": [
+          4,
+          5
+        ],
+        "ally_lu": [
+          4,
+          5
+        ],
+        "npc_ajiu": [
+          2,
+          4
         ]
       }
     }
