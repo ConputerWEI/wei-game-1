@@ -30,5 +30,41 @@
   "item_spear_tassel": {
     "id": "item_spear_tassel",
     "name": "红缨"
+  },
+  "item_huilan": {
+    "id": "item_huilan",
+    "name": "回澜剑"
+  },
+  "item_cuff": {
+    "id": "item_cuff",
+    "name": "药师护腕"
+  },
+  "item_recipe": {
+    "id": "item_recipe",
+    "name": "百家饭食谱"
+  },
+  "item_token": {
+    "id": "item_token",
+    "name": "印花铜筹"
+  },
+  "item_paper": {
+    "id": "item_paper",
+    "name": "透光纸"
+  },
+  "item_saddle": {
+    "id": "item_saddle",
+    "name": "稳鞍"
+  },
+  "item_road": {
+    "id": "item_road",
+    "name": "驿道通票"
+  },
+  "item_seal1": {
+    "id": "item_seal1",
+    "name": "白鹭去印"
+  },
+  "item_seal2": {
+    "id": "item_seal2",
+    "name": "白鹭返印"
   }
 }

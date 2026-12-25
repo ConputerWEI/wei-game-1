@@ -1,6 +1,6 @@
 # 技术架构与语言选型
 
-**v0.4 · 序章开发中**　目标为 Windows 10 / 11 x86_64 单机版。技术选型已确认，工程和数据正在联调。
+**试玩版 0.3.0 · 序章与第一章 M01 浓缩版**　Windows 10 / 11 x86_64 为目标平台。macOS arm64 导出预设用于本机联调。运行和构建命令见[项目首页](../README.md)。
 
 ## 一、用什么语言
 
@@ -24,61 +24,61 @@
 wei-game-1/
 ├── game/
 │   ├── project.godot           主场景、输入与单例登记
-│   ├── export_presets.cfg      Windows Desktop 导出预设
+│   ├── export_presets.cfg      Windows Desktop 和 macOS 导出预设
 │   ├── core/                   游戏状态、事件桥接、加载和存档
 │   ├── combat/                 战棋、集气时钟、指令与结算
-│   ├── systems/                任务、关系、经脉和背包
-│   ├── world/  ui/  shaders/   场景、界面与渲染
-│   ├── assets/                 实际使用的像素图、字体和声音
+│   ├── systems/                第一章状态、成长、装配、切磋与赠礼
+│   ├── world/  ui/             场景、界面、战场与渲染
+│   ├── audio/                  实际使用的声音与配乐
 │   └── generated/data/         自动生成的运行时数据，不手改
 ├── data/                       原始 JSON、CSV 和 schemas/
-├── assets/                     原始美术与音频文件、来源清单
+├── art/                        独立美术样板与评审材料
 ├── tools/                      数据校验、复制与打包检查
 ├── tests/                      测试样例和预期结果
 └── builds/                     本地导出包，不提交
 ```
 
-1. 从仓库根目录校验 `data/`。重复 ID、悬空引用、无法到达的任务结尾、同名大小写冲突均应报出具体路径并终止。
+1. 从仓库根目录运行 `python tools/sync_data.py`。脚本先校验 `data/` 的格式与交叉引用，再复制运行所需的表。
 2. 启动和导出前，从校验通过的数据重建 `game/generated/data/` 与索引清单。排除 Schema、测试数据和旧版本残留。仅用索引查文件，确保编辑器和发行版读同一份数据。
 3. Godot 从 `res://generated/data/` 读取运行内容。导出预设显式包含匹配的 `*.json`，在脱离源码目录的干净环境核对关卡、中文字体和全部 ID。[项目路径](https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html) · [导出与资源过滤](https://docs.godotengine.org/en/stable/tutorials/export/exporting_projects.html)
 4. Windows 交付物为同目录下的 `JianghuQunxia.exe`、`JianghuQunxia.pck`、预设需要的运行库和说明文件，整体压缩分发。[Windows 导出与架构](https://docs.godotengine.org/zh-cn/stable/tutorials/export/exporting_for_windows.html)
 
-## 三、两边怎样接起来
+九张内容表由 [DataLoader](../game/core/data_loader.gd) 一次读入。`index.json` 的 `schema_version` 为 1，索引的 `tables` 列出内容路径。索引版本和存档版本独立。缺表、空表或索引无效时回退到内置的基础数据。该回退只服务于早期流程，不能作为第一章验收环境。
 
-**Antigravity** 制作场景和交互，负责注册主场景、输入映射与单例。**Codex** 实现规则、状态与数据接口。场景只能提交指令、读取结果。移动是否合法、谁获得奖励、下次读取哪个结局统一由规则模块判断。
+| 表 | 用途 |
+| --- | --- |
+| `martial_arts`、`meridians` | 招式形状、距离、基础量与经脉节点 |
+| `npcs`、`dialogues`、`quests` | 人物、序章对白、选船及交差奖励 |
+| `maps`、`items` | 渡口尺寸、河道、出生格和物品名称 |
+| [first_chapter](../data/first_chapter.json) | 第一章场所、对白、选项和目标 |
+| [progression](../data/progression.json) | 剧情奖励、武学、装备部位、加成与升级阈值 |
 
-| 交接点 | 场景交给规则 | 规则返回场景 |
+## 三、场景与规则怎样接起来
+
+Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://world/main.tscn`，单例为 `EventBus`、`DataLoader`、`GameState`、`BattleAudio`。水墨纸卷与朱砂菜单从[游戏状态](../game/core/game_state.gd)取数。青溪镇可走动，竹林渡口以按钮调查和交谈，三汊驿在屋内移动或直接选项。当前关卡接口与[序章演出需求](04_序章演出清单.md)对应如下。
+
+| 操作 | 实际入口 | 结果与边界 |
 | --- | --- | --- |
-| 选船 | `quest_id=q_ferry` 与 `choice=rescue/ledger` | 队友、目标、初始布阵和时钟。拒绝不合法状态下重复选择。 |
-| 战斗 | 行动者 ID、移动路径、招式 ID、目标格、指令序号 | 依次返回走位、命中、架势、倒地、胜负事件。无效指令不扣资源。 |
-| 切换模式 | 请求 `TURN_BASED` 或 `REAL_TIME` | 下一安全边界切换，保留集气、目标、待执行指令和冷却。 |
-| 结算 | 已结算战斗 ID、回镇交差请求 | 仅第一次成功发奖。回报队友好感、修为、线索与场景标记。 |
-| 读档 | 存档槽位 | 返回可重画的地图、交互对象、队伍、分支和任务状态。缺失或损坏时保留原档并提示。 |
+| 开局 | `reset_new_game()`、`get_dialogue_vars()` | `HERO_NAME` 固定为沈清尘，`player_name` 为只读属性。对白模板统一用此值 |
+| 调查和对话 | `submit_scene_event(event_id, payload)` | 返回 `dialogue_ids`、`flags_delta`、`affection_delta`。场景还用 `get_scene_props()` 与 `props_updated` 重画物件 |
+| 选船 | `choose_ferry_route(choice, tactic)` | 只在 `ambush_done` 接受 `rescue` 或 `ledger`。先写渡前档，失败则不进战。伞摊线索决定可选战术 |
+| 切换模式 | `request_mode(mode_request)`、`request_mode_toggle()` | `TURN_BASED` 与 `REAL_TIME` 共用集气和梆声。指定相同模式不会反转 |
+| 渡口结算 | `complete_ferry_battle(route, won)`、`request_turn_in()` | 胜后回镇交差，仅首次发奖。重复调用返回 `already_claimed` |
+| 战前准备 | `hero_sheet()`、`equip_gear(id)`、`equip_art(slot, skill_id)` | 侠客页按部位穿卸，武学页两个槽为 0、1。重复选择另一格的招式会互换，未学不能装 |
+| 经脉与队伍 | `unlock_meridian_node`、`reset_meridians`、`invite_companion`、`deploy_ally` | 当前只开放有实际加成的第一重。好感至少 80 可邀，已入队者可设为出战 |
+| 进驿 | `enter_posthouse()` | 交差后继承本局。标题直入传 `rescue` 或 `ledger`，先重建预设，再进驿。预设不写渡前档 |
+| 第一章行动 | `chapter_view()`、`chapter_action(id)` | 根据当页选项推进调查、委托和签字。进入 `post_battle` 前写独立自动档。胜利事件由战场提交 |
+| 存读档 | `save_slot(slot_id)`、`load_slot(slot_id)` | 检查 `ok` 及 `error_code`。成功后按 `current_map` 重建场景，战斗中拒绝存档 |
 
-### 序章实际接口对照（T0-06）
+序章主线依次为 `start → letter_received → inn_delivered → ambush_done → ferry_chosen → battle_won → reported`。首次交差给出互斥线索并开放三汊驿。舆图的“远行”只播放序章结语。进入三汊驿后保留 `reported`，由独立的 `chapter` 字典推进第一章，战斗状态以 `in_combat()` 为准。
 
-以[演出清单第五节](04_序章演出清单.md)为需求。当前工程用单例方法和信号传递字段，不要求场景重新组装网络消息。以下注明现状与目标的差别。
+[第一章规则](../game/systems/first_chapter.gd)检查路线、阶段、线索去重、未完成的过巷动作、战术、身份与三项回礼。重复调查或领取的选项不会再次提供。结案后允许折返做未完委托，保留原有章末选择。[成长规则](../game/systems/progression.gd)按已完成的事件和各项回礼推算总阅历与等级，再叠加装备和经脉。额外属性不写回基础值。武学装配遵循[独立规则](../game/systems/martial_loadout.gd)，主角的普攻、施针、心法与主动招式分开处理。
 
-| 请求字段 | 现有入口 | 返回及适配 |
-| --- | --- | --- |
-| `event_id=set_player_name`、`player_name` | 新游戏 `reset_new_game`，改名 `set_player_name` | 空名开局回落默认，主动改空名报 INVALID_NAME，截至 12 字。对白注入 `vars.player_name`。 |
-| `event_id`、`quest_id`、`target_id` | `submit_scene_event(event_id, payload)` | 目前站位由场景判断，状态机按事件号分派。返回 `dialogue_ids`、`flags_delta`、`affection_delta[]`。按 ID 调 `DataLoader.get_dialogue` 得 `speaker_id`、姓名和行数组。 |
-| `quest_id=q_ferry`、`choice` | `choose_ferry_route(choice)` | 仅 ambush_done 可选。返回 `ally_id`、`goal` 和 `auto_save_result`。自动档写入失败会阻止选船。隔离测试用同名目录模拟临时文件写入失败，再恢复重试。 |
-| `actor_id`、`path`、`skill_id`、`target_cell`、`cmd_seq` | 现由 qixi_bamboo 场景选格和发动招式 | 位置为从 1 开始的整数格。当前由场景直接演出，后续提取 `combat_events[]`、`gong_count`、`atb_snapshot`。指令去重与拒绝无效移动须在提取后复验。 |
-| `mode_request` | `request_mode(mode_request)` 与 `request_mode_toggle()` | 指定模式返回 `ok`、`combat_mode`、`changed`，相同模式不反转。按钮切换返回 TURN_BASED 或 REAL_TIME。安全边界、待执行命令和冷却按 F06 验收。 |
-| `combat_id`、`event_id=turn_in` | `complete_ferry_battle(route, won)`，回镇调用 `request_turn_in()` | 序章只有这场主线战，暂以路线和状态代替战斗 ID。首次交差发奖，重复返回 `already_claimed`。线索 `clue_unlocked` 只取 wudang_cipher 或 luoyang_rubbing，未获得为空串。 |
-| `meridian_node_id`、`invite_actor_id` | `unlock_meridian_node`、`invite_companion` | 消耗修为并检查前置，邀请需 80 好感。重新读取队伍和解锁列表。 |
-| `action`、`slot_id` | `save_slot`、`load_slot`，load_auto 指定 auto_pre_ferry | 检查 `ok` 与 `error_code`，成功重画 `current_map`。场景物件用 `get_scene_props()` 快照与 props_updated 信号，等价于消费 `scene_props_delta` 后重画。 |
-
-好感条目为 actor_id、delta、new_value、deferred。未见面先累计，初见时补显。所有返回均以 ok 判定，成功时错误码可缺省。状态顺序为 start → letter_received → inn_delivered → ambush_done → ferry_chosen → battle_won → reported。失败不能直接进入 battle_won。
-
-**两处设计衔接**　采药需要进竹林再回镇，出镇口只提醒，正式锁定在选船时。还枪增加好感，切磋胜利后需主动请教横江拦。e10 仅在序章展示去向，完整版才进入 M01。数据索引使用 `tables` 将表名映射到 `res://generated/data/*.json`，运行时一次读取七表。martial_arts、npcs、meridians、dialogues 提供基础数据，maps 提供战场尺寸、河道、通道和全部初始坐标，quests 决定同行与交差奖励，items 提供奖励名称。索引不齐或某表缺失、为空时，整批回退到内置数据。城镇几何、敌人属性和部分 UI 文本仍在场景脚本中。
-
-### 同伴与存档
+### 同伴与切磋
 
 - `GameState` 用 `observe_companion`、`begin_training`、`play_training_move`、`request_lesson` 连接[切磋逻辑](../game/systems/companion_training.gd)。六招之内比气血，架势耗尽会打断来招。回合过程只在当前对话保存，胜负不改变主线战场。
-- `available_gifts` 与 `give_gift` 通过[赠礼逻辑](../game/systems/companion_gifts.gd)限制可送物品和次数。六件剧情物始终保留给任务。陆铮收回枪后才可系红缨。每人首次收礼最多加 10 好感，总值不超过 100。
-- 存档版本 2 增加两位同伴的切磋、请教和赠礼标志。版本 1 加载时补齐缺失标志与进度对应礼物，保留已学技能。遇到更高版本拒绝读写。缺表时程序回退到基础流程，当前同伴教学依赖完整导表，发布包会比对七张表。
+- `available_gifts` 与 `give_gift` 通过[赠礼逻辑](../game/systems/companion_gifts.gd)限制可送物品和次数。任务物品不作为普通礼物。陆铮收回枪后才可系红缨。每人首次收礼最多加 10 好感，总值不超过 100。
+- 渡口同伴由路线决定。三汊驿调用 `deployed_ally()` 取队伍尾位，没有已入队同伴时沿用选船结果。队伍顺序随存档保留。
 
 ### 战斗时钟与计算
 
@@ -86,35 +86,44 @@ wei-game-1/
 - 通用伤害的试算值见[游戏策划案](01_GDD_游戏策划案.md)第三节。先算基础值，再乘方向、克制、破防、暴击和浮动，最后统一四舍五入并保底 1。例，攻击 40、倍率 1.5、防御 20 时基础为 47，无其他加成的背击为 61。序章教学中对阿九的固定伤害单列。
 - 先测试越界、占格、同刻行动、切换、护送死亡与末刻破防，再接镜头和特效。使用[序章验收表](03_序章_雁回渡.md)的 F01 至 F08 作为共用检查清单。
 
-### 渡口战斗的实装范围
+### 渡口与脱围战的实装范围
 
 - [战斗计算](../game/combat/combat_math.gd)按目标朝向区分正、侧、背击。正斜角归侧击。按攻击前架势决定破防增伤，削架势独立结算。输入给定的暴击倍率与浮动，预览和结算可复用，不消耗随机数。
 - 渡口使用招式表的基础伤害，朝向影响近战掉血。教学敌人破防直接退场，阿九固定受伤。克制、暴击、伤害浮动、高地和破防后继续受击按通用规则测试，当前教学关不随机触发。
-- [战棋格](../game/combat/battle_grid.gd)用广度优先搜索标出全部可达格，用 A* 寻找一条最短路。两者共用四向邻格、占位和高度条件。同长路径按右、左、上、下入队。默认每步最多跨一级高度。单体、直线、扇形、十字、环周提供范围查询，直线和扇形按射线检查障碍。渡口为平地，现有按钮只使用单体招式。
+- [战棋格](../game/combat/battle_grid.gd)用广度优先搜索标出全部可达格，用 A* 寻找一条最短路。两者共用四向邻格、占位和高度条件。同长路径按右、左、上、下入队。默认每步最多跨一级高度。单体、直线、扇形、十字、环周提供范围查询，直线和扇形按射线检查障碍。两战主要使用单体招式。横江拦检查正交直线上的第二格和中间阻挡。
+- [战场场景](../game/world/qixi_bamboo.gd)复用集气、选格、战前装配与打击反馈。渡口为 4 声梆响，脱围战为 5 声，脱围战移除渡口河道，增加木车、轮销与战术目标。敌方参数、部分战场布局和美术表现仍在场景脚本内。
+- [第一章规则测试](../tests/first_chapter.gd)与[试玩流程测试](../tests/chapter_demo.gd)覆盖章节状态和实际菜单、装配、战前档、战斗及结案。范围以当前脚本和实测记录为准。
 - [规则测试](../tests/combat_rules.gd)与[渡口场景测试](../tests/ferry_scenarios.gd)均通过 `python tools/test_godot.py` 在临时项目执行。场景测试含击退、越界与绕行、两线、支线、模式和存档。具体实测批次见[交接记录](collab/HANDOFF_LOG.md)。
 
 ### 美术与性能
 
 固定斜俯视镜头，低多边形桥廊与竹林，像素人物使用 `Sprite3D` 和最近邻过滤。先试 Forward+，测量雾、阴影和水面效果的开销。兼容性或帧时间不合格时，再用简化光照做兼容档验证。1080p 下 60 FPS 为目标，需附测试机型与实测数据。
 
-### 存档
+### 存档 v3
 
-存档使用 `user://saves/`。保留一个选船前自动档及至少两个手动档。记录 `schema_version`、玩家、任务阶段、同伴、物品、地图、支线完成情况、选船结果和已领取奖励。先写临时文件，回读验证后替换并保留上一份备份。遇到来自更新版本的档案，拒绝覆盖并说明原因。首版只在探索和结算后开放手动存档。
+- 默认路径为 `user://saves/`。显式加 `-- --demo-test` 使用独立测试目录 `user://demo_test_010/`。临时测试工程另设随机项目名。
+- 选船前写 `auto_pre_ferry`，选择脱围战术前的进度写 `auto_workshop`。手动档为 `slot_1`、`slot_2`，F5 与 F9 都针对前者。读战前档可重选，场内重试保留战术。
+- 快照记录姓名、地图、序章进度、同伴、好感、物品、修为、经脉、已学武学、两个招式位、三件装备位置及 `chapter`。先写临时文件并回读解析，再备份原文件并重命名。读入时先校验完整快照，遇到更高版本拒绝读入及覆盖。
+- v1 先补切磋、请教和赠礼标记以及符合进度的礼物。v2 迁至 v3 时统一姓名，保留已学招式，初始化招式位、装备位和空章节。按原完成记录补物品，经过驿站者补归帆。迁移在内存中进行，下次保存才写新格式。
 
-## 四、Windows 交付与测试
+## 四、交付与测试
 
 | 阶段 | 必须能复现的结果 | 记录者 |
 | --- | --- | --- |
-| 工程初始化 | 空场景启动，导出模板与编辑器版本匹配，能生成 x86_64 包 | Antigravity |
+| 工程与打包 | 主菜单启动，导出模板与编辑器版本匹配，九表和场景可从导出包读取 | Codex |
 | 规则自测 | 数据校验和故障样例通过，战斗与存档可无界面测试 | Codex |
-| 联调 | 两条路线都能进战、回镇、退出、读档。重试不会重复结算 | 双方分别记录逻辑结果与画面 |
-| Windows 实测 | 在没有源码、引擎和 Python 的环境解压运行，分别记录 Windows 10、11 的结果 | Antigravity 整理构建，Codex 核验清单与复现步骤 |
+| 本机联调 | 两条路线都能进战、回镇、进驿、脱围、退出和读档。重试不会重复结算 | Codex 记录逻辑与画面，AA 可在本机协助复核 |
+| Windows 实测 | 在没有源码、引擎和 Python 的环境解压运行，分别记录 Windows 10、11 的结果 | 小C 待命，节点到达时由用户转交测试单 |
 
 验收时使用含中文和空格的路径，检查 1280×720、1920×1080、2560×1440，切窗、字体、键鼠、存档权限和重启。手柄热插拔放在手柄适配批次。记录提交号、系统、显卡、分辨率和失败步骤。只完成导出时标“已生成包，Windows 未验收”。
 
-### 首轮 Windows 快速复测
+### 当前构建与旧版探针的边界
 
-`python tools/pack_windows.py` 生成供玩家解压的普通包。另用 `python tools/windows_probe.py` 在副本中导出一次性验证版。探针和测试脚本只加入副本。每个验证版独立使用一个随机命名的 `wei_test_` 存档目录。构建时先在宿主机检查导出包并用该包启动两次，覆盖首次建档与跨进程读取。以实际运行系统和窗口标题区分宿主机结果和 Windows 结果。
+使用 `python tools/pack_windows.py` 在本机生成 `builds/codex/Yanhui-Win64.zip`，其中含独立资源包、引擎许可及 `README_Windows.txt`。macOS 预设在本地导出 arm64 的 `builds/codex/Jianghu.app`。宿主机启动 PCK、无界面测试、带窗口帧时和 Windows 原生运行分开记录。常规程序加 `-- --perf-probe` 测青溪走街、对白、转场与渡口战，不能推算三汊驿帧时。第一章还要单独检查室内移动、纸卷菜单、护车战与读档。
+
+以下是早期序章的快速复测流程，覆盖范围限于序章。
+
+另用 `python tools/windows_probe.py` 在副本中导出一次性验证版。探针和测试脚本只加入副本。每个验证版独立使用一个随机命名的 `wei_test_` 存档目录。构建时先在宿主机检查导出包并用该包启动两次，覆盖首次建档与跨进程读取。以实际运行系统和窗口标题区分宿主机结果和 Windows 结果。
 
 在 Windows 上打开验证版的 `YanhuiQA.exe`，等候标题显示 `QA_PASS`、战斗 8/8、对白 8/8。城镇投影和输入输出 `town` 计数，切磋与赠礼显示 `training true`。关闭并重开后还需看到 `restart checked`。失败会写日志并非零退出。这一步检验两路手动档和渡前自动档的跨进程读取。保留常规包的独立键鼠试玩、不同分辨率和性能验收。
 

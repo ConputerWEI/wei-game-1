@@ -39,8 +39,12 @@ def run():
             print(next((line for line in result.stdout.splitlines() if marker and marker in line), 'OK ' + ' '.join(args)))
         invoke(['--editor', '--quit'])
         invoke(['--quit-after', '8'])
-        for name in ('combat_rules', 'combat_controller', 'companion_training', 'companion_gifts', 'meridian_integration'):
+        invoke(['--script', str(ROOT / 'tests/demo_slots.gd'), '--', '--demo-test'], 'DEMO_SLOTS_PASS')
+        for name in ('combat_rules', 'combat_controller', 'companion_training', 'companion_gifts', 'meridian_integration',
+                     'actor_motion', 'martial_loadout', 'first_chapter', 'feedback_bounds'):
             invoke(['--script', str(ROOT / f'tests/{name}.gd')], name.upper() + '_PASS')
+        invoke(['--fixed-fps', '60', '--quit-after', '1700', '--script', str(ROOT / 'tests/chapter_demo.gd')],
+               'CHAPTER_DEMO_PASS')
         invoke(['--script', str(ROOT / 'tests/godot_smoke_slice1a.gd')], 'SMOKE_SLICE1A_PASS')
         invoke(['--script', str(ROOT / 'tests/town_visibility.gd')], 'TOWN_VISIBILITY_PASS')
         invoke(['--script', str(ROOT / 'tests/ferry_integration.gd')], 'FERRY_INTEGRATION_PASS')

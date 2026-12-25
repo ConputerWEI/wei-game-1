@@ -15,7 +15,10 @@ def source(tmp_path):
 def test_runtime_copy(tmp_path, source):
     target = tmp_path / 'build'
     index = sync(source, target)
-    assert set(index['tables']) == set(TABLES)
+    assert set(index['tables']) == set(TABLES) == {
+        'martial_arts', 'meridians', 'items', 'npcs', 'maps', 'dialogues', 'quests',
+        'progression', 'first_chapter',
+    }
     for name, uri in index['tables'].items():
         assert uri == f'res://generated/data/{name}.json'
         assert (target / (name + '.json')).read_bytes() == (source / (name + '.json')).read_bytes()
@@ -41,6 +44,28 @@ def test_runtime_copy(tmp_path, source):
     ('maps', ('qixi_bamboo', 'exits', 0), 'unknown_map'),
     ('quests', ('q_herb', 'items', 0), 'item_nothing'),
     ('quests', ('q_ferry', 'routes', 'rescue', 'clue'), 'luoyang_rubbing'),
+    ('progression', ('growth', 'thresholds'), []),
+    ('progression', ('growth', 'thresholds'), [1, 40]),
+    ('progression', ('growth', 'thresholds'), [0, 80, 40]),
+    ('progression', ('growth', 'thresholds'), [0, 40, 40]),
+    ('progression', ('growth', 'hp_per_level'), -1),
+    ('progression', ('rewards', 'unknown'), {'xp': 1, 'items': [], 'arts': []}),
+    ('progression', ('rewards', 'chapter', 'xp'), 201),
+    ('progression', ('rewards', 'chapter', 'items', 1), 'item_missing'),
+    ('progression', ('rewards', 'chapter', 'items', 1), 'item_seal1'),
+    ('progression', ('rewards', 'swallow', 'arts', 0), 'skill_missing'),
+    ('progression', ('rewards', 'start', 'arts', 1), 'skill_boyu'),
+    ('progression', ('rewards', 'q_spear_turnin', 'items'), []),
+    ('progression', ('gear', 'item_huilan', 'id'), 'item_cuff'),
+    ('progression', ('gear', 'item_cuff', 'name'), '错名护腕'),
+    ('progression', ('gear', 'item_saddle', 'slot'), 'mount'),
+    ('progression', ('gear', 'item_token', 'bonus'), {'luck': 1}),
+    ('first_chapter', ('door', 'body'), ''),
+    ('first_chapter', ('door', 'actions', 0, 'label'), ''),
+    ('first_chapter', ('door', 'actions', 0, 'id'), ''),
+    ('first_chapter', ('door', 'actions', 0), {'id': 'enter'}),
+    ('first_chapter', ('hall', 'actions', 1, 'id'), 'tables'),
+    ('first_chapter', ('hall', 'actions'), [{'id': str(i), 'label': str(i)} for i in range(5)]),
 ])
 def test_reject_invalid(source, table, keys, new):
     f = source / (table + '.json')
@@ -67,7 +92,7 @@ def test_invalid_sync_preserves_last_good(source, tmp_path):
 def test_prologue_scope():
     t = validate()
     assert len(t['meridians']) == 12
-    assert len(t['martial_arts']) == 14
+    assert len(t['martial_arts']) == 16
     assert t['martial_arts']['assist_yinzhen']['range'] == 3
     assert t['martial_arts']['assist_guojiang']['damage'] == 12
     assert sum(v['role'] == 'resident' for v in t['npcs'].values()) == 6
@@ -75,3 +100,23 @@ def test_prologue_scope():
     assert {row['branch'] for row in t['meridians']} == set('攻防灵奇')
     assert set(t['dialogues']) == {k for row in t['quests'].values() for k in row['dialogues']}
     assert '{player_name}' in ''.join(t['dialogues']['e02_inn_delivery']['lines'])
+
+
+def test_chapter_actions_and_rewards():
+    tables = validate()
+    pages = tables['first_chapter']
+    rewards = tables['progression']['rewards']
+    # Most choices name the next page. Only these commands are rerouted by FirstChapter.
+    commands = {'enter', 'sit', 'goose', 'cormorant', 'rope', 'whistle', 'finish', 'back'}
+    for key, page in pages.items():
+        assert all(a['id'] in pages or a['id'] in commands for a in page['actions']), key
+        assert bool(page['actions']) == (key != 'battle'), key
+    for route in ('rescue', 'ledger'):
+        assert {f'{prefix}_{route}' for prefix in ('welcome', 'seat', 'end')} <= pages.keys()
+    for key in ('chase', 'debt', 'horses'):
+        assert {a['id'] for a in pages[key]['actions']} <= rewards.keys()
+    assert {'skill_boyu', 'skill_koumen'} <= set(rewards['start']['arts'])
+    assert 'skill_guifan' not in rewards['start']['arts']
+    assert 'skill_guifan' in rewards['e04_ambush_jade']['arts']
+    assert 'skill_zhiyan' in rewards['swallow']['arts']
+    assert 'skill_zheyan' in rewards['chapter']['arts']

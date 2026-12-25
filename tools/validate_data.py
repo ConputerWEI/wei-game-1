@@ -6,7 +6,7 @@ import re
 from jsonschema import Draft202012Validator, ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLES = ('martial_arts', 'meridians', 'items', 'npcs', 'maps', 'dialogues', 'quests')
+TABLES = ('martial_arts', 'meridians', 'items', 'npcs', 'maps', 'dialogues', 'quests', 'progression', 'first_chapter')
 
 
 def require(cond, message):
@@ -46,6 +46,24 @@ def validate(src=ROOT / 'data'):
 
     def ref(table, key, location):
         require(key in tables[table], f'{location}: missing {table}.{key}')
+
+    rules = tables['progression']
+    require(set(rules['rewards']) == {'start', 'e04_ambush_jade', 'q_spear_turnin', 'q_herb_turnin',
+            'e09_town_report', 'recipe', 'token', 'swallow', 'paper', 'saddle', 'pass', 'chapter'}, 'unknown reward')
+    levels = rules['growth']['thresholds']
+    require(levels and levels[0] == 0 and levels == sorted(levels), 'invalid growth thresholds')
+    for key, reward in rules['rewards'].items():
+        for item in reward['items']:
+            ref('items', item, key)
+        for art in reward['arts']:
+            ref('martial_arts', art, key)
+    for key, piece in rules['gear'].items():
+        ref('items', key, 'gear')
+        require(piece['id'] == key and piece['name'] == tables['items'][key]['name'], 'gear id or name mismatch')
+        require(any(key in r['items'] for r in rules['rewards'].values()), 'unobtainable equipment')
+    for key, page in tables['first_chapter'].items():
+        actions = [a['id'] for a in page['actions']]
+        require(len(set(actions)) == len(actions), f'duplicate action in {key}')
 
     for key in ('assist_yinzhen', 'assist_guojiang'):
         ref('martial_arts', key, 'ferry assist')

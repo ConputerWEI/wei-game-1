@@ -13,6 +13,8 @@ var dialogues: Dictionary = {}
 var quests: Dictionary = {}
 var maps: Dictionary = {}
 var items: Dictionary = {}
+var progression: Dictionary = {}
+var first_chapter: Dictionary = {}
 
 
 func _ready() -> void:
@@ -38,7 +40,7 @@ func _try_load_generated(index_path: String) -> bool:
 		return false
 	# 一次性替换，避免混用旧数据和本次导表结果。
 	var batch: Dictionary = {}
-	for key: String in ["martial_arts", "npcs", "dialogues", "quests", "maps", "items", "meridians"]:
+	for key: String in ["martial_arts", "npcs", "dialogues", "quests", "maps", "items", "meridians", "progression", "first_chapter"]:
 		if not tables.has(key):
 			return false
 		var raw: Variant = _load_json_file(_normalize_table_path(str(tables[key])))
@@ -54,6 +56,8 @@ func _try_load_generated(index_path: String) -> bool:
 	quests = batch.quests
 	maps = batch.maps
 	items = batch.items
+	progression = batch.progression
+	first_chapter = batch.first_chapter
 	meridians = batch.meridians
 	return true
 

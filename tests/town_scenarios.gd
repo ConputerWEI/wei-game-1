@@ -186,7 +186,7 @@ func run(window: Window) -> void:
 
 	var gs: Node = _window.get_node("GameState")
 	var dl: Node = _window.get_node("DataLoader")
-	gs.reset_new_game("沈清尘")
+	gs.reset_new_game()
 
 	var main: Node = (load("res://world/main.tscn") as PackedScene).instantiate()
 	_window.add_child(main)
@@ -207,7 +207,7 @@ func run(window: Window) -> void:
 	var p_lbl_proj: Dictionary = _project_billboard_rect(cam, player_actor.name_label.global_position, _estimate_label_half_width(player_actor.name_label), 0.18)
 	var a_lbl_proj: Dictionary = _project_billboard_rect(cam, ajiu.name_label.global_position, _estimate_label_half_width(ajiu.name_label), 0.18)
 	var a_spr_proj: Dictionary = _project_billboard_rect(cam, ajiu.sprite.global_position, 0.45, 0.65)
-	_check(bool(p_lbl_proj["valid"]) and vp_rect.encloses(p_lbl_proj["rect"]), "player label inside viewport at spawn")
+	_check(not player_actor.name_label.visible and ajiu.name_label.visible, "only the NPC has an overhead label")
 	_check(bool(a_lbl_proj["valid"]) and vp_rect.encloses(a_lbl_proj["rect"]), "Ajiu label inside viewport at spawn")
 	_check(bool(a_spr_proj["valid"]) and vp_rect.encloses(a_spr_proj["rect"]), "Ajiu sprite inside viewport at spawn")
 	_check(not (p_lbl_proj["rect"] as Rect2).intersects(a_lbl_proj["rect"] as Rect2), "player label does not overlap Ajiu label")

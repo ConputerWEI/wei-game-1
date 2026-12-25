@@ -3,6 +3,11 @@ extends AudioStreamPlayer
 ## 空闲时不播放音效。全局共享，不在每个战场创建新的播放器。
 var _mix: AudioStreamPlaybackPolyphonic
 var _closing := false
+var _music: AudioStreamPlayer
+var _fade: Tween
+var _muted := false
+var _fighting := false
+var _reading := false
 
 
 func _ready() -> void:
@@ -14,6 +19,42 @@ func _ready() -> void:
 	stream = pool
 	play()
 	_mix = get_stream_playback() as AudioStreamPlaybackPolyphonic
+	_music = AudioStreamPlayer.new()
+	_music.stream = preload("res://audio/qingxi.ogg")
+	_music.volume_db = -32.0
+	add_child(_music)
+	_music.play()
+	_update_mix()
+
+
+func reading(active: bool) -> void:
+	_reading = active
+	_update_mix()
+
+
+func fighting(active: bool) -> void:
+	_fighting = active
+	_update_mix()
+
+
+func toggle_music() -> bool:
+	_muted = not _muted
+	_update_mix()
+	return not _muted
+
+
+func _update_mix() -> void:
+	if not _music or _closing:
+		return
+	if _fade:
+		_fade.kill()
+	_fade = create_tween()
+	var quiet := _muted or _fighting
+	var level := -72.0 if quiet else (-11.0 if _reading else -5.5)
+	_music.stream_paused = false
+	_fade.tween_property(_music, "volume_db", level, 0.48 if quiet else 0.7)
+	if quiet:
+		_fade.tween_callback(_music.set_stream_paused.bind(true))
 
 
 func cue(sample: AudioStream, pitch: float, db: float) -> int:
@@ -36,6 +77,10 @@ func finish(code: int = 0) -> void:
 	if _closing:
 		return
 	_closing = true
+	if _fade:
+		_fade.kill()
+	if _music:
+		_music.stop()
 	if _mix != null:
 		# 让混音线程消费 stop。等到 _exit_tree 才停会遗留播放实例。
 		stop()

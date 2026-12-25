@@ -69,9 +69,9 @@ func _check_town_input() -> void:
 	town._trigger_interaction({"id": "npc_xu"})
 	check("陈伯" not in str(main._dlg_lines) and gs.flags.q_herb_accepted, "no premature injury")
 	main._close_dialogue()
-	gs.set_player_name("林过江")
+	check(not gs.has_method("set_player_name"),"story name fixed")
 	main._current_scene._trigger_interaction({"id": "npc_tao"})
-	check("林过江" in main._dlg_speakers and "陈伯" in main._dlg_speakers, "inn speaker labels")
+	check("沈清尘" in main._dlg_speakers and "陈伯" in main._dlg_speakers, "inn speaker labels")
 	var props: Dictionary = town._props
 	check(props.umbrella_canopy.visible and not props.bowl_inverted.visible and not props.bowl_broken.visible, "delivery starts before signal")
 	var beats: Array[String] = []
@@ -141,13 +141,13 @@ func _check_preparation(route: String) -> void:
 
 func _run_route(route: String, side: bool, live: bool) -> void:
 	var context: String = "%s side=%s live=%s " % [route, side, live]
-	gs.reset_new_game("江小雨")
+	gs.reset_new_game()
 	check(not gs.choose_ferry_route(route).ok, context + "cannot skip introduction")
 	for event: String in ["e01_letter_pickup", "e02_inn_delivery", "e03_umbrella_clue", "e04_ambush_jade"]:
 		var result: Dictionary = gs.submit_scene_event(event)
 		check(result.ok and not result.dialogue_ids.is_empty(), context + event)
 	var dlg: Dictionary = dl.get_dialogue("e02_inn_delivery", gs.get_dialogue_vars())
-	check("江小雨" in str(dlg.lines) and "{player_name}" not in str(dlg.lines), context + "rename")
+	check("沈清尘" in str(dlg.lines) and "{player_name}" not in str(dlg.lines), context + "fixed name")
 	if side:
 		for event: String in ["q_herb_ask", "q_herb_collect", "q_herb_turnin", "q_spear_collect", "q_spear_turnin"]:
 			check(gs.submit_scene_event(event).ok, context + event)
@@ -259,30 +259,28 @@ func _run_route(route: String, side: bool, live: bool) -> void:
 	var file: FileAccess = FileAccess.open("user://saves/invalid.json", FileAccess.WRITE)
 	file.store_string(JSON.stringify(broken))
 	file.close()
-	check(not gs.load_slot("invalid").ok and gs.player_name == "江小雨", context + "reject incomplete save")
+	check(not gs.load_slot("invalid").ok and gs.player_name == "沈清尘", context + "reject incomplete save")
 	broken = gs.serialize_state()
 	broken.player_name = "  "
 	file = FileAccess.open("user://saves/invalid.json", FileAccess.WRITE)
 	file.store_string(JSON.stringify(broken))
 	file.close()
-	check(not gs.load_slot("invalid").ok and gs.player_name == "江小雨", context + "reject blank name")
+	check(not gs.load_slot("invalid").ok and gs.player_name == "沈清尘", context + "reject blank name")
 	runs += 1
 
 
 func _press_button(panel: Control, label: String) -> bool:
 	for button: Node in panel.find_children("*", "Button", true, false):
-		if label in button.text and not button.is_queued_for_deletion() and button.is_visible_in_tree():
+		if label in button.text and not button.disabled and not button.is_queued_for_deletion() and button.is_visible_in_tree():
 			button.pressed.emit()
 			return true
 	return false
 
 
 func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
-	gs.reset_new_game("江小雨")
 	var main: Node = load("res://world/main.tscn").instantiate()
 	root.add_child(main)
-	main._title_overlay.visible = false
-	main._set_active_scene_locked(false)
+	check(_press_button(main._title_overlay, "踏入青溪镇") and main._hud_bar.visible, "start branch test")
 	for event: String in ["e01_letter_pickup", "e02_inn_delivery", "e04_ambush_jade"]:
 		gs.submit_scene_event(event)
 	if herb:
@@ -314,7 +312,7 @@ func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
 			advance.pressed = true
 			_tap(advance)
 	check("苏晚晴" in actors and "陆铮" in actors and "阿九" in actors, "ferry speakers")
-	check("江小雨" in str(words) and "{player_name}" not in str(words), "ferry name")
+	check("沈清尘" in str(words) and "{player_name}" not in str(words), "ferry name")
 	for pair: Array in [["e05_herb", herb], ["e05_spear", spear]]:
 		check((dl.dialogues[pair[0]].lines[0] in words) == pair[1], "wrong branch " + pair[0])
 	check(main._ferry_modal.visible and not main._dlg_panel.visible, "dialogue then choice")
@@ -355,7 +353,14 @@ func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
 		check((dl.dialogues["e09_invite_" + actor].lines[0] in main._dlg_lines) == invite, "invitation " + key)
 		main._close_dialogue()
 	check(gs.cultivation_points == 1, "no payout when revisiting")
-	check(gs.load_slot("auto_pre_ferry").ok and gs.ferry_choice.is_empty(), "dialogue auto save")
+	check(_press_button(main._hud_bar, "舆图"), "open map after report")
+	var atlas: Control = main._current_scene
+	check(not atlas._btn_departure.disabled and _press_button(atlas, "远行（序章结语）"), "open departure")
+	var destination := "武当" if route == "rescue" else "洛阳"
+	var ending := "守渡线完" if route == "rescue" else "截账线完"
+	check(atlas._ending_panel.visible and destination in atlas._ending_body.text and ending in atlas._ending_body.text and "沈清尘" in atlas._ending_body.text, "branch ending " + route)
+	check(_press_button(atlas, "读取渡前自动档"), "reload from ending")
+	check(gs.quest_stage == "ambush_done" and gs.ferry_choice.is_empty() and gs.current_map == "qixi_bamboo" and not main._current_scene._in_battle, "restored before ferry")
 	main.free()
 	dialogues += 1
 
@@ -430,7 +435,7 @@ func _choose(main: Node, label: String) -> void:
 
 
 func _check_training() -> void:
-	gs.reset_new_game("江小雨")
+	gs.reset_new_game()
 	var main: Node = load("res://world/main.tscn").instantiate()
 	root.add_child(main)
 	check(_press_button(main._title_overlay, "踏入青溪镇"), "start training playthrough")
@@ -538,6 +543,12 @@ func _check_assists() -> void:
 	b.start_ferry_battle("rescue")
 	var hook: Dictionary = b._get_unit("enemy_hook")
 	b._on_grid_cell_clicked(Vector2i(7, 4))
+	b._preview_cell(hook.cell)
+	check("银针破隙" in b._hud_stats.text and b._assist_ready and hook.hp == 75, "preview assist without spending")
+	b._skill_buttons.boyu.pressed.emit()
+	b._preview_cell(hook.cell)
+	check("击退后超出追击范围" in b._hud_stats.text, "landing changes assist range")
+	b._skill_buttons.attack.pressed.emit()
 	b._on_grid_cell_clicked(hook.cell)
 	check(not b._assist_ready and hook.posture == 10 and hook.hp == 37, "Su assists from three tiles across the bridge")
 	check(b._clock.active_unit_id == "ally", "assist does not consume ally command")
@@ -559,7 +570,21 @@ func _check_assists() -> void:
 	check(b._assist_ready and bearer.posture == 30, "Lu still at ford")
 	b._on_grid_cell_clicked(Vector2i(8, 5))
 	b._finish_active_turn(b._get_unit("ally"))
+	b._preview_cell(bearer.cell)
+	check("过江刀" in b._hud_stats.text and "可破防" in b._hud_stats.text and bearer.posture == 30, "Lu breaks in preview")
 	b._on_grid_cell_clicked(bearer.cell)
 	check(b._battle_over and not b._assist_ready and bearer.posture == 0, "Lu assists from far bank and breaks bearer")
 	check(b._effects._active.back().kind == "break", "guard break cue on finisher")
+	b.start_ferry_battle("rescue")
+	hook = b._get_unit("enemy_hook")
+	b._on_grid_cell_clicked(Vector2i(7,4))
+	b._skill_buttons.boyu.pressed.emit()
+	b._on_grid_cell_clicked(hook.cell)
+	check(hook.cell == Vector2i(7,6) and hook.hp == 50 and b._assist_ready, "push beyond needle range retains assist")
+	var bow: Dictionary = b._get_unit("enemy_crossbow")
+	b._get_unit("npc_ajiu").alive = false
+	b._canvas_ready = true
+	bow.aiming = true
+	b._run_enemy_turn(bow)
+	check(b._canvas_ready, "do not consume canvas for an inactive target")
 	b.free()

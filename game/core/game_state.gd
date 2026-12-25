@@ -11,12 +11,18 @@ const TRAINING_DEFAULTS := {
 	"spar_won_ally_lu": false, "spar_won_ally_su": false,
 	"taught_ally_lu_skill_hengjianglan": false, "taught_ally_su_skill_xudengzhen": false
 }
-const SAVE_SCHEMA_VERSION: int = 2
-const SAVE_DIR: String = "user://saves"
+const SAVE_SCHEMA_VERSION: int = 3
+const Journey := preload("res://systems/progression.gd")
+const FirstChapter := preload("res://systems/first_chapter.gd")
+const HERO_NAME := "沈清尘"
+const Arts := preload("res://systems/martial_loadout.gd")
 const AUTO_PRE_FERRY_SLOT: String = "auto_pre_ferry"
 
+# 同一份发行包供玩家与 Windows 测试使用。只有显式测试启动才切换目录。
+var _save_dir: String = "user://demo_test_010" if "--demo-test" in OS.get_cmdline_user_args() else "user://saves"
 var schema_version: int = SAVE_SCHEMA_VERSION
-var player_name: String = "沈清尘"
+var player_name: String:
+	get: return HERO_NAME
 var current_map: String = "qixi_town"
 var quest_stage: String = "start"
 # start -> letter_received -> inn_delivered -> ambush_done -> ferry_chosen -> battle_won -> reported
@@ -32,20 +38,25 @@ var party: Array[String] = []
 var cultivation_points: int = 0
 var unlocked_meridians: Array[String] = []
 var learned_skills: Array[String] = []
+var equipped_arts: Array[String] = []
+var chapter: Dictionary = {}
+var equipment := {"weapon":"", "armor":"", "accessory":""}
 var inventory: Array[String] = []
 var clue_unlocked: String = "" # "" | "wudang_cipher" | "luoyang_rubbing"
 
 
+# 预设按原剧情逐项结算，避免通知即将离场的青溪镇反复更新角色和道具。
+var _preparing_entry := false
+
+
 func _ready() -> void:
-	reset_new_game("沈清尘")
+	reset_new_game()
 
 
-func reset_new_game(custom_name: String = "沈清尘") -> void:
+func reset_new_game() -> void:
 	schema_version = SAVE_SCHEMA_VERSION
-	var clean_name: String = custom_name.strip_edges()
-	if clean_name.is_empty():
-		clean_name = "沈清尘"
-	player_name = clean_name.substr(0, 12)
+	chapter = {}
+	equipment = {"weapon":"", "armor":"", "accessory":""}
 	current_map = "qixi_town"
 	quest_stage = "start"
 	ferry_choice = ""
@@ -78,21 +89,23 @@ func reset_new_game(custom_name: String = "沈清尘") -> void:
 	party = ["mc_shen"]
 	cultivation_points = 0
 	unlocked_meridians = []
-	learned_skills = ["skill_boyu", "skill_koumen", "skill_tingchaojue"]
+	equipped_arts = Arts.default_slots()
+	learned_skills.assign(DataLoader.progression.get("rewards",{}).get("start",{}).get("arts", ["skill_boyu", "skill_koumen", "skill_tingchaojue"]))
 	inventory = []
 	clue_unlocked = ""
-	EventBus.state_changed.emit()
+	if not _preparing_entry:
+		EventBus.state_changed.emit()
 
 
-func set_player_name(custom_name: String) -> Dictionary:
-	var clean_name: String = custom_name.strip_edges()
-	if clean_name.is_empty():
-		return {"ok": false, "error_code": "INVALID_NAME"}
-	if clean_name.length() > 12:
-		clean_name = clean_name.substr(0, 12)
-	player_name = clean_name
+func equip_art(slot: int, skill_id: String) -> bool:
+	if in_combat():
+		return false
+	var result := Arts.equip(equipped_arts, slot, skill_id, learned_skills, DataLoader.martial_arts)
+	if not result.ok:
+		return false
+	equipped_arts.assign(result.slots)
 	EventBus.state_changed.emit()
-	return {"ok": true, "player_name": player_name}
+	return true
 
 
 func get_dialogue_vars() -> Dictionary:
@@ -100,6 +113,10 @@ func get_dialogue_vars() -> Dictionary:
 
 
 func get_quest_objective() -> String:
+	if current_map == "posthouse" and not chapter.is_empty():
+		return "三汊驿 · 木车脱围" if chapter.stage == "battle" else str(chapter_view().get("goal","查访驿馆"))
+	if current_map == "world_map_mini" and not chapter.is_empty():
+		return "重返三汊驿，或回青溪访友"
 	match quest_stage:
 		"start":
 			return "在镇口查看负伤信使阿九"
@@ -108,17 +125,21 @@ func get_quest_objective() -> String:
 		"inn_delivered":
 			return "可调查对街伞摊，再前往镇外驿站找陈伯"
 		"ambush_done":
-			return "从东头出镇口前往青溪竹林 · 雁回渡"
+			if current_map == "qixi_bamboo":
+				return "与船娘秦婆交谈，决定渡船去向"
+			return "经东头或舆图前往青溪竹林 · 雁回渡"
 		"ferry_chosen":
 			if ferry_choice == "rescue":
 				return "守渡：保护阿九撑过四声梆响或击退敌军"
 			return "截账：在第四声梆响前破防押匣人"
 		"battle_won":
-			return "返回青溪镇陶记客栈交差"
+			return "向陶掌柜交差" if current_map == "qixi_town" else "返回青溪镇陶记客栈交差"
 		"reported":
-			if clue_unlocked == "wudang_cipher":
-				return "已获武当接头暗号 · 可邀同伴/点经脉/赴远行"
-			return "已获洛阳票号拓印 · 可邀同伴/点经脉/赴远行"
+			if chapter.get("finished", false):
+				return "第一章已完，可回三汊驿了却余事"
+			if not chapter.is_empty():
+				return "回到三汊驿，继续调查"
+			return "选「第一章 · 三汊驿」继续，或点远行读序章结语" if current_map == "world_map_mini" else "与同伴话别，打开舆图前往三汊驿"
 	return "游历青溪镇"
 
 
@@ -148,6 +169,8 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 				quest_stage = "ambush_done"
 				flags["bamboo_unlocked"] = true
 				_add_item_once("item_jade_half")
+				_reward("e04_ambush_jade")
+				result["learned_art"] = "skill_guifan"
 				_mark_met("ally_lu")
 				result["dialogue_ids"] = ["e04_ambush_jade"]
 				result["flags_delta"] = {"quest_stage": quest_stage, "bamboo_unlocked": true}
@@ -166,6 +189,7 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 		"q_herb_turnin":
 			if bool(flags["q_herb_collected"]) and not bool(flags["q_herb_done"]):
 				flags["q_herb_done"] = true
+				_reward("q_herb_turnin")
 				flags["chen_awake"] = true
 				_erase_item("item_herb_basket")
 				_add_item_once("item_needle_case")
@@ -181,6 +205,7 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 		"q_spear_turnin":
 			if bool(flags["q_spear_collected"]) and not bool(flags["q_spear_done"]):
 				flags["q_spear_done"] = true
+				_reward("q_spear_turnin")
 				_erase_item("item_repaired_spear")
 				var aff_lu: Dictionary = _grant_affection("ally_lu", 40)
 				result["affection_delta"] = [aff_lu]
@@ -193,8 +218,9 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 		_:
 			return {"ok": false, "error_code": "UNKNOWN_EVENT", "event_id": event_id}
 
-	EventBus.props_updated.emit(get_scene_props())
-	EventBus.state_changed.emit()
+	if not _preparing_entry:
+		EventBus.props_updated.emit(get_scene_props())
+		EventBus.state_changed.emit()
 	return result
 
 
@@ -272,8 +298,9 @@ func request_turn_in() -> Dictionary:
 	elif str(flags["bowl_state"]) == "returned_chipped":
 		flags["bowl_state"] = "broken"
 
-	EventBus.props_updated.emit(get_scene_props())
-	EventBus.state_changed.emit()
+	if not _preparing_entry:
+		EventBus.props_updated.emit(get_scene_props())
+		EventBus.state_changed.emit()
 	return {
 		"ok": true,
 		"already_claimed": false,
@@ -314,6 +341,8 @@ func unlock_meridian_node(node_id: String) -> Dictionary:
 	var req_id: String = str(target_node.get("requires", ""))
 	if not req_id.is_empty() and not unlocked_meridians.has(req_id):
 		return {"ok": false, "error_code": "PREREQUISITE_MISSING"}
+	if not target_node.has("bonus"):
+		return {"ok": false, "error_code": "NOT_AVAILABLE"}
 	var cost: int = int(target_node.get("cost", 1))
 	if cultivation_points < cost:
 		return {"ok": false, "error_code": "INSUFFICIENT_CULTIVATION"}
@@ -384,7 +413,7 @@ func begin_training(actor_id: String) -> Dictionary:
 	if not _can_train_here(actor_id):
 		return {"ok": false, "error_code": "TRAINING_UNAVAILABLE"}
 	var state := _training_state()
-	state["bonuses"] = meridian_bonuses()
+	state["bonuses"] = combat_bonuses()
 	return Training.start_spar(actor_id, state, DataLoader.npcs, DataLoader.martial_arts)
 
 
@@ -410,7 +439,24 @@ func request_lesson(actor_id: String) -> Dictionary:
 	return result
 
 
+func deployed_ally() -> String:
+	if party.size() > 1:
+		return party.back()
+	return "ally_su" if ferry_choice == "rescue" else "ally_lu"
+
+
+func deploy_ally(id: String) -> bool:
+	if in_combat() or id not in ["ally_su","ally_lu"] or id not in party:
+		return false
+	party.erase(id)
+	party.append(id)
+	EventBus.state_changed.emit()
+	return true
+
+
 func invite_companion(actor_id: String) -> Dictionary:
+	if in_combat():
+		return {"ok":false, "error_code":"BATTLE_ACTIVE"}
 	if actor_id != "ally_su" and actor_id != "ally_lu":
 		return {"ok": false, "error_code": "NOT_INVITABLE"}
 	if party.has(actor_id):
@@ -453,19 +499,22 @@ func serialize_state() -> Dictionary:
 		"cultivation_points": cultivation_points,
 		"unlocked_meridians": unlocked_meridians.duplicate(),
 		"learned_skills": learned_skills.duplicate(),
+		"equipped_arts": equipped_arts.duplicate(),
+		"equipment": equipment.duplicate(),
+		"chapter": chapter.duplicate(true),
 		"inventory": inventory.duplicate(),
 		"clue_unlocked": clue_unlocked
 	}
 
 
 func save_slot(slot_id: String) -> Dictionary:
-	if quest_stage == "ferry_chosen":
+	if in_combat():
 		return {"ok": false, "slot_id": slot_id, "error_code": "BATTLE_ACTIVE"}
-	var dir_err: Error = DirAccess.make_dir_recursive_absolute(SAVE_DIR)
-	if dir_err != OK and not DirAccess.dir_exists_absolute(SAVE_DIR):
+	var dir_err: Error = DirAccess.make_dir_recursive_absolute(_save_dir)
+	if dir_err != OK and not DirAccess.dir_exists_absolute(_save_dir):
 		return {"ok": false, "slot_id": slot_id, "error_code": "DIR_CREATE_FAILED"}
 
-	var final_path: String = "%s/%s.json" % [SAVE_DIR, slot_id]
+	var final_path: String = "%s/%s.json" % [_save_dir, slot_id]
 	var tmp_path: String = final_path + ".tmp"
 	var bak_path: String = final_path + ".bak"
 	if FileAccess.file_exists(final_path):
@@ -496,13 +545,16 @@ func save_slot(slot_id: String) -> Dictionary:
 	if ren_err != OK:
 		return {"ok": false, "slot_id": slot_id, "error_code": "ATOMIC_RENAME_FAILED"}
 
-	EventBus.save_notice.emit("已保存：" + slot_id)
+	if slot_id in ["slot_1","slot_2"]:
+		EventBus.save_notice.emit("进度已存入手动槽位 " + slot_id.right(1))
 	return {"ok": true, "slot_id": slot_id, "error_code": ""}
 
 
 func _valid_snapshot(data: Dictionary) -> bool:
 	var shape: Dictionary = serialize_state()
 	for key: String in shape:
+		if key == "chapter":
+			continue
 		var value: Variant = data.get(key)
 		if typeof(shape[key]) == TYPE_INT:
 			if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or int(value) != value or value < 0:
@@ -521,9 +573,36 @@ func _valid_snapshot(data: Dictionary) -> bool:
 					continue
 				if typeof(actual) != field_type:
 					return false
-	if data.player_name.strip_edges().is_empty() or data.player_name.length() > 12:
+	if data.party.is_empty() or data.party[0] != "mc_shen":
 		return false
-	if data.current_map not in ["qixi_town", "world_map_mini", "qixi_bamboo"] or data.combat_mode not in ["TURN_BASED", "REAL_TIME"]:
+	for ally: String in data.party:
+		if ally not in ["mc_shen", "ally_su", "ally_lu"] or data.party.count(ally) != 1:
+			return false
+	if data.player_name != HERO_NAME or not Arts.is_valid(data.equipped_arts, data.learned_skills, DataLoader.martial_arts):
+		return false
+	if ("skill_guifan" in data.learned_skills) != (data.quest_stage in ["ambush_done", "battle_won", "reported", "ferry_chosen"]):
+		return false
+	if not Journey.allowed(data.equipment, data.inventory, DataLoader.progression) or not data.get("chapter") is Dictionary:
+		return false
+	if not data.chapter.is_empty():
+		if data.quest_stage != "reported" or not FirstChapter.valid(data.chapter, data.ferry_choice) or data.chapter.stage == "battle":
+			return false
+	elif data.current_map == "posthouse":
+		return false
+	var earned: Array = []
+	var arts: Array = []
+	for key: String in Journey.milestones(data.flags, data.chapter):
+		var reward: Dictionary = DataLoader.progression.get("rewards",{}).get(key,{})
+		earned.append_array(reward.get("items",[]))
+		arts.append_array(reward.get("arts",[]))
+	for rule: Dictionary in DataLoader.progression.get("rewards",{}).values():
+		for item: String in rule.items:
+			if (item in earned) != (item in data.inventory):
+				return false
+		for skill: String in rule.arts:
+			if (skill in arts) != (skill in data.learned_skills):
+				return false
+	if data.current_map not in ["qixi_town", "world_map_mini", "qixi_bamboo", "posthouse"] or data.combat_mode not in ["TURN_BASED", "REAL_TIME"]:
 		return false
 	if data.quest_stage in ["start", "letter_received", "inn_delivered", "ambush_done"]:
 		return data.ferry_choice == ""
@@ -531,7 +610,7 @@ func _valid_snapshot(data: Dictionary) -> bool:
 
 
 func load_slot(slot_id: String) -> Dictionary:
-	var path: String = "%s/%s.json" % [SAVE_DIR, slot_id]
+	var path: String = "%s/%s.json" % [_save_dir, slot_id]
 	if not FileAccess.file_exists(path):
 		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_NOT_FOUND"}
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
@@ -557,12 +636,30 @@ func load_slot(slot_id: String) -> Dictionary:
 				var companion := "ally_lu" if key == "q_spear_collected" else "ally_su"
 				if data.flags.get(key, false) == true and not data.flags["gifted_" + companion] and item_id not in data.inventory:
 					data.inventory.append(item_id)
+		data.schema_version = 2
+	# 旧存档保留线索、礼物、同伴和已学招式。已过驿站者补领归帆。
+	if data.schema_version == 2 and data.get("learned_skills") is Array:
+		if not (data.get("player_name") is String) or data.player_name.strip_edges().is_empty() or data.player_name.length() > 12:
+			return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_CORRUPTED"}
+		data.player_name = HERO_NAME
+		data.equipped_arts = Arts.default_slots()
+		data.chapter = {}
+		data.equipment = {"weapon":"", "armor":"", "accessory":""}
+		if data.get("flags") is Dictionary and data.get("inventory") is Array:
+			for key: String in Journey.milestones(data.flags,{}):
+				for item: String in DataLoader.progression.get("rewards",{}).get(key,{}).get("items",[]):
+					if item not in data.inventory:
+						data.inventory.append(item)
+		if data.get("quest_stage", "") in ["ambush_done", "battle_won", "reported", "ferry_chosen"] and "skill_guifan" not in data.learned_skills:
+			data.learned_skills.append("skill_guifan")
 		data.schema_version = SAVE_SCHEMA_VERSION
 	# JSON 数值解析为 float。先检查整个快照，再替换内存，避免损坏的存档沿用上一局状态。
 	if data.schema_version != SAVE_SCHEMA_VERSION or not _valid_snapshot(data):
 		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_CORRUPTED"}
 
-	player_name = str(data.get("player_name", "沈清尘"))
+	equipment = data.equipment.duplicate()
+	chapter = data.chapter.duplicate(true)
+	equipped_arts.assign(data.equipped_arts)
 	current_map = str(data.get("current_map", "qixi_town"))
 	quest_stage = str(data.get("quest_stage", "start"))
 	ferry_choice = str(data.get("ferry_choice", ""))
@@ -593,7 +690,7 @@ func load_slot(slot_id: String) -> Dictionary:
 
 
 func list_save_summary(slot_id: String) -> String:
-	var path: String = "%s/%s.json" % [SAVE_DIR, slot_id]
+	var path: String = "%s/%s.json" % [_save_dir, slot_id]
 	if not FileAccess.file_exists(path):
 		return "空槽位"
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
@@ -605,8 +702,8 @@ func list_save_summary(slot_id: String) -> String:
 		return "已损坏"
 	var d: Dictionary = parsed
 	return "%s · %s · %s" % [
-		str(d.get("player_name", "沈清尘")),
-		str(d.get("quest_stage", "start")),
+		HERO_NAME,
+		"第一章 · 三汊驿" if d.get("current_map") == "posthouse" else {"start": "青溪镇口", "letter_received": "送讣帖", "inn_delivered": "空伞摊", "ambush_done": "渡前一诺", "battle_won": "归镇", "reported": "话别"}.get(d.get("quest_stage", ""), "游历"),
 		str(d.get("saved_at", ""))
 	]
 
@@ -652,3 +749,94 @@ func _erase_item(item_id: String) -> void:
 func _learn_skill_once(skill_id: String) -> void:
 	if not learned_skills.has(skill_id):
 		learned_skills.append(skill_id)
+
+
+func in_combat() -> bool:
+	return quest_stage == "ferry_chosen" or chapter.get("stage") == "battle"
+
+
+func _reward(key: String) -> String:
+	var record: Dictionary = DataLoader.progression.get("rewards",{}).get(key,{})
+	var labels := PackedStringArray()
+	for id: String in record.get("items", []):
+		_add_item_once(id)
+		labels.append(DataLoader.items[id].name)
+	for id: String in record.get("arts", []):
+		_learn_skill_once(id)
+		labels.append(DataLoader.martial_arts[id].name)
+	return " · ".join(labels)
+
+
+func hero_sheet() -> Dictionary:
+	return Journey.sheet(self, DataLoader)
+
+
+func combat_bonuses() -> Dictionary:
+	return Journey.bonuses(self, DataLoader.progression)
+
+
+func equip_gear(id: String) -> bool:
+	if in_combat() or id not in inventory or id not in DataLoader.progression.get("gear",{}):
+		return false
+	var slot: String = DataLoader.progression.gear[id].slot
+	equipment[slot] = "" if equipment[slot] == id else id
+	if not _preparing_entry:
+		EventBus.state_changed.emit()
+	return true
+
+
+func enter_posthouse(preset: String = "") -> bool:
+	if DataLoader.first_chapter.is_empty() or in_combat():
+		return false
+	# 直入第一章的预设不写渡前自动档，沿用正常事件发奖、好感和引荐逻辑。
+	if preset in ["rescue", "ledger"]:
+		_preparing_entry = true
+		reset_new_game()
+		for id: String in ["e01_letter_pickup","e02_inn_delivery","e04_ambush_jade","q_spear_collect","q_spear_turnin","q_herb_ask","q_herb_collect","q_herb_turnin"]:
+			submit_scene_event(id)
+		_mark_met("ally_su")
+		ferry_choice = preset
+		quest_stage = "battle_won"
+		request_turn_in()
+		equip_gear("item_huilan")
+		equip_gear("item_cuff")
+		_preparing_entry = false
+		EventBus.state_changed.emit()
+	if quest_stage != "reported":
+		return false
+	if chapter.is_empty():
+		chapter = FirstChapter.initial(ferry_choice)
+	current_map = "posthouse"
+	EventBus.scene_change_requested.emit("posthouse", "")
+	return true
+
+
+func chapter_view() -> Dictionary:
+	return FirstChapter.view(chapter, DataLoader.first_chapter) if not chapter.is_empty() else {}
+
+
+func chapter_action(id: String) -> bool:
+	if chapter.is_empty() or current_map != "posthouse" or (id == "won" and not in_combat()):
+		return false
+	var result := FirstChapter.step(chapter, id, DataLoader.first_chapter)
+	if not result.ok:
+		return false
+	if result.state.stage == "battle" and not save_slot("auto_workshop").ok:
+		EventBus.toast_requested.emit("战前存档失败，请检查磁盘后重试。")
+		return false
+	chapter = result.state
+	if chapter.stage == "battle":
+		EventBus.scene_change_requested.emit("post_battle","")
+		return true
+	var key: String = result.get("reward","")
+	if not key.is_empty():
+		var label := _reward(key)
+		var amount: int = DataLoader.progression.rewards[key].xp
+		if key == "chapter":
+			cultivation_points += 1
+			label += " · 修为 +1"
+		EventBus.toast_requested.emit("获得 " + label + "　阅历 +%d" % amount)
+	if id == "won":
+		EventBus.scene_change_requested.emit("posthouse","")
+	EventBus.state_changed.emit()
+	return true

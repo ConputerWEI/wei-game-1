@@ -3,6 +3,10 @@ extends Node3D
 ## HD-2D 青溪镇场景（Slice 1a/1b 完整动线与热区状态联动）。
 ## 涵盖：镇口、早摊长街、伞贩摊位、陶记客栈与窗台、镇外驿站、许氏医馆、周氏铁匠铺、出镇口。
 
+const WALK_FOV := 38.0
+var _step_aside := 0.0
+var street := preload("res://world/qixi_street.gd").new()
+
 const MOVE_SPEED: float = 6.2
 const INTERACT_RANGE: float = 2.9
 
@@ -30,13 +34,14 @@ func _ready() -> void:
 	_build_npcs_and_props()
 	_build_prompt_hud()
 	EventBus.state_changed.connect(refresh_from_state)
-	EventBus.props_updated.connect(func(_p: Dictionary) -> void: refresh_from_state())
 	refresh_from_state()
 
 
 func set_input_locked(locked: bool) -> void:
 	_input_locked = locked
 	_last_player = Vector3.INF
+	if not locked:
+		_step_aside = 0.0
 	if locked and player_actor != null:
 		player_body.velocity = Vector3.ZERO
 		player_actor.walk(Vector3.ZERO, 0.0)
@@ -59,7 +64,7 @@ func place_player_at(spawn_id: String) -> void:
 func refresh_from_state() -> void:
 	_last_player = Vector3.INF
 	if player_actor != null:
-		player_actor.set_display_name(GameState.player_name)
+		player_actor.name_label.hide()
 
 	var props: Dictionary = GameState.get_scene_props()
 	var bowl_state: String = str(props.get("bowl_state", "empty"))
@@ -70,7 +75,7 @@ func refresh_from_state() -> void:
 
 	# 送信已结算，演出临时覆盖显示。存档只保留最终道具状态。
 	if not _inn_beat.is_empty():
-		bowl_state = "empty" if _inn_beat == "letter" else "inverted"
+		bowl_state = "empty" if _inn_beat in ["letter", "listen"] else "inverted"
 		umbrella_empty = _inn_beat == "fold"
 	(_props["bowl_inverted"] as Node3D).visible = bowl_state == "inverted"
 	# 白碗状态（空 -> 倒扣/破碎 -> 守渡线缺口白碗归还）
@@ -98,15 +103,18 @@ func refresh_from_state() -> void:
 	var chen_node: Hd2dActor = _actors["npc_chen"]
 	if GameState.quest_stage in ["start", "letter_received", "inn_delivered"]:
 		chen_node.visible = true
-		chen_node.position = Vector3(5.8, 0.0, -2.5)
+		chen_node.position = Vector3(5.8, 0.0, -2.18)
+		chen_node.set_stance(Hd2dActor.FRAMES.npc_chen)
 		chen_node.set_display_name("陈伯（驿站）")
 	else:
 		chen_node.visible = true
 		chen_node.position = Vector3(1.8, 0.0, 6.2)
+		chen_node.set_stance(Hd2dActor.FRAMES.npc_chen if chen_awake else Hd2dActor.INJURED)
 		chen_node.set_display_name("陈伯（清醒）" if chen_awake else "陈伯（昏睡）")
 
 	# 陆铮：遇袭后出现在驿站，战后在客栈外
 	var lu_node: Hd2dActor = _actors["ally_lu"]
+	lu_node.set_stance(Hd2dActor.FRAMES.ally_lu if GameState.flags.get("q_spear_done", false) else Hd2dActor.SABER)
 	if GameState.quest_stage in ["ambush_done"]:
 		lu_node.visible = true
 		lu_node.position = Vector3(7.6, 0.0, -2.2)
@@ -120,6 +128,7 @@ func refresh_from_state() -> void:
 	var su_node: Hd2dActor = _actors["ally_su"]
 	if GameState.quest_stage in ["battle_won", "reported"]:
 		su_node.visible = true
+		su_node.set_stance(Hd2dActor.TEND if ajiu_in_inn else Hd2dActor.FRAMES.ally_su)
 		su_node.position = Vector3(-2.8, 0.0, -1.0) if GameState.ferry_choice == "rescue" else Vector3(5.2, 0.0, 5.2)
 	else:
 		su_node.visible = false
@@ -143,48 +152,47 @@ func _physics_process(delta: float) -> void:
 			player_body.velocity = Vector3(input_vec.x * MOVE_SPEED, 0.0, input_vec.y * MOVE_SPEED)
 		else:
 			player_body.velocity = Vector3.ZERO
-			if player_actor.sprite.frame != Hd2dActor.FRAMES.mc_shen:
-				player_actor.walk(Vector3.ZERO, delta)
+		var before := player_body.position
 		if not player_body.velocity.is_zero_approx():
 			player_body.move_and_slide()
-			player_actor.walk(player_body.velocity, delta)
 		player_body.position.x = clampf(player_body.position.x, -14.2, 13.8)
-		player_body.position.z = clampf(player_body.position.z, -5.2, 8.6)
+		player_body.position.z = clampf(player_body.position.z, -2.7, 8.6)
 		player_body.position.y = 0.0
+		player_actor.walk((player_body.position - before) / delta, delta)
 
+	# 交谈时仅让出半步，保持与探索相同的视距和交互坐标。
+	var adjusting := player_actor.position.x != _step_aside
+	if adjusting:
+		player_actor.position.x = move_toward(player_actor.position.x, _step_aside, 5.0 * delta)
 	var target_cam := player_body.position + Vector3(0.0, 8.6, 11.4)
 	var view := get_viewport().get_visible_rect().size
-	if _last_player == player_body.position and view == _last_view and camera.position == target_cam:
+	if not adjusting and _last_player == player_body.position and view == _last_view and camera.position == target_cam:
 		return
 	if _last_player != player_body.position:
 		_last_player = player_body.position
+		street.clear_view(player_body.position)
 		_update_nearest_interactable()
 	_last_view = view
 	camera.position = camera.position.lerp(target_cam, minf(1.0, delta * 5.2))
 	if camera.position.distance_squared_to(target_cam) < 0.000001:
 		camera.position = target_cam
-	camera.look_at(player_body.position + Vector3(0.0, 0.8, -0.4), Vector3.UP)
+	camera.look_at(camera.position + Vector3(0.0, -7.8, -11.8), Vector3.UP)
 	_update_scene_text()
 
 
 # Keep billboards entirely inside the playable area, away from the HUD and prompt.
 func _update_scene_text() -> void:
 	var size := get_viewport().get_visible_rect().size
-	var area := Rect2(Vector2(12, size.y * 0.10), Vector2(size.x - 24, size.y * 0.77))
+	var area := Rect2(Vector2(12, size.y * 0.10), Vector2(size.x - 24, size.y * (0.59 if _input_locked else 0.77)))
 	for label: Label3D in _sign_labels:
-		label.visible = _fits_screen(label, area)
-	var player_tag := player_actor.name_label
-	var player_center := camera.unproject_position(player_tag.global_position)
-	var hide_player_tag := false
+		label.visible = _fits_screen(label, area) and street.sign_visible(label)
 	for actor: Hd2dActor in _actors.values():
 		if not actor.visible:
 			continue
 		actor.name_label.visible = _fits_screen(actor.name_label, area)
-		var head := camera.unproject_position(actor.global_position + Vector3.UP * 1.15)
-		var diff := (head - player_center).abs()
-		if diff.x < size.y * (0.05 + 0.014 * player_tag.text.length()) and diff.y < size.y * 0.09:
-			hide_player_tag = true
-	player_tag.visible = not hide_player_tag
+		var tag_delta := (camera.unproject_position(actor.name_label.global_position) - camera.unproject_position(player_actor.sprite.global_position)).abs()
+		if tag_delta.x < size.y * (0.05 + 0.014 * actor.name_label.text.length()) and tag_delta.y < size.y * 0.11:
+			actor.name_label.visible = false
 
 
 func _fits_screen(label: Label3D, area: Rect2) -> bool:
@@ -234,6 +242,14 @@ func _update_nearest_interactable() -> void:
 
 func _trigger_interaction(entry: Dictionary) -> void:
 	var id: String = str(entry["id"])
+	var partner := entry.get("node", _actors.get(id)) as Hd2dActor
+	if partner:
+		var on_left := partner.position.x < player_body.position.x
+		player_actor.face_partner(on_left)
+		partner.sprite.flip_h = not on_left
+		if partner.visible and partner.position.distance_to(player_body.position) <= INTERACT_RANGE:
+			var gap := absf(partner.position.x - player_body.position.x)
+			_step_aside = maxf(0.0, 1.35 - gap) * (1.0 if on_left else -1.0)
 	match id:
 		"npc_ajiu":
 			if GameState.quest_stage == "start":
@@ -271,7 +287,7 @@ func _trigger_interaction(entry: Dictionary) -> void:
 			if bool(GameState.flags.get("q_herb_collected", false)) and not bool(GameState.flags.get("q_herb_done", false)):
 				_play_event("q_herb_turnin")
 			elif bool(GameState.flags.get("q_herb_done", false)):
-				_say("许郎中", "“陈伯脉象已稳些了。若想重调经脉，随时打开【队伍/经脉】面板洗点即可。”")
+				_say("许郎中", "“陈伯脉象稳了。你行气若有滞涩，去【经脉】里散功，换条路试试。”")
 			else:
 				_play_event("q_herb_ask")
 		"npc_zhou":
@@ -289,14 +305,14 @@ func _trigger_interaction(entry: Dictionary) -> void:
 			elif GameState.quest_stage == "ambush_done" and DataLoader.data_source == "generated_json":
 				_training_line("ally_lu", "ready" if GameState.flags.q_spear_done else "need")
 			elif int(GameState.affection.get("ally_lu", 40)) >= 80:
-				_say("陆铮", "“随时听候差遣！在【队伍/经脉】里就能正式邀我同行。”")
+				_say("陆铮", "“我这杆枪也闲得够久了。要走时，在【侠客】的【同行】页招呼我。”")
 			else:
 				_say("陆铮", "“墨麟楼往东边竹林跑了，咱们先赶去雁回渡口截他们！”")
 		"ally_su":
 			if _play_ferry_return("su"):
 				return
 			if int(GameState.affection.get("ally_su", 40)) >= 80:
-				_say("苏晚晴", "“我的针匣已备好。打开【队伍/经脉】即可邀我同行。”")
+				_say("苏晚晴", "“针匣收好了。要我随行，在【侠客】的【同行】页叫我便是。”")
 			else:
 				_say("苏晚晴", "“有伤者需要照顾，我先在镇上待命。”")
 		"town_exit_east":
@@ -418,6 +434,11 @@ func _practice_move(session: Dictionary, action: String) -> void:
 
 func _show_inn_beat(beat: String) -> void:
 	_inn_beat = beat
+	player_actor.inn_gesture(beat == "letter")
+	var tao: Hd2dActor = _actors.npc_tao
+	tao.inn_gesture(beat == "bowl")
+	if beat == "bowl":
+		tao.sprite.flip_h = player_body.position.x > tao.position.x
 	refresh_from_state()
 
 
@@ -436,6 +457,7 @@ func _play_event(event_id: String) -> void:
 		if "e02_fold" in ids:
 			payload.cues = {
 				"e02_inn_delivery": _show_inn_beat.bind("letter"),
+				"e02_fee": _show_inn_beat.bind("listen"),
 				"e02_signal": _show_inn_beat.bind("bowl"),
 				"e02_fold": _show_inn_beat.bind("fold"),
 				"e02_warning": _show_inn_beat.bind("")
@@ -463,9 +485,10 @@ func _build_environment() -> void:
 	env.ambient_light_color = Color(0.76, 0.78, 0.74)
 	env.ambient_light_energy = 0.65
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.85
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.76, 0.80, 0.78)
-	env.fog_density = 0.002
+	env.fog_density = 0.001
 	env_node.environment = env
 	add_child(env_node)
 
@@ -476,46 +499,17 @@ func _build_environment() -> void:
 	add_child(sun)
 
 	camera = Camera3D.new()
-	camera.fov = 38.0
+	camera.fov = WALK_FOV
 	camera.position = GATE_SPAWN + Vector3(0, 8.6, 11.4)
 	add_child(camera)
 
 
 func _build_ground_and_buildings() -> void:
-	# 主地面（青石板长街 + 外围草坪）
-	var lawn: MeshInstance3D = _make_box(Vector3(54.0, 0.2, 38.0), Vector3(0.0, -0.15, 2.0), Color(0.24, 0.36, 0.22), "grass")
-	add_child(lawn)
-	var street: MeshInstance3D = _make_box(Vector3(31.0, 0.22, 6.4), Vector3(0.0, -0.10, 1.5), Color(0.60, 0.57, 0.52), "cobble")
 	add_child(street)
-
-	# 陶记客栈（中央北侧）
-	add_child(_make_building("陶记客栈", Vector3(0.0, 0.0, -4.6), Vector3(7.4, 3.6, 4.4), Color(0.46, 0.34, 0.24), Color(0.19, 0.23, 0.28)))
-	_add_lantern(Vector3(-2.6, 2.5, -2.1), Color(1.0, 0.62, 0.28))
-	_add_lantern(Vector3(2.6, 2.5, -2.1), Color(1.0, 0.62, 0.28))
-
-	# 镇外驿站（东偏北）
-	add_child(_make_building("镇外驿站", Vector3(7.4, 0.0, -4.8), Vector3(5.6, 3.1, 3.8), Color(0.40, 0.35, 0.30), Color(0.24, 0.22, 0.20)))
-
-	# 南街的两座前景屋顶退到摊位后方，避免整条街上的人被挡住。
-	for x: float in [-6.2, 2.5]:
-		add_child(_make_box(Vector3(6, 0.20, 6.6), Vector3(x, -0.1, 8.0), Color(0.52, 0.51, 0.45), "cobble"))
-	# 许氏医馆（南侧偏东）
-	add_child(_make_building("许氏医馆", Vector3(2.2, 0.0, 13.8), Vector3(5.4, 3.0, 3.6), Color(0.48, 0.44, 0.36), Color(0.20, 0.30, 0.26)))
-
-	# 周氏铁匠铺（西偏南）
-	add_child(_make_building("周氏铁匠铺", Vector3(-6.2, 0.0, 13.1), Vector3(5.0, 2.8, 3.5), Color(0.32, 0.28, 0.25), Color(0.18, 0.16, 0.15)))
-	_add_lantern(Vector3(-7.7, 1.4, 5.8), Color(1.0, 0.42, 0.14))
-
-	# 镇口牌坊（西）与出镇口路牌（东）
-	add_child(_make_signpost("镇口", Vector3(-13.2, 0.0, 1.4)))
-	var exit_sign: Node3D = _make_signpost("出镇 → 竹林/大地图", Vector3(12.8, 0.0, 1.6))
-	add_child(exit_sign)
-	_interactables.append({"id": "town_exit_east", "node": exit_sign, "prompt": "出镇前往大地图"})
-
-	# 伞贩摊位
-	var canopy: MeshInstance3D = _make_box(Vector3(2.6, 0.18, 2.2), Vector3(-5.8, 2.1, -1.6), Color(0.18, 0.22, 0.28))
-	add_child(canopy)
-	_props["umbrella_canopy"] = canopy
+	street.build()
+	_sign_labels = street.signs
+	_props["umbrella_canopy"] = street.stall
+	_interactables.append({"id": "town_exit_east", "node": street.east, "prompt": "出镇前往大地图"})
 	var scales_sprite: Sprite3D = _make_prop_sprite("umbrella_scales", Vector3(-5.8, 0.35, -1.4))
 	add_child(scales_sprite)
 	_props["umbrella_scales"] = scales_sprite
@@ -526,18 +520,14 @@ func _build_ground_and_buildings() -> void:
 	_interactables.append({"id": "umbrella_stall", "node": stall_anchor, "prompt": "查看伞贩摊位"})
 
 	# 客栈窗台物件（碎碗、缺口白碗、洛阳拓印）
-	_props["bowl_inverted"] = _make_prop_sprite("bowl_inverted", Vector3(-0.6, 0.65, -2.0))
+	_props["bowl_inverted"] = _make_prop_sprite("bowl_inverted", Vector3(-1.05, 0.65, -2.0))
 	add_child(_props["bowl_inverted"])
-	_props["bowl_broken"] = _make_prop_sprite("bowl_broken", Vector3(-0.6, 0.45, -2.0))
-	_props["bowl_chipped"] = _make_prop_sprite("bowl_chipped", Vector3(-0.6, 0.65, -2.0))
+	_props["bowl_broken"] = _make_prop_sprite("bowl_broken", Vector3(-1.05, 0.45, -2.0))
+	_props["bowl_chipped"] = _make_prop_sprite("bowl_chipped", Vector3(-1.05, 0.65, -2.0))
 	_props["rubbing"] = _make_prop_sprite("rubbing", Vector3(0.8, 0.65, -2.0))
 	add_child(_props["bowl_broken"])
 	add_child(_props["bowl_chipped"])
 	add_child(_props["rubbing"])
-
-	# 几株竹子点缀
-	for pos: Vector3 in [Vector3(-12.5, 0, -4.5), Vector3(-14.8, 0, 6.8), Vector3(11.6, 0, -3.8), Vector3(11.8, 0, 6.6)]:
-		add_child(_make_bamboo_cluster(pos))
 
 
 func _build_player() -> void:
@@ -551,7 +541,8 @@ func _build_player() -> void:
 	col.position = Vector3(0.0, 0.7, 0.0)
 	player_body.add_child(col)
 	player_actor = Hd2dActor.new()
-	player_actor.setup("mc_shen", GameState.player_name, Color(0.98, 0.88, 0.56))
+	player_actor.setup("mc_shen", "", Color(0.98, 0.88, 0.56))
+	player_actor.name_label.hide()
 	player_body.add_child(player_actor)
 	add_child(player_body)
 
@@ -560,7 +551,7 @@ func _build_npcs_and_props() -> void:
 	_spawn_npc("npc_ajiu", "阿九", Vector3(-11.2, 0.0, 0.4), "与阿九交谈")
 	_spawn_npc("npc_tao", "陶掌柜", Vector3(0.0, 0.0, -1.5), "与陶掌柜交谈")
 	_spawn_npc("clue_umbrella", "伞贩", Vector3(-5.8, 0.0, -0.6), "观察伞贩")
-	_spawn_npc("npc_chen", "陈伯", Vector3(5.8, 0.0, -2.5), "与陈伯交谈")
+	_spawn_npc("npc_chen", "陈伯", Vector3(5.8, 0.0, -2.18), "与陈伯交谈")
 	_spawn_npc("npc_xu", "许郎中", Vector3(3.4, 0.0, 6.0), "与许郎中交谈")
 	_spawn_npc("npc_zhou", "周铁匠", Vector3(-6.2, 0.0, 5.2), "与周铁匠交谈")
 	_spawn_npc("ally_lu", "陆铮", Vector3(7.6, 0.0, -2.2), "与陆铮交谈")
@@ -597,62 +588,6 @@ func _build_prompt_hud() -> void:
 	layer.add_child(_prompt_label)
 
 
-func _make_box(size: Vector3, pos: Vector3, color: Color, tex_kind: String = "") -> MeshInstance3D:
-	var mi: MeshInstance3D = MeshInstance3D.new()
-	var box: BoxMesh = BoxMesh.new()
-	box.size = size
-	mi.mesh = box
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = color
-	if not tex_kind.is_empty():
-		mat.albedo_texture = PixelSpriteFactory.get_ground_texture(tex_kind)
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		mat.uv1_scale = Vector3(maxf(1.0, size.x / 2.2), maxf(1.0, size.z / 2.2), 1.0)
-	mi.material_override = mat
-	mi.position = pos
-	return mi
-
-
-func _make_building(title: String, pos: Vector3, size: Vector3, wall_color: Color, roof_color: Color) -> Node3D:
-	var root: Node3D = Node3D.new()
-	root.position = pos
-	root.add_child(_make_box(size, Vector3(0.0, size.y * 0.5, 0.0), wall_color))
-	root.add_child(_make_box(Vector3(size.x + 1.0, 0.55, size.z + 0.9), Vector3(0.0, size.y + 0.25, 0.0), roof_color))
-	var lbl: Label3D = Label3D.new()
-	lbl.text = title
-	lbl.font = WuxiaTheme.create_cjk_font()
-	lbl.font_size = 36
-	lbl.outline_size = 8
-	lbl.pixel_size = 0.011
-	lbl.position = Vector3(0.0, size.y + 1.2, size.z * 0.5 + 0.1)
-	if pos.z > 0.0:
-		# The entrance is on the north wall of the southern shops.
-		lbl.position = Vector3(0.0, size.y + 0.7, -size.z * 0.5 - 0.6)
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.modulate = WuxiaTheme.GOLD_BRIGHT
-	root.add_child(lbl)
-	_sign_labels.append(lbl)
-	return root
-
-
-func _make_signpost(title: String, pos: Vector3) -> Node3D:
-	var root: Node3D = Node3D.new()
-	root.position = pos
-	root.add_child(_make_box(Vector3(0.22, 1.8, 0.22), Vector3(0.0, 0.9, 0.0), Color(0.36, 0.24, 0.15)))
-	root.add_child(_make_box(Vector3(1.4, 0.5, 0.14), Vector3(0.0, 1.55, 0.0), Color(0.54, 0.38, 0.22)))
-	var lbl: Label3D = Label3D.new()
-	lbl.text = title
-	lbl.font = WuxiaTheme.create_cjk_font()
-	lbl.font_size = 26
-	lbl.outline_size = 6
-	lbl.pixel_size = 0.009
-	lbl.position = Vector3(0.0, 2.25, 0.0)
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	root.add_child(lbl)
-	_sign_labels.append(lbl)
-	return root
-
-
 func _make_prop_sprite(kind: String, pos: Vector3) -> Sprite3D:
 	var sp: Sprite3D = Sprite3D.new()
 	var frame := ["bowl_broken", "bowl_chipped", "rubbing"].find(kind)
@@ -667,38 +602,3 @@ func _make_prop_sprite(kind: String, pos: Vector3) -> Sprite3D:
 	sp.pixel_size = 0.048
 	sp.position = pos
 	return sp
-
-
-func _make_bamboo_cluster(pos: Vector3) -> Node3D:
-	var root: Node3D = Node3D.new()
-	root.position = pos
-	for offset: Vector3 in [Vector3(0, 0, 0), Vector3(0.45, 0, 0.3), Vector3(-0.38, 0, -0.25)]:
-		var stalk: MeshInstance3D = MeshInstance3D.new()
-		var cyl: CylinderMesh = CylinderMesh.new()
-		cyl.top_radius = 0.08
-		cyl.bottom_radius = 0.11
-		cyl.height = 4.6
-		stalk.mesh = cyl
-		var mat: StandardMaterial3D = StandardMaterial3D.new()
-		mat.albedo_color = Color(0.24, 0.44, 0.22)
-		stalk.material_override = mat
-		stalk.position = offset + Vector3(0, 2.3, 0)
-		root.add_child(stalk)
-	return root
-
-
-func _add_lantern(pos: Vector3, color: Color) -> void:
-	var light: OmniLight3D = OmniLight3D.new()
-	light.position = pos
-	light.light_color = color
-	light.light_energy = 2.2
-	light.omni_range = 7.5
-	add_child(light)
-	var bulb: MeshInstance3D = _make_box(Vector3(0.26, 0.36, 0.26), pos, color)
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.emission_enabled = true
-	mat.emission = color
-	mat.emission_energy_multiplier = 2.4
-	bulb.material_override = mat
-	add_child(bulb)

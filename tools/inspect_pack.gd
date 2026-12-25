@@ -6,16 +6,24 @@ func _init() -> void:
 	if args.size() != 3 or not ProjectSettings.load_resource_pack(args[0]):
 		quit(1)
 		return
-	for scene: String in ["main", "qixi_town", "world_map_mini", "qixi_bamboo"]:
+	for scene: String in ["main", "qixi_town", "world_map_mini", "qixi_bamboo", "posthouse"]:
 		if not FileAccess.file_exists("res://world/" + scene + ".tscn.remap"):
 			printerr("Missing packed scene: " + scene)
+			quit(1)
+			return
+	for asset: String in ["world/travellers.png", "world/portraits.png", "world/reactions.png",
+			"world/blink.png", "world/shops.png", "world/garden.png", "world/stone.png",
+			"world/bank.png", "ui/landscape.png", "audio/qingxi.ogg", "audio/break.wav", "audio/hit.wav",
+			"audio/swing.wav", "audio/block.wav", "audio/heal.wav"]:
+		if not FileAccess.file_exists("res://" + asset + ".import"):
+			printerr("Missing demo asset: " + asset)
 			quit(1)
 			return
 	var index: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://generated/data/index.json"))
 	if typeof(index) != TYPE_DICTIONARY or index.get("schema_version") != 1:
 		quit(1)
 		return
-	for table: String in ["items", "martial_arts", "meridians", "npcs", "maps", "dialogues", "quests"]:
+	for table: String in ["items", "martial_arts", "meridians", "npcs", "maps", "dialogues", "quests", "progression", "first_chapter"]:
 		var source: String = args[1].path_join(table + ".json")
 		var packed: String = index.get("tables", {}).get(table, "")
 		if not FileAccess.file_exists(packed) or not FileAccess.file_exists(source) or FileAccess.get_file_as_bytes(source) != FileAccess.get_file_as_bytes(packed):

@@ -30,6 +30,8 @@ func _run() -> void:
 	_check(root.get_node("DataLoader").data_source == "generated_json", "generated tables")
 	# The prologue awards its first point after the ferry. Replay the battle with a trained hero.
 	gs.quest_stage = "reported"
+	gs.flags.bamboo_unlocked = true
+	gs.learned_skills.append("skill_guifan")
 	gs.ferry_choice = "rescue"
 	gs.learned_skills.append("skill_xudengzhen")
 	battle = load("res://world/qixi_bamboo.tscn").instantiate()
@@ -46,6 +48,9 @@ func _run() -> void:
 	for id: String in FIRST_NODES:
 		_check(gs.unlock_meridian_node(id).ok, id + " combined")
 		_check(not gs.unlock_meridian_node(id).ok, id + " duplicate")
+	gs.cultivation_points = 1
+	_check(not gs.unlock_meridian_node("mer_atk_2").ok and gs.cultivation_points == 1, "preview cannot spend points")
+	gs.cultivation_points = 0
 	_check(gs.save_slot(SLOT).ok, "save four nodes")
 	_check(gs.reset_meridians().refunded == 4 and gs.reset_meridians().refunded == 0, "refund once")
 	_check(gs.load_slot(SLOT).ok and gs.load_slot(SLOT).ok, "reload twice")

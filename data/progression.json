@@ -1,0 +1,142 @@
+{
+  "rewards": {
+    "start": {
+      "xp": 0,
+      "items": [],
+      "arts": [
+        "skill_boyu",
+        "skill_koumen",
+        "skill_tingchaojue"
+      ]
+    },
+    "e04_ambush_jade": {
+      "xp": 20,
+      "items": [],
+      "arts": [
+        "skill_guifan"
+      ]
+    },
+    "q_spear_turnin": {
+      "xp": 10,
+      "items": [
+        "item_huilan"
+      ],
+      "arts": []
+    },
+    "q_herb_turnin": {
+      "xp": 10,
+      "items": [
+        "item_cuff"
+      ],
+      "arts": []
+    },
+    "e09_town_report": {
+      "xp": 20,
+      "items": [],
+      "arts": []
+    },
+    "recipe": {
+      "xp": 15,
+      "items": [
+        "item_recipe"
+      ],
+      "arts": []
+    },
+    "token": {
+      "xp": 15,
+      "items": [
+        "item_token"
+      ],
+      "arts": []
+    },
+    "swallow": {
+      "xp": 15,
+      "items": [],
+      "arts": [
+        "skill_zhiyan"
+      ]
+    },
+    "paper": {
+      "xp": 15,
+      "items": [
+        "item_paper"
+      ],
+      "arts": []
+    },
+    "saddle": {
+      "xp": 15,
+      "items": [
+        "item_saddle"
+      ],
+      "arts": []
+    },
+    "pass": {
+      "xp": 15,
+      "items": [
+        "item_road"
+      ],
+      "arts": []
+    },
+    "chapter": {
+      "xp": 40,
+      "items": [
+        "item_seal1",
+        "item_seal2"
+      ],
+      "arts": [
+        "skill_zheyan"
+      ]
+    }
+  },
+  "gear": {
+    "item_huilan": {
+      "id": "item_huilan",
+      "name": "回澜剑",
+      "slot": "weapon",
+      "desc": "出招额外削减 4 点架势",
+      "source": "青溪 · 替周铁匠还枪",
+      "bonus": {
+        "posture": 4
+      }
+    },
+    "item_cuff": {
+      "id": "item_cuff",
+      "name": "药师护腕",
+      "slot": "armor",
+      "desc": "气血上限增加 12 点",
+      "source": "青溪 · 送药给许郎中",
+      "bonus": {
+        "hp": 12
+      }
+    },
+    "item_token": {
+      "id": "item_token",
+      "name": "印花铜筹",
+      "slot": "accessory",
+      "desc": "额外削减 2 点架势",
+      "source": "三汊驿 · 分开礼账",
+      "bonus": {
+        "posture": 2
+      }
+    },
+    "item_saddle": {
+      "id": "item_saddle",
+      "name": "稳鞍",
+      "slot": "accessory",
+      "desc": "气血上限 +8，免一次钩退",
+      "source": "三汊驿 · 赶回双马",
+      "bonus": {
+        "hp": 8
+      }
+    }
+  },
+  "growth": {
+    "thresholds": [
+      0,
+      40,
+      80,
+      120
+    ],
+    "hp_per_level": 5
+  }
+}

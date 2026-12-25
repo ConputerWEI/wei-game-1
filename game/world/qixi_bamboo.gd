@@ -4,13 +4,12 @@ extends Node3D
 ## 坐标规则严格对齐 docs/03_序章_雁回渡.md：左上角 (1,1)，向右向下递增；
 ## 第 6 列为浅河，仅第 3 / 4 / 6 行可过（第 4 行近桥、第 6 行绕侧）。
 
+const Scroll := preload("res://ui/scroll.gd")
 const Grid = preload("res://combat/battle_grid.gd")
 const Combat = preload("res://combat/combat_math.gd")
 const DIRECTIONS := {Vector2i.UP: "↑", Vector2i.DOWN: "↓", Vector2i.LEFT: "←", Vector2i.RIGHT: "→"}
 var _effects := preload("res://world/battle_feedback.gd").new()
 var _highlighted := {}
-var _normal_tiles := {}
-var _bright_tiles := {}
 var _assist_ready := true
 var _victory_wait: Tween
 var _grid: Grid
@@ -29,7 +28,14 @@ var _dock_root: Node3D
 var _battle_ui: Control
 var _dock_ui: Control
 
-var _tile_meshes: Dictionary = {} # Vector2i -> MeshInstance3D
+# 只复用不变的资源。格子位置、颜色和高亮记录均归各战场实例所有。
+const TILE_KINDS := ["grass", "bridge", "water"]
+static var _tile_shape: BoxMesh
+static var _tile_materials: Dictionary[String, ShaderMaterial] = {}
+var _tile_batches: Dictionary[Vector2i, MultiMesh] = {}
+var _tile_slots: Dictionary[Vector2i, int] = {}
+var _linear_tints: bool = false
+var _active_tint: Color
 var _unit_actors: Dictionary = {} # unit_id -> Hd2dActor
 var _telegraph_line: MeshInstance3D
 var _herb_sprite: Sprite3D
@@ -59,7 +65,43 @@ var _btn_return_town: Button
 var _btn_herb: Button
 
 
+# 标题画面准备无状态的场地，只在真实入场时绑定任务、角色和信号。
+var warming := false
+var chapter_battle := false
+var _fittings := 0
+var _saddle := false
+var _markers: Array[MeshInstance3D] = []
+var _character := preload("res://world/combat_vitals.gd").new()
+var _order := Label.new()
+var _hotkeys: Array[String] = []
+var _wait: Button
+var _last_hover := Vector2i(-2,-2)
+var _cursor: MeshInstance3D
+var _workshop_floor: ShaderMaterial
+
+
 func _ready() -> void:
+	if not _battle_root:
+		_build_stage()
+	if warming:
+		_dock_ui.visible = false
+		_battle_root.visible = true
+		return
+	_battle_root.visible = false
+	_dock_ui.visible = true
+	if chapter_battle:
+		start_ferry_battle("rescue" if GameState.deployed_ally() == "ally_su" else "ledger")
+		return
+	var battle_entry := GameState.quest_stage == "ferry_chosen" and not GameState.ferry_choice.is_empty()
+	if not battle_entry:
+		_build_dock_scene()
+	EventBus.state_changed.connect(_refresh_dock_ui)
+	_refresh_dock_ui()
+	if battle_entry:
+		start_ferry_battle(GameState.ferry_choice)
+
+
+func _build_stage() -> void:
 	var area: Dictionary = DataLoader.maps.get("qixi_bamboo", {}).get("battle", {})
 	if not area.is_empty():
 		_grid_w = int(area.width)
@@ -68,21 +110,22 @@ func _ready() -> void:
 		_crossings.clear()
 		for row: Variant in area.crossings:
 			_crossings.append(int(row))
+	if chapter_battle:
+		_river_col = -1
+		_clock.max_gongs = 5
 	var obstacles := {}
 	for y: int in range(1, _grid_h + 1):
-		if not _crossings.has(y):
+		if not chapter_battle and not _crossings.has(y):
 			obstacles[Vector2i(_river_col, y)] = true
 	_grid = Grid.new(Vector2i(_grid_w, _grid_h), obstacles)
 	_build_environment()
-	var battle_entry := GameState.quest_stage == "ferry_chosen" and not GameState.ferry_choice.is_empty()
-	if not battle_entry:
-		_build_dock_scene()
+	var bank := preload("res://world/qixi_street.gd").new()
+	add_child(bank)
+	bank.riverbank()
+	if chapter_battle:
+		bank.workshop()
 	_build_battle_grid()
 	_build_ui()
-	EventBus.state_changed.connect(_refresh_dock_ui)
-	_refresh_dock_ui()
-	if battle_entry:
-		start_ferry_battle(GameState.ferry_choice)
 
 
 func set_input_locked(locked: bool) -> void:
@@ -106,11 +149,12 @@ func _spawn_cell(unit_id: String, fallback: Vector2i) -> Vector2i:
 
 
 func start_ferry_battle(route: String) -> void:
+	BattleAudio.fighting(true)
 	if _victory_wait != null:
 		_victory_wait.kill()
 	_effects.clear()
 	_assist_ready = true
-	_bonuses = GameState.meridian_bonuses()
+	_bonuses = GameState.combat_bonuses()
 	_canvas_ready = GameState.ferry_tactic == "canvas"
 	_in_battle = true
 	_battle_route = route
@@ -128,6 +172,10 @@ func start_ferry_battle(route: String) -> void:
 	_rt_accum = 0.0
 
 	_units.clear()
+	_reachable_cells.clear()
+	_bind_loadout()
+	_last_hover = Vector2i(-2,-2)
+	_cursor.hide()
 	for old_id: Variant in _unit_actors.keys():
 		var old_actor: Node = _unit_actors[old_id] as Node
 		old_actor.queue_free()
@@ -139,6 +187,11 @@ func start_ferry_battle(route: String) -> void:
 	var ally_id: String = "ally_su" if route == "rescue" else "ally_lu"
 	var ally_name: String = "苏晚晴" if route == "rescue" else "陆铮"
 	_add_unit("ally", ally_name, "ally", _spawn_cell(ally_id, Vector2i(4, 5)), 100, 100, 50, 50, 0, ally_id)
+	if chapter_battle:
+		_start_workshop()
+		_refresh_battle_visuals()
+		_advance_to_next_ready()
+		return
 	if route == "rescue":
 		_add_unit("npc_ajiu", "阿九", "escort", _spawn_cell("npc_ajiu", Vector2i(2, 4)), 60, 60, 30, 30, 0)
 
@@ -180,13 +233,14 @@ func _add_unit(id: String, display: String, team: String, cell: Vector2i, hp: in
 	var actor: Hd2dActor = Hd2dActor.new()
 	var color: Color = Color(0.98, 0.88, 0.56) if team == "player" else (Color(0.65, 0.92, 0.72) if team in ["ally", "escort"] else Color(0.96, 0.55, 0.50))
 	actor.setup(str(u["sprite_role"]), display, color)
-	actor.name_label.font_size = 25
+	actor.name_label.font_size = 29
+	actor.sprite.pixel_size = 0.0235
 	actor.position = _cell_to_world(cell)
 	_battle_root.add_child(actor)
 	if id == "mc_shen":
-		actor.sprite.frame = 2
-	elif sprite_role == "ally_lu":
-		actor.sprite.flip_h = true
+		actor.set_stance(Hd2dActor.GUARD)
+	elif sprite_role == "ally_lu" and not GameState.flags.get("q_spear_done", false):
+		actor.set_stance(Hd2dActor.SABER)
 	_unit_actors[id] = actor
 
 
@@ -208,6 +262,18 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not _in_battle or _battle_over:
 		return
+	if event is InputEventKey and event.pressed and not event.echo and _skill_bar.is_visible_in_tree():
+		var number: int = int(event.keycode) - KEY_1
+		if number >= 0 and number < _hotkeys.size():
+			var button: Button = _skill_buttons[_hotkeys[number]]
+			if button.visible and not button.disabled:
+				get_viewport().set_input_as_handled()
+				button.pressed.emit()
+				return
+		if event.keycode == KEY_F:
+			get_viewport().set_input_as_handled()
+			_wait.pressed.emit()
+			return
 	if event.is_action_pressed("toggle_combat_mode"):
 		get_viewport().set_input_as_handled()
 		var new_mode: String = GameState.request_mode_toggle()
@@ -219,6 +285,11 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _in_battle or _battle_over:
 		return
+	if event is InputEventMouseMotion:
+		var hovered := _pick_cell_under_mouse(event.position)
+		if hovered != _last_hover:
+			_last_hover = hovered
+			_preview_cell(hovered)
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and not _clock.active_unit_id.is_empty():
@@ -250,6 +321,11 @@ func _advance_to_next_ready() -> void:
 					_run_ally_ai(unit)
 				_clock.finish_turn(unit)
 			"gong":
+				if chapter_battle:
+					_fit_wheel()
+					if _check_battle_end():
+						return
+					continue
 				_hud_log.text = "第 %d / %d 声梆响！" % [event.gong_count, event.max_gongs]
 			_:
 				return
@@ -264,7 +340,7 @@ func _on_grid_cell_clicked(cell: Vector2i) -> void:
 	var target_unit: Dictionary = _get_unit_at_cell(cell)
 
 	# 点击目标单位 → 直接施放当前选中技能
-	if not target_unit.is_empty() and str(target_unit["id"]) != _clock.active_unit_id:
+	if not target_unit.is_empty() and (target_unit.id != _clock.active_unit_id or _selected_skill == "heal"):
 		_execute_skill_on(active, target_unit, _selected_skill)
 		return
 
@@ -306,8 +382,8 @@ func _execute_skill_on(attacker: Dictionary, target: Dictionary, skill_key: Stri
 			skill = DataLoader.martial_arts.skill_hengjianglan
 		elif skill_key != "attack":
 			var skill_id := "skill_" + skill_key
-			if attacker.id != "mc_shen" or skill_id not in GameState.learned_skills or skill_key not in ["boyu", "koumen"]:
-				_hud_log.text = "此招需由习得该武学的主角施展。"
+			if attacker.id != "mc_shen" or not GameState.Arts.can_use(skill_id,GameState.equipped_arts,GameState.learned_skills,DataLoader.martial_arts):
+				_hud_log.text = "该招未装入主角招式栏。"
 				return
 			skill = DataLoader.martial_arts[skill_id]
 		if Grid.distance(attacker.cell, target.cell) > int(skill.range):
@@ -319,16 +395,31 @@ func _execute_skill_on(attacker: Dictionary, target: Dictionary, skill_key: Stri
 	_finish_active_turn(attacker)
 
 
-# 同伴按攻击后的位置援手一次。伤害固定，不递归触发，不挪用同伴的行动。
-func _try_assist(target: Dictionary) -> void:
+# 瞄准与实战使用同一落点。击退可能令同伴失去射程，场景道具不消耗援手。
+func _landing(actor: Dictionary, target: Dictionary, skill: Dictionary) -> Vector2i:
+	var cell: Vector2i = target.cell
+	if target.id.begins_with("rope_") or int(skill.get("push", 0)) <= 0:
+		return cell
+	var delta_cell: Vector2i = cell - actor.cell
+	var step := Vector2i(signi(delta_cell.x), signi(delta_cell.y))
+	return cell + step if _grid.can_step(cell, cell + step, _occupied()) else cell
+
+
+func _assist_at(target: Dictionary, cell: Vector2i) -> Dictionary:
 	var ally := _get_unit("ally")
-	if not _assist_ready or ally.is_empty() or not ally.alive or not target.alive or target.team != "enemy":
-		return
+	if not _assist_ready or ally.is_empty() or not ally.alive or not target.alive or target.team != "enemy" or target.id.begins_with("rope_"):
+		return {}
 	var needle: bool = ally.sprite_role == "ally_su"
 	var action: Dictionary = DataLoader.martial_arts["assist_yinzhen" if needle else "assist_guojiang"]
-	var reach := int(action.range) + int(not needle and ally.cell.x > _river_col)
-	if Grid.distance(ally.cell, target.cell) > reach:
+	var reach := int(action.range) + int(not needle and not chapter_battle and ally.cell.x > _river_col)
+	return action if Grid.distance(ally.cell, cell) <= reach else {}
+
+
+func _try_assist(target: Dictionary) -> void:
+	var action := _assist_at(target, target.cell)
+	if action.is_empty():
 		return
+	var ally := _get_unit("ally")
 	_assist_ready = false
 	var damage := mini(target.hp, action.damage)
 	var posture := mini(target.posture, action.posture)
@@ -343,7 +434,7 @@ func _try_assist(target: Dictionary) -> void:
 
 func _heal(actor: Dictionary, target: Dictionary) -> bool:
 	var needle: Dictionary = DataLoader.martial_arts.skill_xudengzhen
-	if target.team == "enemy" or not target.alive or Grid.distance(actor.cell, target.cell) > int(needle.range):
+	if target.team == "enemy" or target.id == "cart" or not target.alive or Grid.distance(actor.cell, target.cell) > int(needle.range):
 		return false
 	var amount := int(needle.heal) + (int(_bonuses.heal) if actor.id == "mc_shen" else 0)
 	var before: int = target.hp
@@ -361,9 +452,8 @@ func _feedback(actor: Dictionary, target: Dictionary, kind: String, caption: Str
 	var victim: Hd2dActor = _unit_actors[target.id]
 	var delay := _effects.play_hit(source, hit, kind, caption, victim.sprite)
 	var striker: Hd2dActor = _unit_actors[actor.id]
-	if kind != "heal" and actor.id != "enemy_crossbow":
-		var direction := (_cell_to_world(target.cell) - _cell_to_world(actor.cell)).normalized()
-		striker.lunge(direction, delay)
+	var direction := (_cell_to_world(target.cell) - _cell_to_world(actor.cell)).normalized()
+	striker.lunge(direction, delay, _effects.PAUSE, kind == "heal")
 	if not target.alive:
 		victim.withdraw(delay + _effects.PAUSE)
 
@@ -391,9 +481,11 @@ func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary) -> void:
 	var extra := ""
 	if not target.alive:
 		extra = " · 破防退场" if result.breaks else " · 击倒"
-	elif int(skill.get("push", 0)) > 0 and _grid.can_step(target.cell, target.cell + step, _occupied()):
-		target.cell += step
-		extra = " · 击退"
+	else:
+		var landing := _landing(actor,target,skill)
+		if landing != target.cell:
+			target.cell = landing
+			extra = " · 击退"
 	_hud_log.text = "%s【%s】%s%s，气血 -%d、架势 -%d%s" % [actor.name, skill.name, hit_type, target.name, result.damage, result.posture_loss, extra]
 
 
@@ -440,6 +532,9 @@ func _run_ally_ai(ally: Dictionary) -> void:
 
 
 func _run_enemy_turn(enemy: Dictionary) -> void:
+	if chapter_battle:
+		_workshop_enemy(enemy)
+		return
 	var eid: String = str(enemy["id"])
 	if eid == "enemy_crossbow":
 		var aiming: bool = bool(enemy["aiming"])
@@ -449,19 +544,20 @@ func _run_enemy_turn(enemy: Dictionary) -> void:
 		else:
 			enemy["aiming"] = false
 			var target: Dictionary = _get_unit("npc_ajiu" if _battle_route == "rescue" else "mc_shen")
+			if target.is_empty() or not target.alive:
+				return
 			if _canvas_ready:
 				_canvas_ready = false
 				_feedback(enemy, target, "block", "湿篷 · 挡箭")
 				_hud_log.text = "秦婆挑起湿篷，头一箭扎进了篷布。破篷再挡不住下一箭了。"
 				return
-			if not target.is_empty() and bool(target["alive"]):
-				var dmg: int = 20 if str(target["id"]) == "npc_ajiu" else 16
-				dmg = mini(target.hp, dmg)
-				target["hp"] = maxi(0, int(target["hp"]) - dmg)
-				if int(target["hp"]) <= 0:
-					target["alive"] = false
-				_feedback(enemy, target, "enemy", "弩箭  −%d" % dmg)
-				_hud_log.text = "弩手放箭！%s 气血 -%d（余 %d）。" % [str(target["name"]), dmg, int(target["hp"])]
+			var dmg: int = 20 if str(target["id"]) == "npc_ajiu" else 16
+			dmg = mini(target.hp, dmg)
+			target["hp"] = maxi(0, int(target["hp"]) - dmg)
+			if int(target["hp"]) <= 0:
+				target["alive"] = false
+			_feedback(enemy, target, "enemy", "弩箭  −%d" % dmg)
+			_hud_log.text = "弩手放箭！%s 气血 -%d（余 %d）。" % [str(target["name"]), dmg, int(target["hp"])]
 		return
 
 	if eid == "enemy_hook":
@@ -493,9 +589,20 @@ func _run_enemy_turn(enemy: Dictionary) -> void:
 func _check_battle_end() -> bool:
 	var mc: Dictionary = _get_unit("mc_shen")
 	if mc.is_empty() or not bool(mc["alive"]):
-		_finish_battle(false, "主角倒地，渡口之战失利。")
+		_finish_battle(false, "沈清尘倒地，没能守住退路。")
 		return true
 
+	if chapter_battle:
+		if not _get_unit("cart").alive:
+			_finish_battle(false,"车轴已裂。先断吊索或夺铜哨，给桑禾留出时间。")
+			return true
+		if _fittings == 3 and _objective_done():
+			_finish_battle(true,"三枚轮销悉数归位。桑禾一声唿哨，木车冲出了窄巷。")
+			return true
+		if _clock.gong_count >= _clock.max_gongs:
+			_finish_battle(false,"追兵已经合围。五声梆响前须完成战术，护住三道轮销。")
+			return true
+		return false
 	if _battle_route == "rescue":
 		var ajiu: Dictionary = _get_unit("npc_ajiu")
 		if ajiu.is_empty() or not bool(ajiu["alive"]) or int(ajiu["hp"]) <= 0:
@@ -523,7 +630,8 @@ func _check_battle_end() -> bool:
 func _finish_battle(won: bool, message: String) -> void:
 	_battle_over = true
 	_clock.active_unit_id = ""
-	GameState.complete_ferry_battle(_battle_route, won)
+	if not chapter_battle:
+		GameState.complete_ferry_battle(_battle_route, won)
 	# 战斗逻辑已完成。等最后一道刀光落下再显示结算面板，重试会取消旧回调。
 	if _effects.is_processing():
 		_victory_wait = create_tween()
@@ -548,18 +656,31 @@ func _refresh_battle_visuals() -> void:
 		actor.position = _cell_to_world(u["cell"] as Vector2i)
 		actor.set_highlighted(uid == _clock.active_unit_id)
 		var direction: String = DIRECTIONS.get(u.facing, "")
-		var tag: String = "%s%s %d" % [u.name, direction if u.team != "escort" else "", u.hp]
+		var tag: String = "%s%s %d" % [u.name, direction if u.team != "escort" and not uid.begins_with("rope_") else "", u.hp]
+		if uid == "mc_shen":
+			tag = "%s %d" % [direction, u.hp]
 		actor.set_display_name(tag)
+		# 前后格相邻时把下方人物的名牌移至空侧，留出后排的脸和手。
+		# 若上格有人，标注移到脚下，防止侧移后再与相邻单位相叠。
+		var crowded := not _get_unit_at_cell(u.cell + Vector2i.UP).is_empty()
+		if chapter_battle and not crowded:
+			for step: int in [-1,1]:
+				if not _get_unit_at_cell(u.cell + Vector2i(step,-1)).is_empty():
+					crowded = true
+					break
+		actor.name_label.position = Vector3(0.0, 0.0, 0.77) if crowded else Vector3(0, 2.31, 0)
+
+	_effects.reserve_nameplates(camera, _unit_actors)
 
 	# 只重绘本次变化的可达格。
 	var lit := {}
 	for cell: Vector2i in _reachable_cells:
 		lit[cell] = true
 		if not _highlighted.has(cell):
-			_tile_meshes[cell].material_override = _bright_tiles[cell]
+			_tile_batches[cell].set_instance_color(_tile_slots[cell], _active_tint)
 	for cell: Vector2i in _highlighted:
 		if not lit.has(cell):
-			_tile_meshes[cell].material_override = _normal_tiles[cell]
+			_tile_batches[cell].set_instance_color(_tile_slots[cell], _instance_tint(_ground_tint(cell)))
 	_highlighted = lit
 
 	# 弩手红线预警
@@ -580,34 +701,46 @@ func _refresh_battle_visuals() -> void:
 	# 更新顶栏数值
 	var mode_str: String = "回合模式" if GameState.combat_mode == "TURN_BASED" else "即时模式"
 	if _btn_mode != null:
-		_btn_mode.text = "模式：%s (Tab 切换)" % mode_str
+		_btn_mode.text = "%s　[Tab 切换]" % mode_str
 	var active_u: Dictionary = _get_unit(_clock.active_unit_id)
-	var active_txt: String = "%s (集气 %d)" % [str(active_u["name"]), int(active_u["atb"])] if not active_u.is_empty() else "时钟推进中"
+	var active_txt: String = str(active_u.name) if not active_u.is_empty() else "众人集气中"
 	var goal_txt: String = ""
 	if _battle_route == "rescue":
 		var ajiu_u: Dictionary = _get_unit("npc_ajiu")
-		goal_txt = "阿九 HP %d/60" % int(ajiu_u.get("hp", 0))
+		goal_txt = "阿九 气血 %d/60" % int(ajiu_u.get("hp", 0))
 	else:
 		var b_u: Dictionary = _get_unit("enemy_bearer")
 		goal_txt = "押匣人 架势 %d/60" % int(b_u.get("posture", 0))
-	_hud_title.text = "雁回渡战棋 · %s · 梆声 %d/%d · %s" % ["守渡" if _battle_route == "rescue" else "截账", _clock.gong_count, _clock.max_gongs, goal_txt]
-	_hud_stats.text = "当前：%s  |  模拟步：%d" % [active_txt, _clock.sim_steps]
+	if chapter_battle:
+		goal_txt = "切断两根吊索" if GameState.chapter.tactic == "rope" else "破领队架势，夺铜哨"
+		if _objective_done():
+			goal_txt = "退路已通，护住木车"
+		_hud_title.text = "三汊驿　◆　%s　　轮销 %d/3　　车架 %d" % [goal_txt, _fittings,_get_unit("cart").hp]
+	else:
+		_hud_title.text = "雁回渡　◆　%s　　%s" % ["守渡 · 护住阿九" if _battle_route == "rescue" else "截账 · 击破押匣人", goal_txt]
+	_order.text = "梆响　" + "◆ ".repeat(_clock.gong_count) + "◇ ".repeat(maxi(0,_clock.max_gongs-_clock.gong_count))
+	_character.show_unit(active_u if not active_u.is_empty() else _get_unit("mc_shen"))
+	_hud_stats.text = "战斗已结束" if _battle_over else "轮到 %s　·　%s" % [active_txt, "点击目标出招" if _turn_moved else "金格移动，点击敌人出招"]
 	if _canvas_ready:
-		_hud_stats.text += "  |  湿篷可挡首箭"
-
-	if _assist_ready:
-		_hud_stats.text += "  |  主角命中后可追击一次 · " + ("苏晚晴距敌 3 格内" if _battle_route == "rescue" else "陆铮距敌 2 格内，过河后 3 格")
-
-	if _skill_bar != null:
-		_skill_bar.visible = not active_u.is_empty() and not _battle_over
-		if _skill_bar.visible:
-			var attack: Button = _skill_buttons.attack
-			attack.text = "截流 (-22架势)" if active_u.sprite_role == "ally_lu" else "普攻 (-20架势)"
-			if active_u.id == "mc_shen" and "skill_hengjianglan" in GameState.learned_skills:
-				attack.text = "普攻 / 横江拦 (两格)"
-			for key: String in ["boyu", "koumen"]:
-				_skill_buttons[key].disabled = active_u.id != "mc_shen"
-			_skill_buttons.heal.disabled = active_u.sprite_role != "ally_su" and not (active_u.id == "mc_shen" and "skill_xudengzhen" in GameState.learned_skills)
+		_hud_stats.text += "　｜　湿篷可挡首箭"
+	var helper := _get_unit("ally")
+	if _assist_ready and not _battle_over and not helper.is_empty() and helper.alive:
+		_hud_stats.text += "　｜　" + ("苏晚晴 3 格内追针" if helper.sprite_role == "ally_su" else "陆铮 2 格内追刀" + ("" if chapter_battle else "，过河后 3 格"))
+	_skill_bar.visible = not active_u.is_empty() and not _battle_over
+	if _skill_bar.visible:
+		var hero: bool = active_u.id == "mc_shen"
+		var attack: Button = _skill_buttons.attack
+		attack.text = "1　截流　破 22" if active_u.sprite_role == "ally_lu" else "1　普攻　破 %d" % (20 + (int(_bonuses.posture) if hero else 0))
+		if hero and "skill_hengjianglan" in GameState.learned_skills:
+			attack.text = "1　普攻 / 横江拦"
+		for id: String in _hotkeys:
+			var btn: Button = _skill_buttons[id]
+			btn.visible = hero or id in ["attack","heal"]
+			if id == "heal":
+				btn.text = "4　续灯针　回 %d" % (int(DataLoader.martial_arts.skill_xudengzhen.heal) + (int(_bonuses.heal) if hero else 0))
+				btn.visible = active_u.sprite_role == "ally_su" or (hero and "skill_xudengzhen" in GameState.learned_skills)
+			btn.set_pressed_no_signal(id == _selected_skill)
+		_preview_cell(_last_hover)
 
 
 func _compute_reachable_cells(origin: Vector2i, max_steps: int) -> Array[Vector2i]:
@@ -653,6 +786,15 @@ func _cell_to_world(cell: Vector2i) -> Vector3:
 
 
 func _pick_cell_under_mouse(screen_pos: Vector2) -> Vector2i:
+	# 先命中可出手的像素人，再落到脚下格，避免点上身反而向旁边移动。
+	for unit: Dictionary in _units:
+		if not unit.alive or (unit.team == "enemy") == (_selected_skill == "heal"):
+			continue
+		var feet := camera.unproject_position(_cell_to_world(unit.cell))
+		var head := camera.unproject_position(_cell_to_world(unit.cell)+Vector3.UP*1.89)
+		var height := feet.y - head.y
+		if Rect2(feet.x-height*0.29,head.y,height*0.58,height*1.05).has_point(screen_pos):
+			return unit.cell
 	var ro: Vector3 = camera.project_ray_origin(screen_pos)
 	var rd: Vector3 = camera.project_ray_normal(screen_pos)
 	if absf(rd.y) < 0.0001:
@@ -701,41 +843,48 @@ func _build_dock_scene() -> void:
 	var gbox: BoxMesh = BoxMesh.new()
 	gbox.size = Vector3(28.0, 0.2, 18.0)
 	grass_mi.mesh = gbox
-	var gmat: StandardMaterial3D = StandardMaterial3D.new()
-	gmat.albedo_texture = PixelSpriteFactory.get_ground_texture("grass")
-	gmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	gmat.uv1_scale = Vector3(8, 5, 1)
-	grass_mi.material_override = gmat
+	grass_mi.material_override = _ferry_material("grass", false)
 	grass_mi.position = Vector3(0.0, -0.1, 0.0)
 	_dock_root.add_child(grass_mi)
 
-	# 浅河示意
+	# 土岸、流水和系在岸边的最后一条渡船。
 	var river: MeshInstance3D = MeshInstance3D.new()
 	var rbox: BoxMesh = BoxMesh.new()
-	rbox.size = Vector3(4.5, 0.22, 18.0)
+	rbox.size = Vector3(4.5, 0.22, 28.0)
 	river.mesh = rbox
-	var rmat: StandardMaterial3D = StandardMaterial3D.new()
-	rmat.albedo_texture = PixelSpriteFactory.get_ground_texture("water")
-	rmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	rmat.uv1_scale = Vector3(2, 6, 1)
-	river.material_override = rmat
+	river.material_override = _ferry_material("water", false)
 	river.position = Vector3(4.2, -0.08, 0.0)
 	_dock_root.add_child(river)
 
+	var shore := preload("res://world/qixi_street.gd").new()
+	_dock_root.add_child(shore)
+	shore.landing()
+	var boat := preload("res://world/ferry_boat.gd").new()
+	boat.position = Vector3(3.57, 0.04, 0.0)
+	boat.rotation.y = -0.14
+	_dock_root.add_child(boat)
+
 	# 渡口人物
 	for spec: Array in [
-		["mc_shen", GameState.player_name, Vector3(-3.0, 0, 1.0)],
-		["ally_su", "苏晚晴", Vector3(-1.4, 0, -0.6)],
-		["npc_ajiu", "阿九（伤）", Vector3(-2.6, 0, -1.2)],
-		["ally_lu", "陆铮", Vector3(0.5, 0, 1.6)],
+		["mc_shen", GameState.player_name, Vector3(-4.1, 0, 1.4)],
+		["ally_su", "苏晚晴", Vector3(-1.45, 0, -0.4)],
+		["npc_ajiu", "阿九（伤）", Vector3(-3.4, 0, -1.85)],
+		["ally_lu", "陆铮", Vector3(0.25, 0, 2.40)],
 		["npc_qin", "船娘秦婆", Vector3(1.4, 0, -0.2)]
 	]:
 		var a: Hd2dActor = Hd2dActor.new()
 		a.setup(str(spec[0]), str(spec[1]))
 		a.position = spec[2] as Vector3
+		if a.role_id == "mc_shen":
+			a.name_label.hide()
+		a.sprite.pixel_size = 0.025
+		a.name_label.position.y = 2.47
+		a.sprite.flip_h = a.role_id in ["ally_lu", "npc_qin"]
+		if a.role_id == "ally_lu" and not GameState.flags.get("q_spear_done", false):
+			a.set_stance(Hd2dActor.SABER)
 		_dock_root.add_child(a)
 
-	# 药篓占位（q_herb）
+	# 红布药篓（q_herb）
 	_herb_sprite = Sprite3D.new()
 	_herb_sprite.texture = PixelSpriteFactory.get_prop_texture("herb_basket")
 	_herb_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
@@ -747,8 +896,57 @@ func _build_dock_scene() -> void:
 
 func _ground_tint(c: Vector2i) -> Color:
 	if c.x == _river_col:
-		return Color(0.62, 0.45, 0.28) if _crossings.has(c.y) else Color(0.24, 0.48, 0.60)
-	return Color(0.32, 0.44, 0.28) if (c.x + c.y) % 2 == 0 else Color(0.28, 0.39, 0.24)
+		return Color.WHITE
+	return Color("#9bb2a9") if (c.x + c.y) % 2 == 0 else Color("#8da290")
+
+
+func _instance_tint(tint: Color) -> Color:
+	# 与材质 albedo_color 不同，实例颜色直接参与乘法，须匹配当前渲染器的色彩空间。
+	return tint.srgb_to_linear() if _linear_tints else tint
+
+
+static func _ferry_material(kind: String, grid: bool) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://world/ferry.gdshader")
+	mat.set_shader_parameter("moss", preload("res://world/bank.png"))
+	mat.set_shader_parameter("slab", preload("res://world/stone.png"))
+	mat.set_shader_parameter("surface", {"grass": 0, "water": 1, "bridge": 2}[kind])
+	mat.set_shader_parameter("grid", grid)
+	return mat
+
+
+static func warm_grid_resources() -> void:
+	if _tile_shape != null:
+		return
+	_tile_shape = BoxMesh.new()
+	_tile_shape.size = Vector3(TILE_SIZE - 0.06, 0.16, TILE_SIZE - 0.06)
+	for kind: String in TILE_KINDS:
+		_tile_materials[kind] = _ferry_material(kind, true)
+
+
+func _add_tile_batch(kind: String, cells: Array) -> void:
+	if cells.is_empty():
+		return
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.mesh = _tile_shape
+	batch.instance_count = cells.size()
+	for slot: int in range(cells.size()):
+		var cell: Vector2i = cells[slot]
+		var center := _cell_to_world(cell) + Vector3(0.0, -0.08, 0.0)
+		batch.set_instance_transform(slot, Transform3D(Basis.IDENTITY, center))
+		batch.set_instance_color(slot, _instance_tint(_ground_tint(cell)))
+		_tile_batches[cell] = batch
+		_tile_slots[cell] = slot
+	var layer := MultiMeshInstance3D.new()
+	layer.multimesh = batch
+	layer.material_override = _tile_materials[kind]
+	if chapter_battle:
+		_workshop_floor = _tile_materials[kind].duplicate()
+		_workshop_floor.set_shader_parameter("yard",true)
+		layer.material_override = _workshop_floor
+	_battle_root.add_child(layer)
 
 
 func _build_battle_grid() -> void:
@@ -756,36 +954,21 @@ func _build_battle_grid() -> void:
 	_battle_root.visible = false
 	add_child(_battle_root)
 
-	var materials := {}
-	var bm := BoxMesh.new()
-	bm.size = Vector3(TILE_SIZE - 0.06, 0.16, TILE_SIZE - 0.06)
+	# 96 个独立地格合为按贴图分组的三批。点选仍由世界坐标反算，不依赖网格节点。
+	warm_grid_resources()
+	_linear_tints = RenderingServer.get_current_rendering_method() != "gl_compatibility"
+	_active_tint = _instance_tint(Color(1.32, 1.15, 0.58))
+	var groups: Dictionary[String, Array] = {}
+	for kind: String in TILE_KINDS:
+		groups[kind] = []
 	for y: int in range(1, _grid_h + 1):
 		for x: int in range(1, _grid_w + 1):
-			var c: Vector2i = Vector2i(x, y)
-			var mi: MeshInstance3D = MeshInstance3D.new()
-			mi.mesh = bm
-			var tex_kind: String = "grass"
-			if x == _river_col and _crossings.has(y):
-				tex_kind = "bridge"
-			elif x == _river_col:
-				tex_kind = "water"
-			var tint := _ground_tint(c)
-			if not materials.has(tint):
-				var mat := StandardMaterial3D.new()
-				mat.albedo_color = tint
-				mat.albedo_texture = PixelSpriteFactory.get_ground_texture(tex_kind)
-				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-				materials[tint] = mat
-			if not materials.has(tex_kind):
-				var bright: StandardMaterial3D = materials[tint].duplicate()
-				bright.albedo_color = Color(0.88, 0.80, 0.40)
-				materials[tex_kind] = bright
-			_bright_tiles[c] = materials[tex_kind]
-			_normal_tiles[c] = materials[tint]
-			mi.material_override = _normal_tiles[c]
-			mi.position = _cell_to_world(c) + Vector3(0.0, -0.08, 0.0)
-			_battle_root.add_child(mi)
-			_tile_meshes[c] = mi
+			var tex_kind := "grass"
+			if x == _river_col:
+				tex_kind = "bridge" if _crossings.has(y) else "water"
+			groups[tex_kind].append(Vector2i(x, y))
+	for kind: String in TILE_KINDS:
+		_add_tile_batch(kind, groups[kind])
 
 	_telegraph_line = MeshInstance3D.new()
 	var lm: BoxMesh = BoxMesh.new()
@@ -799,6 +982,13 @@ func _build_battle_grid() -> void:
 	_telegraph_line.material_override = lmat
 	_telegraph_line.visible = false
 	_battle_root.add_child(_telegraph_line)
+	_cursor = _floor_mark(Color("#cdeee4"), 1.48)
+	_cursor.hide()
+	if chapter_battle:
+		for p: Vector2i in [Vector2i(3,3),Vector2i(3,4),Vector2i(3,5)]:
+			var marker := _floor_mark(Color("#f6c565"), 1.24)
+			marker.position = _cell_to_world(p)+Vector3.UP*0.04
+			_markers.append(marker)
 
 
 func _build_ui() -> void:
@@ -861,9 +1051,11 @@ func _build_ui() -> void:
 	var btop: PanelContainer = PanelContainer.new()
 	btop.anchor_left = 0.02
 	btop.anchor_right = 0.98
-	btop.anchor_top = 0.08
-	btop.offset_bottom = 148
+	btop.offset_top = 20
+	btop.offset_bottom = 143
+	btop.add_theme_stylebox_override("panel",WuxiaTheme.create_panel_style(Color("#2c2019f5"),Color("#be985e"),1))
 	_battle_ui.add_child(btop)
+	btop.draw.connect(Scroll.rail.bind(btop))
 
 	var btv: VBoxContainer = VBoxContainer.new()
 	btop.add_child(btv)
@@ -873,7 +1065,13 @@ func _build_ui() -> void:
 	_hud_title = Label.new()
 	_hud_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hud_title.add_theme_color_override("font_color", WuxiaTheme.GOLD_BRIGHT)
+	_hud_title.add_theme_font_size_override("font_size",29)
+	_hud_title.add_theme_font_override("font", WuxiaTheme.title_font())
 	btr.add_child(_hud_title)
+	_order.custom_minimum_size.x = 302
+	_order.add_theme_color_override("font_color",WuxiaTheme.GOLD_BRIGHT)
+	_order.add_theme_font_size_override("font_size",25)
+	btr.add_child(_order)
 
 	_btn_mode = Button.new()
 	_btn_mode.pressed.connect(func() -> void:
@@ -884,47 +1082,46 @@ func _build_ui() -> void:
 
 	_hud_stats = Label.new()
 	_hud_stats.add_theme_color_override("font_color", WuxiaTheme.MUTED_TEXT)
+	_hud_stats.add_theme_font_size_override("font_size",23)
 	btv.add_child(_hud_stats)
 
 	var bbot: PanelContainer = PanelContainer.new()
-	bbot.anchor_left = 0.06
-	bbot.anchor_right = 0.94
+	bbot.anchor_left = 0.02
+	bbot.anchor_right = 0.98
 	bbot.anchor_top = 1.0
 	bbot.anchor_bottom = 1.0
-	bbot.offset_top = -150
+	bbot.offset_top = -194
 	bbot.offset_bottom = -20
+	bbot.add_theme_stylebox_override("panel",WuxiaTheme.create_panel_style(Color("#231b16fa"),Color("#be985e"),1))
 	_battle_ui.add_child(bbot)
+	bbot.draw.connect(Scroll.rail.bind(bbot))
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation",18)
+	bbot.add_child(strip)
+	strip.add_child(_character)
 
 	var bbv: VBoxContainer = VBoxContainer.new()
 	bbv.add_theme_constant_override("separation", 10)
-	bbot.add_child(bbv)
+	bbv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bbv.alignment = BoxContainer.ALIGNMENT_CENTER
+	strip.add_child(bbv)
 
 	_hud_log = Label.new()
 	_hud_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hud_log.custom_minimum_size.y = 44
+	_hud_log.add_theme_font_size_override("font_size",22)
+	_hud_log.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	bbv.add_child(_hud_log)
 
 	_skill_bar = HBoxContainer.new()
 	_skill_bar.add_theme_constant_override("separation", 12)
 	bbv.add_child(_skill_bar)
 
-	for s_spec: Array in [
-		["普攻 (-20架势)", "attack"],
-		["拨雨 (击退)", "boyu"],
-		["叩门 (-30架势)", "koumen"],
-		["续灯针 (+25血)", "heal"]
-	]:
-		var key_str: String = str(s_spec[1])
-		var sb: Button = Button.new()
-		sb.text = str(s_spec[0])
-		sb.pressed.connect(func() -> void:
-			_selected_skill = key_str
-			_hud_log.text = "已选招式：%s，请点击对应目标。" % sb.text
-		)
-		_skill_buttons[key_str] = sb
-		_skill_bar.add_child(sb)
-
-	var btn_wait: Button = Button.new()
-	btn_wait.text = "待机（结束回合）"
+	var btn_wait := Button.new()
+	_wait = btn_wait
+	btn_wait.text = "F　待机"
+	btn_wait.custom_minimum_size = Vector2(195,65)
+	btn_wait.focus_mode = Control.FOCUS_NONE
 	btn_wait.pressed.connect(func() -> void:
 		var act: Dictionary = _get_unit(_clock.active_unit_id)
 		if not act.is_empty():
@@ -939,11 +1136,12 @@ func _build_ui() -> void:
 	_end_modal.anchor_right = 0.5
 	_end_modal.anchor_top = 0.5
 	_end_modal.anchor_bottom = 0.5
-	_end_modal.offset_left = -280
-	_end_modal.offset_right = 280
+	_end_modal.offset_left = -365
+	_end_modal.offset_right = 365
 	_end_modal.offset_top = -120
 	_end_modal.offset_bottom = 120
 	_end_modal.visible = false
+	_end_modal.add_theme_stylebox_override("panel", WuxiaTheme.create_panel_style(Color("#2e2016fc"),WuxiaTheme.GOLD_BORDER,1))
 	_battle_ui.add_child(_end_modal)
 
 	var emv: VBoxContainer = VBoxContainer.new()
@@ -952,6 +1150,8 @@ func _build_ui() -> void:
 	_end_modal.add_child(emv)
 
 	_end_text = Label.new()
+	_end_text.add_theme_font_size_override("font_size",26)
+	_end_text.add_theme_color_override("font_color", WuxiaTheme.GOLD_BRIGHT)
 	_end_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_end_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	emv.add_child(_end_text)
@@ -967,12 +1167,19 @@ func _build_ui() -> void:
 	emb.add_child(_btn_retry)
 
 	_btn_reload_auto = Button.new()
-	_btn_reload_auto.text = "回到选船前自动档"
+	_btn_reload_auto.text = "重选战术" if chapter_battle else "回到选船前自动档"
 	_btn_reload_auto.pressed.connect(func() -> void:
+		if chapter_battle:
+			if GameState.load_slot("auto_workshop").ok:
+				EventBus.scene_change_requested.emit("posthouse","")
+			else:
+				_end_text.text = "战前存档不可用，仍可重试。"
+			return
 		if not GameState.load_slot(GameState.AUTO_PRE_FERRY_SLOT).ok:
-			EventBus.toast_requested.emit("渡前存档读取失败，可重试当前战斗。")
+			_end_text.text = "渡前存档读取失败，可重试当前战斗。"
 			return
 		_in_battle = false
+		BattleAudio.fighting(false)
 		_battle_root.visible = false
 		_battle_ui.visible = false
 		if _dock_root == null:
@@ -985,6 +1192,224 @@ func _build_ui() -> void:
 	emb.add_child(_btn_reload_auto)
 
 	_btn_return_town = Button.new()
-	_btn_return_town.text = "返回青溪镇交差"
-	_btn_return_town.pressed.connect(func() -> void: EventBus.scene_change_requested.emit("qixi_town", "inn"))
+	_btn_return_town.text = "去驿簿前签字" if chapter_battle else "返回青溪镇交差"
+	_btn_return_town.pressed.connect(func() -> void:
+		if chapter_battle:
+			GameState.chapter_action("won")
+		else:
+			EventBus.scene_change_requested.emit("qixi_town", "inn")
+	)
 	emb.add_child(_btn_return_town)
+
+
+func _bind_loadout() -> void:
+	for old: Button in _skill_buttons.values():
+		_skill_bar.remove_child(old)
+		old.queue_free()
+	_skill_buttons.clear()
+	_hotkeys = ["attack"]
+	for id: String in GameState.equipped_arts:
+		_hotkeys.append(id.trim_prefix("skill_"))
+	_hotkeys.append("heal")
+	for index in _hotkeys.size():
+		var key := _hotkeys[index]
+		var button := Button.new()
+		button.focus_mode = Control.FOCUS_NONE
+		button.toggle_mode = true
+		button.custom_minimum_size = Vector2(265,65)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size",25)
+		button.add_theme_stylebox_override("normal",WuxiaTheme.create_button_style(Color("#503729"),Color("#bb945a")))
+		button.add_theme_stylebox_override("pressed",WuxiaTheme.create_button_style(Color("#a0371e"),Color("#ffe4a2")))
+		button.add_theme_stylebox_override("hover_pressed",WuxiaTheme.create_button_style(Color("#b04427"),Color("#ffe4a2")))
+		button.add_theme_stylebox_override("hover", WuxiaTheme.create_button_style(Color("#733d24"), Scroll.BRASS))
+		for state: String in ["normal","pressed","hover","hover_pressed"]:
+			button.get_theme_stylebox(state).content_margin_left = 65
+		button.draw.connect(Scroll.skill_mark.bind(button,key))
+		if key == "attack":
+			button.text = "1　普攻"
+		else:
+			var row: Dictionary = DataLoader.martial_arts["skill_xudengzhen" if key == "heal" else "skill_"+key]
+			var detail := "施针" if key == "heal" else "破 %d" % (int(row.posture) + int(_bonuses.posture))
+			button.text = "%d　%s　%s" % [index+1,row.name,detail]
+			button.tooltip_text = "%s　·　范围 %d 格\n%s" % [row.category,row.range,row.desc]
+		button.pressed.connect(_select_move.bind(key))
+		_skill_bar.add_child(button)
+		_skill_bar.move_child(button,index)
+		_skill_buttons[key] = button
+
+
+func _select_move(key: String) -> void:
+	if _battle_over or _clock.active_unit_id.is_empty():
+		return
+	_selected_skill = key
+	for id: String in _skill_buttons:
+		_skill_buttons[id].set_pressed_no_signal(id == key)
+	_hud_log.text = "续灯针　·　点选友方回复气血" if key == "heal" else "已选 " + _skill_buttons[key].text + "　·　指向敌人查看距离和伤害，点击出手"
+	_preview_cell(_last_hover)
+
+
+func _floor_mark(tint: Color, width: float) -> MeshInstance3D:
+	var ring := TorusMesh.new()
+	ring.inner_radius = width*0.40
+	ring.outer_radius = width*0.50
+	ring.rings = 24
+	ring.ring_segments = 6
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var marker := MeshInstance3D.new()
+	marker.mesh = ring
+	marker.material_override = m
+	marker.scale.y = 0.2
+	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_battle_root.add_child(marker)
+	return marker
+
+
+func _preview_cell(cell: Vector2i) -> void:
+	var active := _get_unit(_clock.active_unit_id)
+	_cursor.visible = not active.is_empty() and not _battle_over and _grid.walkable(cell)
+	if not _cursor.visible:
+		return
+	_cursor.position = _cell_to_world(cell) + Vector3.UP*0.065
+	var unit := _get_unit_at_cell(cell)
+	var tint := Color("#ffffd3")
+	if not unit.is_empty():
+		var distance := Grid.distance(active.cell,cell)
+		if unit.team == "enemy" and _selected_skill != "heal":
+			var skill: Dictionary = {"name":"普攻","damage":24,"posture":20,"range":1}
+			if _selected_skill != "attack":
+				skill = DataLoader.martial_arts["skill_"+_selected_skill]
+			elif active.sprite_role == "ally_lu":
+				skill = DataLoader.martial_arts.skill_jieliu
+			elif active.id == "mc_shen" and distance == 2 and "skill_hengjianglan" in GameState.learned_skills:
+				skill = DataLoader.martial_arts.skill_hengjianglan
+			skill = skill.duplicate()
+			if active.id == "mc_shen":
+				skill.posture += int(_bonuses.posture)
+			var hit := Combat.strike(active,unit,skill)
+			var reach := "需靠近" if distance > int(skill.range) else "可出手"
+			if skill.get("id") == "skill_hengjianglan":
+				var step: Vector2i = (cell-active.cell)/2
+				if not Grid.STEPS.has(step) or not _get_unit_at_cell(active.cell+step).is_empty() or not _grid.footprint("line",active.cell,2,step).has(cell):
+					reach = "枪路未通"
+			tint = Color("#ff7051")
+			var follow := ""
+			var breaks: bool = hit.breaks
+			if active.id == "mc_shen" and reach == "可出手" and hit.hp > 0 and hit.posture > 0:
+				var landing := _landing(active,unit,skill)
+				var assist := _assist_at(unit,landing)
+				if not assist.is_empty():
+					var dmg := mini(hit.hp, assist.damage)
+					var loss := mini(hit.posture, assist.posture)
+					breaks = hit.posture <= loss
+					follow = "　＋%s 伤%d 破%d" % [assist.name,dmg,loss]
+				elif landing != cell and not _assist_at(unit,cell).is_empty():
+					follow = "　击退后超出追击范围"
+			var outcome := "　◆ 可破防" if breaks and reach == "可出手" else ""
+			_hud_stats.text = "%s　气血 %d/%d　架势 %d/%d　｜　%s · %s　预计伤害 %d，削架 %d%s%s" % [unit.name,unit.hp,unit.max_hp,unit.posture,unit.max_posture,skill.name,reach,hit.damage,hit.posture_loss,follow,outcome]
+		else:
+			_hud_stats.text = "%s　气血 %d/%d　架势 %d/%d　相距 %d 格" % [unit.name,unit.hp,unit.max_hp,unit.posture,unit.max_posture,distance]
+	else:
+		_hud_stats.text = "%s　·　%s　　1 普攻　2 / 3 招式　F 待机" % [active.name,"可移动至此" if cell in _reachable_cells else "点击目标出招" if _turn_moved else "金格可移动"]
+	_cursor.material_override.albedo_color = tint
+
+
+const Parts := preload("res://world/workshop_props.gd")
+
+
+func _prop_unit(id: String, part: String, scale_px: float) -> void:
+	var a: Hd2dActor = _unit_actors[id]
+	a.sprite.frame = 0
+	a.sprite.hframes = 1
+	a.sprite.vframes = 1
+	a.sprite.texture = Parts.sprite(part)
+	a.sprite.pixel_size = scale_px
+	a.sprite.position.y = 0.65 if part == "cart" else 0.87
+	a.sprite.offset = Vector2.ZERO
+
+
+func _start_workshop() -> void:
+	_fittings = 0
+	_saddle = GameState.equipment.accessory == "item_saddle"
+	for ring: MeshInstance3D in _markers:
+		ring.visible = true
+	_add_unit("cart","木车","escort",Vector2i(2,4),68,68,20,20,0,"npc_qin")
+	_prop_unit("cart","cart",0.030)
+	_add_unit("sang","桑禾","escort",Vector2i(3,3),80,80,20,20,0,"npc_qin")
+	_unit_actors.sang.set_stance(15)
+	_unit_actors.sang.sprite.modulate = Color("#eac48e")
+	var guard := 72 if GameState.chapter.tactic == "whistle" else 58
+	if "item_paper" in GameState.inventory:
+		guard -= 8
+	_add_unit("enemy_bearer","哨卫领队","enemy",Vector2i(8,4),136,136,guard,guard,0)
+	_add_unit("enemy_hook","索钩手","enemy",Vector2i(8,6),68,68,39,39,0)
+	_add_unit("enemy_crossbow","伏弩","enemy",Vector2i(10,3),58,58,33,33,0)
+	if GameState.chapter.tactic == "rope":
+		for i in 2:
+			var id := "rope_%d" % i
+			_add_unit(id, "前索" if i == 0 else "后索", "enemy",Vector2i(6,3) if i == 0 else Vector2i(7,6),23,23,18,18,0,"clue_umbrella")
+			_prop_unit(id,"rope",0.029)
+		_hud_log.text = "五轮内斩断两根吊索。每轮桑禾钉牢一枚轮销，护好木车。"
+	else:
+		var badge := Sprite3D.new()
+		badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		badge.texture = Parts.sprite("whistle")
+		badge.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		badge.pixel_size = 0.023
+		badge.position = Vector3(-0.72,1.22,0.0)
+		_unit_actors.enemy_bearer.add_child(badge)
+		_hud_log.text = "五轮内夺哨。击破领队架势或打倒他，拖住追兵三轮。" + ("　透光纸识破埋伏，领队少 8 架势。" if "item_paper" in GameState.inventory else "")
+
+
+func _objective_done() -> bool:
+	if GameState.chapter.tactic == "rope":
+		return not _get_unit("rope_0").alive and not _get_unit("rope_1").alive
+	return not _get_unit("enemy_bearer").alive
+
+
+func _fit_wheel() -> void:
+	if _fittings < 3:
+		_markers[_fittings].hide()
+		_fittings += 1
+		var sang := _get_unit("sang")
+		var next := Vector2i(3, mini(5,3+_fittings))
+		if _get_unit_at_cell(next).is_empty():
+			sang.cell = next
+		_hud_log.text = "桑禾钉稳第 %d 枚轮销。%s" % [_fittings,"木车已能上路！" if _fittings == 3 else "再替我挡一阵！"]
+	_refresh_battle_visuals()
+
+
+func _workshop_enemy(enemy: Dictionary) -> void:
+	if enemy.id.begins_with("rope_") or _objective_done():
+		return
+	var cart := _get_unit("cart")
+	var hero := _get_unit("mc_shen")
+	if enemy.id == "enemy_crossbow":
+		enemy.aiming = not enemy.aiming
+		if enemy.aiming:
+			_hud_log.text = "伏弩已瞄准木车，下轮放箭！"
+			return
+		cart.hp = maxi(0,cart.hp-25)
+		cart.alive = cart.hp > 0
+		_feedback(enemy,cart,"enemy","弩箭  −25")
+	elif enemy.id == "enemy_hook":
+		var victim := hero if Grid.distance(enemy.cell, hero.cell) == 1 else cart
+		if Grid.distance(enemy.cell, victim.cell) > 1:
+			_walk(enemy, _grid.path(enemy.cell, victim.cell, _occupied(),1),2)
+			return
+		victim.hp = maxi(0,victim.hp-21)
+		victim.alive = victim.hp > 0
+		_feedback(enemy,victim,"enemy","钩袭  −21")
+		if victim == hero:
+			var step: Vector2i = hero.cell-enemy.cell
+			if _saddle:
+				_saddle = false
+				_hud_log.text = "稳鞍卸力，免去这次击退。"
+			elif _grid.can_step(hero.cell,hero.cell+step, _occupied()):
+				hero.cell += step
+	elif Grid.distance(enemy.cell,hero.cell) == 1:
+		hero.hp = maxi(0,hero.hp-18)
+		hero.alive = hero.hp > 0
+		_feedback(enemy,hero,"enemy","反斩  −18")

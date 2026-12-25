@@ -11,7 +11,12 @@ const COLORS := {
 }
 const PAUSE := 0.075
 const LIFE := 0.68
+const RISE := 41.0
+const OUTLINE := 8
+const TEXT_PAD := OUTLINE + 4
+const HUD_GAP := 8.0
 var _active: Array[Dictionary] = []
+var _nameplates: Array[Rect2] = []
 var _voices: Array[int] = []
 var _font := WuxiaTheme.create_cjk_font()
 
@@ -22,11 +27,31 @@ func _ready() -> void:
 
 func clear() -> void:
 	_active.clear()
+	_nameplates.clear()
 	for voice in _voices:
 		BattleAudio.stop_cue(voice)
 	_voices.clear()
 	set_process(false)
 	queue_redraw()
+
+
+func reserve_nameplates(camera: Camera3D, actors: Dictionary) -> void:
+	# 名牌居中并始终朝向镜头。按镜头平面投射字框，保留各行景深和拥挤时的名牌偏移。
+	_nameplates.clear()
+	for actor: Hd2dActor in actors.values():
+		var tag := actor.name_label
+		if not tag.is_visible_in_tree() or camera.is_position_behind(tag.global_position):
+			continue
+		var text := tag.font.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size)
+		var half := (text * 0.5 + Vector2.ONE * tag.outline_size) * tag.pixel_size
+		var corner := camera.global_basis.x * half.x + camera.global_basis.y * half.y
+		var center := camera.unproject_position(tag.global_position)
+		var radius := (camera.unproject_position(tag.global_position + corner) - center).abs()
+		# 把身体并入同一个占位框，避免飘字为让开姓名，反而落到邻敌身上。
+		var feet := camera.unproject_position(actor.global_position)
+		var head := camera.unproject_position(actor.global_position + Vector3.UP * 1.85)
+		var body := Rect2(head, Vector2.ZERO).expand(feet).grow_individual(33,0,33,0)
+		_nameplates.append(Rect2(center - radius, radius * 2).merge(body).grow(HUD_GAP))
 
 
 func play_hit(from: Vector2, to: Vector2, kind: String, caption: String, target: Sprite3D) -> float:
@@ -39,8 +64,14 @@ func play_hit(from: Vector2, to: Vector2, kind: String, caption: String, target:
 			lane += 1
 	if _active.size() >= 8:
 		_active.pop_front()
+	var font_size := 38 if kind == "break" else 30
+	var text := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).ceil()
+	var ascent := ceilf(_font.get_ascent(font_size))
+	text.y = maxf(text.y, ascent + ceilf(_font.get_descent(font_size)))
 	_active.append({"from": from, "to": to, "kind": kind, "caption": caption,
-		"age": -minf(delay, 0.36), "lane": lane % 3, "target": weakref(target)})
+		"age": -minf(delay, 0.36), "lane": lane % 3, "target": weakref(target),
+		"font_size": font_size, "baseline": Vector2(TEXT_PAD, TEXT_PAD + ascent),
+		"extent": text + Vector2(TEXT_PAD * 2, TEXT_PAD * 2 + RISE), "track": Rect2()})
 	set_process(true)
 	return -float(_active.back().age)
 
@@ -78,6 +109,78 @@ func _process(delta: float) -> void:
 	set_process(not _active.is_empty())
 
 
+func _clear_track(rect: Rect2, area: Rect2, occupied: Array[Rect2]) -> bool:
+	if not rect.has_area() or not area.encloses(rect):
+		return false
+	for other: Rect2 in occupied:
+		if rect.intersects(other):
+			return false
+	return true
+
+
+func _place_caption(fx: Dictionary, area: Rect2, occupied: Array[Rect2]) -> Rect2:
+	# 保留整段上浮轨迹。主击消失时，仍在播放的追击不能突然跳回第一行。
+	if _clear_track(fx.track, area, occupied):
+		return fx.track
+	var extent: Vector2 = fx.extent
+	var wanted: Vector2 = fx.to - Vector2(extent.x * 0.5, 70 + RISE + fx.baseline.y + fx.lane * 85)
+	wanted = wanted.clamp(area.position, area.end - extent)
+	var best := Rect2(wanted, extent)
+	if _clear_track(best, area, occupied):
+		return best
+
+	# 靠近顶栏时，直接逐行钳制会让两句重合。先找同高度的空侧，再考虑换行。
+	var xs: Array[float] = [wanted.x]
+	var ys: Array[float] = [wanted.y]
+	for other: Rect2 in occupied:
+		xs.append(other.end.x)
+		xs.append(other.position.x - extent.x)
+		ys.append(other.position.y - extent.y)
+		ys.append(other.end.y)
+	var score := INF
+	for x: float in xs:
+		for y: float in ys:
+			var candidate := Rect2(Vector2(x, y), extent)
+			var distance := absf(x - wanted.x) * 0.82 + absf(y - wanted.y)
+			if distance < score and _clear_track(candidate, area, occupied):
+				best = candidate
+				score = distance
+	return best
+
+
+func _layout_captions() -> void:
+	# 投影坐标和战斗面板同属逻辑画布，窗口拉伸后仍使用面板布局后的实际边界。
+	var ui := get_parent() as Control
+	var top := 0.0
+	var bottom := ui.size.y
+	var occupied: Array[Rect2] = []
+	for panel: Node in ui.get_children():
+		if not panel is PanelContainer or not panel.visible:
+			continue
+		var rect: Rect2 = panel.get_rect()
+		if panel.anchor_top < 0.5:
+			top = maxf(top, rect.end.y)
+		elif panel.anchor_top > 0.5:
+			bottom = minf(bottom, rect.position.y)
+		else:
+			occupied.append(rect.grow(HUD_GAP))
+	var area := Rect2(0, top, ui.size.x, bottom - top).grow(-HUD_GAP)
+	var reserved: Array[Rect2] = occupied.duplicate()
+	reserved.append_array(_nameplates)
+	for fx: Dictionary in _active:
+		fx.track = _place_caption(fx, area, reserved)
+		# 极端拥挤时，仍优先保证主击、追击和结算框互不遮挡。
+		if not _clear_track(fx.track, area, occupied):
+			fx.track = _place_caption(fx, area, occupied)
+		occupied.append(fx.track)
+		reserved.append(fx.track)
+
+
+func _caption_position(fx: Dictionary, t: float) -> Vector2:
+	var rise := clampf((t - 0.045) / 0.25, 0.0, 1.0)
+	return fx.track.position + fx.baseline + Vector2.DOWN * RISE * (1.0 - rise)
+
+
 func _draw() -> void:
 	for fx: Dictionary in _active:
 		if fx.age < 0.0 or fx.age >= LIFE:
@@ -108,8 +211,16 @@ func _draw() -> void:
 				var dir := Vector2.from_angle(i * 2.4)
 				var end := p + dir * (20 + (62 + (i % 4) * 11) * u) + Vector2(0, (-65 if heal else 28) * u * u)
 				draw_line(end - dir * (1 - u) * 14, end, color, (1 - u) * 6)
+
+	# 同一帧的刀光、火花都画完后再写字，防止追击特效盖住主击数字。
+	if _active.is_empty():
+		return
+	_layout_captions()
+	for fx: Dictionary in _active:
+		if fx.age < PAUSE or fx.age >= LIFE:
+			continue
 		var alpha := clampf((LIFE - fx.age) / 0.16, 0.0, 1.0)
-		var size := 38 if heavy else 30
-		var at := p - Vector2(_font.get_string_size(fx.caption, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / 2, 70 + u * 41 + fx.lane * 85)
-		draw_string_outline(_font, at, fx.caption, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 8, Color(0.06, 0.05, 0.09, alpha))
-		draw_string(_font, at, fx.caption, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(color, alpha))
+		var at := _caption_position(fx, float(fx.age) - PAUSE)
+		var size: int = fx.font_size
+		draw_string_outline(_font, at, fx.caption, HORIZONTAL_ALIGNMENT_LEFT, -1, size, OUTLINE, Color(0.06, 0.05, 0.09, alpha))
+		draw_string(_font, at, fx.caption, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(COLORS[fx.kind], alpha))

@@ -12,7 +12,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var dl: Node = suite.dl
-	# Only in the isolated project. Hide a table and verify all seven fall back together.
+	# Only in the isolated project. Hide a table and verify all nine fall back together.
 	var path: String = "res://generated/data/items.json"
 	suite.check(DirAccess.rename_absolute(path, path + ".off") == OK, "hide items table")
 	dl._load_or_fallback()

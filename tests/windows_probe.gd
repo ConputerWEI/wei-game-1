@@ -20,7 +20,7 @@ func _verify() -> void:
 		suite.check(state.load_slot("training").ok and state.flags.spar_won_ally_lu and state.flags.spar_won_ally_su and "skill_hengjianglan" in state.learned_skills and "skill_xudengzhen" in state.learned_skills, "restart training")
 		for route: String in ["rescue", "ledger"]:
 			suite.check(state.load_slot("verify_" + route).ok and state.ferry_choice == route
-				and state.player_name == "江小雨" and state.quest_stage == "reported", "restart " + route)
+				and state.player_name == "沈清尘" and state.quest_stage == "reported", "restart " + route)
 		suite.check(state.load_slot("auto_pre_ferry").ok and state.ferry_choice == "", "restart auto")
 	state.reset_new_game()
 	var town := preload("town_scenarios.gd").new()

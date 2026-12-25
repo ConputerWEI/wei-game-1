@@ -1,0 +1,139 @@
+{
+  "type": "object",
+  "properties": {
+    "rewards": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "xp": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          },
+          "arts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "xp",
+          "items",
+          "arts"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "gear": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "slot": {
+            "enum": [
+              "weapon",
+              "armor",
+              "accessory"
+            ]
+          },
+          "desc": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bonus": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "hp": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "posture": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "heal": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "move": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slot",
+          "desc",
+          "source",
+          "bonus"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "growth": {
+      "type": "object",
+      "properties": {
+        "thresholds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "uniqueItems": true
+        },
+        "hp_per_level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "thresholds",
+        "hp_per_level"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "rewards",
+    "gear",
+    "growth"
+  ],
+  "additionalProperties": false
+}

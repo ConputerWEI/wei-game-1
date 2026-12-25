@@ -17,13 +17,14 @@ var _batch: bool = false
 
 func _ready() -> void:
 	var window := get_window()
-	window.content_scale_size = Vector2i(480, 270)
+	window.content_scale_size = Vector2i(960, 540)
+	scale = Vector2(2, 2)
 	window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
 	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	window.disable_3d = true
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	if CAST.get_size() != Vector2(160, 128):
-		push_error("请按 160 × 128 的导入尺寸重新导入 cast.png")
+	if CAST.get_size() != Vector2(1024, 640):
+		push_error("请按 1024 × 640 的导入尺寸重新导入 cast.png")
 		get_tree().quit(1)
 		return
 	for kind: String in ["chipped", "shards", "rubbing"]:
@@ -45,8 +46,8 @@ func _capture(folder: String) -> void:
 		await RenderingServer.frame_post_draw
 		var frame := get_viewport().get_texture().get_image()
 		var path := folder.path_join(SHOTS[index])
-		if frame.get_size() != Vector2i(480, 270) or frame.save_png(path) != OK:
-			push_error("无法输出 480 × 270 静帧 " + path)
+		if frame.get_size() != Vector2i(960, 540) or frame.save_png(path) != OK:
+			push_error("无法输出 960 × 540 静帧 " + path)
 			get_tree().quit(1)
 			return
 		print("CAPTURE_OK ", path)
@@ -87,27 +88,27 @@ func _draw() -> void:
 	var serving := _shot < 3
 	var signal_active := serving and _time >= 8.2 and _time < 11.4
 	# 半身被窗台自然截住。
-	_actor(6 if signal_active else 5, 339, 144, 21)
+	_actor(6 if signal_active else 5, 338, 147, 53, not signal_active)
 	if not serving:
 		_tracks()
-		_actor(2, 303, 207)
+		_actor(4, 301, 207)
 		if _shot == 3:
-			_actor(10, 353, 191)
-			_actor(11, 265, 203)
+			_actor(10, 353, 191, 80, true)
+			_actor(11, 256, 199)
 			draw_texture(Props.make("chipped"), Vector2(359, 122))
 		else:
-			_actor(12, 376, 199)
+			_actor(12, 369, 199, 80, true)
 			draw_texture(Props.make("rubbing"), Vector2(357, 123))
 		return
 
 	_stall()
 	var walk := minf(1.0, _time / 4.2)
-	var pose := 3 if _time < 8.4 else 2
+	var pose := 3 if _time < 6.7 else 2
 	if walk < 1.0:
-		pose = [0, 2, 1, 2][int(_time * 8.0) % 4]
-	_actor(pose, roundi(145 + 175 * walk), roundi(202 - 10 * walk))
+		pose = 20 + int(_time * 10.0) % 6
+	_actor(pose, roundi(145 + 162 * walk), roundi(202 - 10 * walk))
 	if _time < 8.0:
-		_actor(9, roundi(315 - 39 * _time), 219 - int(_time * 6.0) % 2)
+		_actor(9, roundi(315 - 39 * _time), 230 - int(_time * 6.0) % 2)
 	if _time > 10.5:
 		var dodge := smoothstep(11.4, 11.85, _time)
 		_actor(19, 402 + roundi(26 * dodge), 207 - roundi(sin(dodge * PI) * 7))
@@ -117,12 +118,16 @@ func _draw() -> void:
 	_bowl()
 
 
-func _actor(frame: int, x: int, y: int, height: int = 32) -> void:
-	if height == 32:
-		_box(x - 10, y - 2, 20, 3, Color("#10142162"))
-		_box(x - 6, y - 1, 12, 2, Color("#14161f82"))
-	var region := Rect2((frame % 5) * 32, floori(frame / 5.0) * 32, 32, height)
-	draw_texture_rect_region(CAST, Rect2(x - 16, y - 30, 32, height), region, Color(1.32, 1.24, 1.15))
+func _actor(frame: int, x: int, y: int, height: int = 80, mirror: bool = false) -> void:
+	if height == 80:
+		draw_set_transform(Vector2(x + 2, y), -0.06, Vector2(1.0, 0.27))
+		draw_circle(Vector2.ZERO, 13, Color("#1014216c"))
+		draw_circle(Vector2(-2, 0), 8, Color("#14161f82"))
+	var region := Rect2((frame % 8) * 128, floori(frame / 8.0) * 80, 128, height)
+	# 角色以 1:1 像素落在 960×540 的视口，底图只放大一次。
+	draw_set_transform(Vector2(x, y), 0.0, Vector2(-0.5 if mirror else 0.5, 0.5))
+	draw_texture_rect_region(CAST, Rect2(-64, -76, 128, height), region)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _box(x: int, y: int, w: int, h: int, tint: Color) -> void:
@@ -173,7 +178,7 @@ func _stall() -> void:
 		draw_line(left, right, Color("#b49f70"))
 		draw_line(tip, right, Color("#152d39ba"))
 		left = right
-	_actor(7, x - 16, y + 2)
+	_actor(47, x - 14, y + 2)
 	if exit_t < 0.1:
 		_box(x - 9, y - 8, 14, 8, INK)
 		_box(x - 8, y - 7, 12, 6, Color("#845032"))

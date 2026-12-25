@@ -160,9 +160,23 @@ static func get_prop_texture(kind: String) -> ImageTexture:
 			_fill_rect(img, 8, 13, 3, 2, Color(0.08, 0.12, 0.14, 1.0))
 			_fill_rect(img, 13, 15, 3, 2, Color(0.10, 0.15, 0.17, 1.0))
 		"herb_basket":
-			_fill_rect(img, 6, 12, 12, 8, Color(0.62, 0.46, 0.25, 1.0))
-			_fill_rect(img, 7, 8, 10, 5, Color(0.24, 0.64, 0.34, 1.0))
-			_fill_rect(img, 16, 6, 3, 6, Color(0.82, 0.22, 0.18, 1.0)) # 红布条
+			var wicker := [Color("#70452e"),Color("#a96839"),Color("#d5964d"),Color("#f2c37e")]
+			for y in range(11,21):
+				var inset := 4 + int((y - 11)/4.0)
+				for x in range(inset,24-inset):
+					var strand := (x + (y % 4)) % 4
+					var tone := 0 if x <= inset or y == 20 else (2 if y%2 == 0 else 1)
+					img.set_pixel(x, y, wicker[tone + int(strand == 2 and y < 20)])
+			for stem in [5,8,12,15,17]:
+				var h: int = 4 + stem%4
+				_fill_rect(img, stem, h+1, 2, 10-h, Color("#255735"))
+				_fill_rect(img, stem-1, h, 2, 3, Color("#9fbb47"))
+				_fill_rect(img, stem+1, h+2, 2, 2, Color("#4f8732"))
+			_fill_rect(img, 3, 11, 18, 1, wicker[3])
+			_fill_rect(img, 3, 12, 18, 1, wicker[0])
+			_fill_rect(img, 16, 9, 4, 5, Color("#b61121"))
+			_fill_rect(img, 17, 9, 4, 2, Color("#ff5531"))
+			_fill_rect(img, 18, 14, 2, 3, Color("#d8321b"))
 		_:
 			_fill_rect(img, 8, 8, 8, 8, Color(0.82, 0.66, 0.32, 1.0))
 
