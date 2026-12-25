@@ -2,6 +2,8 @@
 
 **Codex 主导开发，Antigravity 协作并独立监督。** 用户已明确授权同步计划并开工，见 ADR-007。Codex 统筹任务和集成。Antigravity 负责场景、交互与工程支持，独立复核 Codex 的成果并直接在项目会话向用户汇报。Codex 不代写或审批监督结论。
 
+**按节点交付**　遵循 [Windows 节点测试流程](docs/collab/WINDOWS_TEST.md) 和 ADR-009。平时关闭 UU。Codex 与 Antigravity 协调验证时间，避免重复启动引擎、并行构建或长期占用窗口。需要实机时只用 UU 传包，传完关闭客户端，Codex 把指令交给用户，由用户输入并测试。
+
 双方共用本文件。以仓库根目录为起点，按下列顺序同步工作。
 
 ---

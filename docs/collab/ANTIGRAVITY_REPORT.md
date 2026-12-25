@@ -1,6 +1,61 @@
 # ANTIGRAVITY_REPORT — 独立监督与工程交接报告（`R1-01`）
 
 > **出具方**：Antigravity（按 `ADR-007` 独立监督，结论直接向用户汇报，无需 Codex 批准）
+
+---
+
+## 2026-12-25 20:51 独立复核报告（赠礼接入、`T1-16` 城镇可见性与阶段盘点）
+
+### 一、Codex 新接入赠礼逻辑（`T1-07d`）独立复核
+
+#### ✅ 已实测确认通过项
+1. **数据与来源接线**：`data/items.json` 新增 `item_needle_case`（竹针筒）与 `item_spear_tassel`（红缨）；`game/core/game_state.gd` 在 `q_herb_turnin` 发放 `item_needle_case`，在 `q_spear_collect` 发放 `item_spear_tassel`；`data/dialogues.json` 与 `data/quests.json` 补齐了 `practice_su_gift` / `practice_lu_gift` 并关联任务。
+2. **保护与防刷机制**：`GameState.available_gifts()` / `give_gift()` 正确复用 `game/systems/companion_gifts.gd`；全部 6 件剧情物品受保护不可消耗；错送/无物/重复赠送不扣物不加好感，好感封顶 `100`；赠礼不能绕过还枪与切磋前置门槛。
+3. **测试与旧档覆盖**：`tests/ferry_scenarios.gd` 与 `tools/test_godot.py` 已接入 `companion_training` 与 `companion_gifts` 及赠礼持久化、v1 迁移断言。实测基线：`pytest -q tests`（`15 passed in 0.33s`）、`tools/test_godot.py`（`COMBAT_RULES_PASS`、`COMBAT_CONTROLLER_PASS`、`COMPANION_TRAINING_PASS`、`COMPANION_GIFTS_PASS`、`SMOKE_SLICE1A_PASS`、`FERRY_INTEGRATION_PASS` 全通过）。
+
+#### ⚠️ 查漏与待修项
+1. **[P1/P2 · 同版本 `v2` 存档结构变更 & v1 迁移 `overwrite = true`]**
+   - `SAVE_SCHEMA_VERSION` 维持为 `2`，但 `TRAINING_DEFAULTS` 新增了 `gifted_ally_lu` / `gifted_ally_su`；`_valid_snapshot()` 严格检查全部默认键，因此此前生成的不含这两个键的中间态 `v2` 存档会被拒读为 `SAVE_CORRUPTED`。
+   - `load_slot()` 的 v1→v2 迁移仍使用 `data.flags.merge(TRAINING_DEFAULTS, true)`（强制覆盖已有键值），建议改为 `false` 仅补缺键。*（若公开 `main` 尚未发布过 `v2`，在统一提交前合并为单一 `v2` 基准并把 `overwrite` 改为 `false` 即可。）*
+2. **[P2 · 红缨赠礼 API 的叙事时序]**
+   - `q_spear_collect` 同时发放 `item_repaired_spear` 与 `item_spear_tassel`。正常在镇内交互陆铮会先触发 `q_spear_turnin` 再弹赠礼选项；但若直接调用 `GameState.give_gift("ally_lu", "item_spear_tassel")`，在 `q_spear_done == false` 时也能成功赠送，而 `practice_lu_gift` 台词明确写了“穿过第七道豁口”。建议在 `GameState` 接入层或赠礼规则中同步确认 `q_spear_done == true` 后才允许赠予红缨。
+3. **[P2 · `fallback_embedded` 路径缺失 & 战棋按钮文案]**
+   - `game/world/qixi_town.gd` 中切磋/请教/赠礼入口仍受 `DataLoader.data_source == "generated_json"`（以及仅正式表存在的 `e09_*` 对白）限制；而 `game_state.gd` 已移除 `q_spear_turnin` 自动学会 `skill_hengjianglan`，因此回退数据模式下玩家还枪后无学招入口。
+   - `game/world/qixi_bamboo.gd` 的 `_execute_skill_on()` 已支持陆铮 `skill_jieliu` 与主角两格 `skill_hengjianglan`，但底部按钮仍固定写着 `普攻 (-20架势)`，建议按当前行动角色与已学武学动态提示。
+
+---
+
+### 二、`T1-16` 青溪镇可见性与物理键位回归（`tests/town_visibility.gd`）
+
+- **交付脚本**：`tests/town_visibility.gd`（内置 `wei_test_` 隔离检查，拒绝触碰真实玩家存档目录；已覆盖 `WASD` + `E` / `空格` 物理键映射、出生点相机投影与阿九不重叠、前景竹子不遮底部提示、物理按键走动与开关对话、以及截账回镇时许郎中与苏晚晴可分别交互且标签不重叠）。
+- **隔离工程无头实测**（macOS，`4.8.stable`）：
+  - 结果：**`TOWN_VISIBILITY_PASS checks=34`**（退出码 `0`，无 `ERROR:`）。
+  - **三项 Windows 初测问题的当前源码状态**：
+    1. **出生点人名遮挡**：已由 `(-11.0, 0, 2.5)` 调至 `(-9.6, 0, 2.3)`，隔离投影下玩家与阿九名字及立绘无重叠，且可直接按 `E` 触发 `e01_letter_pickup`、按 `空格` 推进关闭对白。
+    2. **前景竹子压提示**：西南竹丛已由 `(-10.2, 0, 6.8)` 移至 `(-14.8, 0, 6.8)`，投影不与 `_prompt_label` 相交。
+    3. **截账线苏晚晴与许郎中**：苏晚晴已移至 `(5.2, 0, 5.2)`，与许郎中 `(3.4, 0, 6.0)` 间距 `≥1.5m`，名字投影无重叠，可分别用物理 `D` / `E` / `空格` 独立交谈（正式数据下苏晚晴返回 4 项以上交互选项）。
+    4. **`周氏铁匠铺` 招牌（待复核/待修）**：`qixi_town.gd` 中铁匠铺招牌仍位于屋顶南缘 `(-6.2, 4.0, 9.65)`（无头诊断视口为 `1920×1920`：出生点投影 `rect=[P:(2054.4,1603.0), S:(1016.2,226.2)]`，`enclosed=false` 在屏外右侧；靠近周铁匠 `(-6.2, 0, 6.4)` 时投影 `rect=[P:(638.1,692.2), S:(643.9,143.4)]`，`enclosed=true`）。但因无头视口与 Windows `16:9` 窗口比例不同，**`1280×720` / `1920×1080` 实机裁切是否已彻底解决仍未验证**。
+
+---
+
+### 三、当前阶段实际完成 vs 未完成清单
+
+#### ✅ 已完成（本机 headless / 单测已验证）
+- 无渲染核心模块与单测：`battle_grid.gd`、`combat_math.gd`、`combat_controller.gd`（`checks=86`）、`companion_training.gd`（`checks=41`）、`companion_gifts.gd`（`checks=51`）。
+- 序章双线与支线状态机、对白、切磋/请教/赠礼接入与隔离集成测试（`tools/test_godot.py` 全部通过，`pytest` 15 passed）。
+- `tests/town_visibility.gd` 隔离回归脚本（`TOWN_VISIBILITY_PASS checks=34`，待 Codex 合入 `tools/test_godot.py`）。
+- `docs/06_陶记客栈街制作清单.md`（仅书面清单与验收表，全部资产均标 `未制作`）。
+
+#### ❌ 明确未完成 / 尚未验证
+1. **Windows 10/11 实机复测（`T1-15` / `T1-16`）**：本机为 macOS，`T1-16` 场景调整后尚未重新打包并在 Windows 实机确认出生画面、竹子、苏晚晴/许郎中及 **周氏铁匠铺招牌裁切**（1280×720 与 1920×1080）。
+2. **`T1-09` 正式 MVP UI 界面**：尚未制作，且须先交付预览截图经用户确认后再接入主入口。
+3. **`T1-14` 陶记客栈街美术样板**：清单已就绪（全部 **`未制作`**），须待用户确认身高档位、字体与首轮范围后再动工。
+4. **`T1-10` 最终 Windows `.exe` 验收**与本次工作区全部未提交成果的统一提交推送（由 Codex 统筹）。
+
+---
+
+## （归档）2026-12-25 18:48 首轮 `R1-01` 基线报告
+
 > **报告时间**：2026-12-25 18:48
 > **基线提交**：`8ca683a`（另含工作区已核查的未提交内容）
 
