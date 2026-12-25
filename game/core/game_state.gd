@@ -205,7 +205,7 @@ func choose_ferry_route(choice: String) -> Dictionary:
 	return {
 		"ok": true,
 		"choice": choice,
-		"ally_id": "ally_su" if choice == "rescue" else "ally_lu",
+		"ally_id": DataLoader.get_ferry_route(choice).get("ally", "ally_su" if choice == "rescue" else "ally_lu"),
 		"goal": "PROTECT_AJIU_4_GONGS" if choice == "rescue" else "BREAK_BEARER_BEFORE_4_GONGS",
 		"auto_save_result": auto_res
 	}
@@ -241,22 +241,18 @@ func request_turn_in() -> Dictionary:
 	cultivation_points += 1
 
 	var aff_delta: Array[Dictionary] = []
-	var dlg_id: String = ""
-	if ferry_choice == "rescue":
-		clue_unlocked = "wudang_cipher"
+	var route: Dictionary = DataLoader.get_ferry_route(ferry_choice)
+	var rescue: bool = ferry_choice == "rescue"
+	var reward: String = str(route.get("reward", "item_chipped_bowl" if rescue else "item_luoyang_rubbing"))
+	var dlg_id: String = str(route.get("report", "e09_report_rescue" if rescue else "e09_report_ledger"))
+	clue_unlocked = str(route.get("clue", "wudang_cipher" if rescue else "luoyang_rubbing"))
+	_add_item_once(reward)
+	aff_delta.append(_grant_affection(str(route.get("ally", "ally_su" if rescue else "ally_lu")), 40))
+	flags["rubbing_visible"] = not rescue
+	if rescue:
 		flags["bowl_state"] = "returned_chipped"
-		flags["rubbing_visible"] = false
-		_add_item_once("item_chipped_bowl")
-		aff_delta.append(_grant_affection("ally_su", 40))
-		dlg_id = "e09_report_rescue"
-	else:
-		clue_unlocked = "luoyang_rubbing"
-		flags["rubbing_visible"] = true
-		if str(flags["bowl_state"]) == "returned_chipped":
-			flags["bowl_state"] = "broken"
-		_add_item_once("item_luoyang_rubbing")
-		aff_delta.append(_grant_affection("ally_lu", 40))
-		dlg_id = "e09_report_ledger"
+	elif str(flags["bowl_state"]) == "returned_chipped":
+		flags["bowl_state"] = "broken"
 
 	EventBus.props_updated.emit(get_scene_props())
 	EventBus.state_changed.emit()
@@ -264,6 +260,7 @@ func request_turn_in() -> Dictionary:
 		"ok": true,
 		"already_claimed": false,
 		"cultivation_gained": 1,
+		"reward_name": DataLoader.items.get(reward, {}).get("name", reward),
 		"clue_unlocked": clue_unlocked,
 		"affection_delta": aff_delta,
 		"dialogue_ids": [dlg_id]
@@ -365,6 +362,8 @@ func serialize_state() -> Dictionary:
 
 
 func save_slot(slot_id: String) -> Dictionary:
+	if quest_stage == "ferry_chosen":
+		return {"ok": false, "slot_id": slot_id, "error_code": "BATTLE_ACTIVE"}
 	var dir_err: Error = DirAccess.make_dir_recursive_absolute(SAVE_DIR)
 	if dir_err != OK and not DirAccess.dir_exists_absolute(SAVE_DIR):
 		return {"ok": false, "slot_id": slot_id, "error_code": "DIR_CREATE_FAILED"}
@@ -400,6 +399,34 @@ func save_slot(slot_id: String) -> Dictionary:
 	return {"ok": true, "slot_id": slot_id, "error_code": ""}
 
 
+func _valid_snapshot(data: Dictionary) -> bool:
+	var shape: Dictionary = serialize_state()
+	for key: String in shape:
+		var value: Variant = data.get(key)
+		if typeof(shape[key]) == TYPE_INT:
+			if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or int(value) != value or value < 0:
+				return false
+		elif typeof(value) != typeof(shape[key]):
+			return false
+		elif value is Array:
+			for entry: Variant in value:
+				if typeof(entry) != TYPE_STRING:
+					return false
+		elif value is Dictionary:
+			for field: String in shape[key]:
+				var field_type: int = typeof(shape[key][field])
+				var actual: Variant = value.get(field)
+				if field_type in [TYPE_INT, TYPE_FLOAT] and typeof(actual) in [TYPE_INT, TYPE_FLOAT]:
+					continue
+				if typeof(actual) != field_type:
+					return false
+	if data.current_map not in ["qixi_town", "world_map_mini", "qixi_bamboo"] or data.combat_mode not in ["TURN_BASED", "REAL_TIME"]:
+		return false
+	if data.quest_stage in ["start", "letter_received", "inn_delivered", "ambush_done"]:
+		return data.ferry_choice == ""
+	return data.quest_stage in ["ferry_chosen", "battle_won", "reported"] and data.ferry_choice in ["rescue", "ledger"]
+
+
 func load_slot(slot_id: String) -> Dictionary:
 	var path: String = "%s/%s.json" % [SAVE_DIR, slot_id]
 	if not FileAccess.file_exists(path):
@@ -412,9 +439,15 @@ func load_slot(slot_id: String) -> Dictionary:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_CORRUPTED"}
 	var data: Dictionary = parsed
-	var file_version: int = int(data.get("schema_version", 0))
+	if typeof(data.get("schema_version")) not in [TYPE_INT, TYPE_FLOAT]:
+		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_CORRUPTED"}
+	var file_version: int = int(data["schema_version"])
 	if file_version > SAVE_SCHEMA_VERSION:
 		return {"ok": false, "slot_id": slot_id, "error_code": "NEWER_SCHEMA_UNSUPPORTED"}
+
+	# JSON 数值解析为 float。先检查整个快照，再替换内存，避免损坏的存档沿用上一局状态。
+	if data.schema_version != SAVE_SCHEMA_VERSION or not _valid_snapshot(data):
+		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_CORRUPTED"}
 
 	player_name = str(data.get("player_name", "沈清尘"))
 	current_map = str(data.get("current_map", "qixi_town"))

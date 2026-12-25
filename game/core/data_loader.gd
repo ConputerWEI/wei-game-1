@@ -10,6 +10,9 @@ var martial_arts: Dictionary = {}
 var meridians: Array[Dictionary] = []
 var npcs: Dictionary = {}
 var dialogues: Dictionary = {}
+var quests: Dictionary = {}
+var maps: Dictionary = {}
+var items: Dictionary = {}
 
 
 func _ready() -> void:
@@ -27,39 +30,36 @@ func _load_or_fallback() -> void:
 
 
 func _try_load_generated(index_path: String) -> bool:
-	var file: FileAccess = FileAccess.open(index_path, FileAccess.READ)
-	if file == null:
+	var index: Variant = _load_json_file(index_path)
+	if typeof(index) != TYPE_DICTIONARY or index.get("schema_version") != 1:
 		return false
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return false
-	var index_dict: Dictionary = parsed
-	_init_fallback_data()
-	var tables: Variant = index_dict.get("tables", {})
+	var tables: Variant = index.get("tables")
 	if typeof(tables) != TYPE_DICTIONARY:
 		return false
-	var tables_dict: Dictionary = tables
-	if tables_dict.has("martial_arts"):
-		var ma: Variant = _load_json_file(_normalize_table_path(str(tables_dict["martial_arts"])))
-		var ma_dict: Dictionary = _coerce_id_dict(ma)
-		if not ma_dict.is_empty():
-			martial_arts = ma_dict
-	if tables_dict.has("npcs"):
-		var npc_data: Variant = _load_json_file(_normalize_table_path(str(tables_dict["npcs"])))
-		var npc_dict: Dictionary = _coerce_id_dict(npc_data)
-		if not npc_dict.is_empty():
-			npcs = npc_dict
-	if tables_dict.has("meridians"):
-		var mer_data: Variant = _load_json_file(_normalize_table_path(str(tables_dict["meridians"])))
-		var mer_arr: Array[Dictionary] = _coerce_dict_array(mer_data)
-		if not mer_arr.is_empty():
-			meridians = mer_arr
-	if tables_dict.has("dialogues"):
-		var dlg_data: Variant = _load_json_file(_normalize_table_path(str(tables_dict["dialogues"])))
-		var dlg_dict: Dictionary = _coerce_id_dict(dlg_data)
-		if not dlg_dict.is_empty():
-			dialogues = dlg_dict
+	# 一次性替换，避免混用旧数据和本次导表结果。
+	var batch: Dictionary = {}
+	for key: String in ["martial_arts", "npcs", "dialogues", "quests", "maps", "items", "meridians"]:
+		if not tables.has(key):
+			return false
+		var raw: Variant = _load_json_file(_normalize_table_path(str(tables[key])))
+		if key == "meridians":
+			batch[key] = _coerce_dict_array(raw)
+		else:
+			batch[key] = _coerce_id_dict(raw)
+		if batch[key].is_empty():
+			return false
+	martial_arts = batch.martial_arts
+	npcs = batch.npcs
+	dialogues = batch.dialogues
+	quests = batch.quests
+	maps = batch.maps
+	items = batch.items
+	meridians = batch.meridians
 	return true
+
+
+func get_ferry_route(choice: String) -> Dictionary:
+	return quests.get("q_ferry", {}).get("routes", {}).get(choice, {})
 
 
 func _normalize_table_path(raw_path: String) -> String:
@@ -140,6 +140,9 @@ func get_npc_name(npc_id: String, player_name: String = "沈清尘") -> String:
 
 
 func _init_fallback_data() -> void:
+	quests = {}
+	maps = {}
+	items = {}
 	martial_arts = {
 		"skill_boyu": {"id": "skill_boyu", "name": "拨雨", "category": "剑法", "posture": 15, "damage": 22, "range": 1, "push": 1, "desc": "青溪剑式，轻挑雨幕，可击退邻格敌人 1 格。"},
 		"skill_fenxi": {"id": "skill_fenxi", "name": "分溪", "category": "剑法", "posture": 20, "damage": 28, "range": 2, "push": 0, "desc": "直刺穿流，兼顾破防与直线压制。"},

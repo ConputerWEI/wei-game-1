@@ -1,12 +1,16 @@
 extends SceneTree
 
 ## Headless 冒烟测试（Slice 1a/1b 核心状态流与场景加载验证）。
-## 运行方式：godot --headless --path game --script ../tests/godot_smoke_slice1a.gd
+## 运行方式：python tools/test_godot.py（仅运行于隔离的临时工程）
 
 var _failures: Array[String] = []
 
 
 func _init() -> void:
+	if not str(ProjectSettings.get_setting("application/config/name")).begins_with("wei_test_"):
+		printerr("Use tools/test_godot.py to isolate saves.")
+		quit(2)
+		return
 	call_deferred("_run_all")
 
 

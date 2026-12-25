@@ -54,11 +54,24 @@ func _process(delta: float) -> void:
 			_toast_label.visible = false
 
 
+func _overlay_open() -> bool:
+	return _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
+
+
+func _can_leave_scene() -> bool:
+	if _overlay_open():
+		return false
+	if GameState.quest_stage == "ferry_chosen":
+		_show_toast("请先结束渡口战斗。")
+		return false
+	return true
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("quick_save") and not _title_overlay.visible:
+	if event.is_action_pressed("quick_save") and not _title_overlay.visible and _can_leave_scene():
 		var r: Dictionary = GameState.save_slot("slot_1")
 		_show_toast("快速保存至槽位 1" if bool(r["ok"]) else "保存失败：" + str(r["error_code"]))
-	elif event.is_action_pressed("quick_load") and not _title_overlay.visible:
+	elif event.is_action_pressed("quick_load") and not _title_overlay.visible and _can_leave_scene():
 		var r: Dictionary = GameState.load_slot("slot_1")
 		if bool(r["ok"]):
 			_switch_scene(GameState.current_map, "inn")
@@ -131,6 +144,8 @@ func _show_toast(msg: String) -> void:
 
 
 func _on_dialogue_requested(payload: Dictionary) -> void:
+	if _overlay_open():
+		return
 	var lines: Array[String] = []
 	for item: Variant in payload.get("lines", []):
 		lines.append(str(item))
@@ -188,6 +203,8 @@ func _close_dialogue() -> void:
 
 
 func _open_ferry_modal() -> void:
+	if _overlay_open():
+		return
 	if GameState.quest_stage != "ambush_done":
 		_show_toast("当前阶段不在选船节点（若需重选请读取渡前自动档）。")
 		return
@@ -208,6 +225,8 @@ func _select_ferry_route(choice: String) -> void:
 
 
 func _open_party_modal() -> void:
+	if not _can_leave_scene():
+		return
 	_party_modal.visible = true
 	_set_active_scene_locked(true)
 	for c: Node in _party_body.get_children():
@@ -286,6 +305,8 @@ func _open_party_modal() -> void:
 
 
 func _open_save_modal() -> void:
+	if not _can_leave_scene():
+		return
 	_save_modal.visible = true
 	_set_active_scene_locked(true)
 	for c: Node in _save_body.get_children():
@@ -303,7 +324,14 @@ func _open_save_modal() -> void:
 			var bs: Button = Button.new()
 			bs.text = "保存"
 			bs.pressed.connect(func() -> void:
-				GameState.save_slot(slot_id)
+				if _title_overlay.visible:
+					_show_toast("从标题页只能读取存档。")
+					return
+				var result: Dictionary = GameState.save_slot(slot_id)
+				if not result.ok:
+					_show_toast("保存失败：" + str(result.error_code))
+					return
+				_save_modal.visible = false
 				_open_save_modal()
 			)
 			row.add_child(bs)
@@ -328,7 +356,7 @@ func _open_save_modal() -> void:
 	bc.text = "关闭"
 	bc.pressed.connect(func() -> void:
 		_save_modal.visible = false
-		_set_active_scene_locked(false)
+		_set_active_scene_locked(_title_overlay.visible)
 	)
 	_save_body.add_child(bc)
 
@@ -368,7 +396,10 @@ func _build_ui_layer() -> void:
 
 	var b_map: Button = Button.new()
 	b_map.text = "舆图"
-	b_map.pressed.connect(func() -> void: _switch_scene("world_map_mini", ""))
+	b_map.pressed.connect(func() -> void:
+		if _can_leave_scene():
+			_switch_scene("world_map_mini", "")
+	)
 	hrow.add_child(b_map)
 
 	var b_save: Button = Button.new()

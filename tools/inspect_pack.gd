@@ -1,0 +1,43 @@
+extends SceneTree
+## Run by pack_windows.py from an empty directory so files cannot come from the source tree.
+
+func _init() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if args.size() != 3 or not ProjectSettings.load_resource_pack(args[0]):
+		quit(1)
+		return
+	for scene: String in ["main", "qixi_town", "world_map_mini", "qixi_bamboo"]:
+		if not FileAccess.file_exists("res://world/" + scene + ".tscn.remap"):
+			printerr("Missing packed scene: " + scene)
+			quit(1)
+			return
+	var index: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://generated/data/index.json"))
+	if typeof(index) != TYPE_DICTIONARY or index.get("schema_version") != 1:
+		quit(1)
+		return
+	for table: String in ["items", "martial_arts", "meridians", "npcs", "maps", "dialogues", "quests"]:
+		var source: String = args[1].path_join(table + ".json")
+		var packed: String = index.get("tables", {}).get(table, "")
+		if not FileAccess.file_exists(packed) or not FileAccess.file_exists(source) or FileAccess.get_file_as_bytes(source) != FileAccess.get_file_as_bytes(packed):
+			printerr("Missing or outdated table: " + table)
+			quit(1)
+			return
+	var notices: FileAccess = FileAccess.open(args[2], FileAccess.WRITE)
+	if notices == null:
+		quit(1)
+		return
+	notices.store_line(Engine.get_license_text())
+	notices.store_line("\nThird-party notices\n")
+	for component: Dictionary in Engine.get_copyright_info():
+		notices.store_line(str(component.name))
+		for part: Dictionary in component.parts:
+			for line: String in part.copyright:
+				notices.store_line(line)
+			notices.store_line(str(part.license))
+		notices.store_line("")
+	var licenses: Dictionary = Engine.get_license_info()
+	for title: String in licenses:
+		notices.store_line(title + "\n" + str(licenses[title]) + "\n")
+	notices.close()
+	print("PACK_CHECK_PASS")
+	quit(0)

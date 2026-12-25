@@ -78,6 +78,12 @@ func _refresh_dock_ui() -> void:
 		_btn_herb.text = "已拾取止血草药篓" if got else "调查溪边红布条 · 拾取药篓"
 
 
+func _spawn_cell(unit_id: String, fallback: Vector2i) -> Vector2i:
+	var spawns: Dictionary = DataLoader.maps.get("qixi_bamboo", {}).get("battle", {}).get("spawns", {})
+	var cell: Array = spawns.get(unit_id, [])
+	return Vector2i(int(cell[0]), int(cell[1])) if cell.size() == 2 else fallback
+
+
 func start_ferry_battle(route: String) -> void:
 	_in_battle = true
 	_battle_route = route
@@ -103,16 +109,16 @@ func start_ferry_battle(route: String) -> void:
 	_unit_actors.clear()
 
 	# 严格按 docs/03_序章_雁回渡.md 坐标与时钟布阵（首轮集气均从 0 开始，每步 +10，达 1000 行动）
-	_add_unit("mc_shen", GameState.player_name, "player", Vector2i(4, 4), 120, 120, 60, 60, 0)
+	_add_unit("mc_shen", GameState.player_name, "player", _spawn_cell("mc_shen", Vector2i(4, 4)), 120, 120, 60, 60, 0)
 	var ally_id: String = "ally_su" if route == "rescue" else "ally_lu"
 	var ally_name: String = "苏晚晴" if route == "rescue" else "陆铮"
 	_add_unit("ally", ally_name, "ally", Vector2i(4, 5), 100, 100, 50, 50, 0, ally_id)
 	if route == "rescue":
 		_add_unit("npc_ajiu", "阿九", "escort", Vector2i(2, 4), 60, 60, 30, 30, 0)
 
-	_add_unit("enemy_bearer", "押匣人", "enemy", Vector2i(9, 4), 140, 140, 60, 60, 0)
-	_add_unit("enemy_hook", "钩手", "enemy", Vector2i(7, 5), 75, 75, 40, 40, 0)
-	_add_unit("enemy_crossbow", "弩手", "enemy", Vector2i(10, 3), 65, 65, 30, 30, 0)
+	_add_unit("enemy_bearer", "押匣人", "enemy", _spawn_cell("enemy_bearer", Vector2i(9, 4)), 140, 140, 60, 60, 0)
+	_add_unit("enemy_hook", "钩手", "enemy", _spawn_cell("enemy_hook", Vector2i(7, 5)), 75, 75, 40, 40, 0)
+	_add_unit("enemy_crossbow", "弩手", "enemy", _spawn_cell("enemy_crossbow", Vector2i(10, 3)), 65, 65, 30, 30, 0)
 
 	_refresh_battle_visuals()
 	var clue_hint: String = "【已识别押匣人身份】" if bool(GameState.flags.get("umbrella_clue", false)) else ""
@@ -564,8 +570,8 @@ func _build_environment() -> void:
 	camera = Camera3D.new()
 	camera.fov = 40.0
 	camera.position = Vector3(0.0, 12.6, 13.8)
-	camera.look_at(Vector3(0.0, 0.0, 0.3), Vector3.UP)
 	add_child(camera)
+	camera.look_at(Vector3(0.0, 0.0, 0.3), Vector3.UP)
 
 
 func _build_dock_scene() -> void:
@@ -825,7 +831,9 @@ func _build_ui() -> void:
 	_btn_reload_auto = Button.new()
 	_btn_reload_auto.text = "回到选船前自动档"
 	_btn_reload_auto.pressed.connect(func() -> void:
-		GameState.load_slot(GameState.AUTO_PRE_FERRY_SLOT)
+		if not GameState.load_slot(GameState.AUTO_PRE_FERRY_SLOT).ok:
+			EventBus.toast_requested.emit("渡前存档读取失败，可重试当前战斗。")
+			return
 		_in_battle = false
 		_battle_root.visible = false
 		_battle_ui.visible = false

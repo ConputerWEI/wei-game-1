@@ -145,6 +145,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _input_locked:
 		return
 	if event.is_action_pressed("interact") and not _nearest_interactable.is_empty():
+		get_viewport().set_input_as_handled()
 		_trigger_interaction(_nearest_interactable)
 
 
@@ -201,7 +202,7 @@ func _trigger_interaction(entry: Dictionary) -> void:
 			if GameState.quest_stage == "inn_delivered":
 				_play_event("e04_ambush_jade")
 			elif GameState.quest_stage == "start" or GameState.quest_stage == "letter_received":
-				_say("陈伯", "“清尘，清晨早街有点不对劲，送完信快回驿站找我。”")
+				_say("陈伯", "“%s，清晨早街有点不对劲，送完信快回驿站找我。”" % GameState.player_name)
 			elif bool(GameState.flags.get("chen_awake", false)):
 				EventBus.dialogue_requested.emit(DataLoader.get_dialogue("e04_chen_awake_note", GameState.get_dialogue_vars()))
 			else:

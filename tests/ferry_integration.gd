@@ -1,0 +1,156 @@
+extends SceneTree
+
+## Run with tools/test_godot.py so no personal save slots are touched.
+var failures: Array[String] = []
+var gs: Node
+var dl: Node
+
+
+func _init() -> void:
+	call_deferred("_run")
+
+
+func check(value: bool, detail: String) -> void:
+	if not value:
+		failures.append(detail)
+		printerr("FAIL " + detail)
+
+
+func _run() -> void:
+	if not str(ProjectSettings.get_setting("application/config/name")).begins_with("wei_test_"):
+		printerr("Use tools/test_godot.py to isolate saves.")
+		quit(2)
+		return
+	gs = root.get_node("GameState")
+	dl = root.get_node("DataLoader")
+	check(dl.data_source == "generated_json", "must load the generated index")
+	for table: String in ["martial_arts", "npcs", "meridians", "dialogues", "quests", "items", "maps"]:
+		var expected: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://generated/data/" + table + ".json"))
+		check(dl.get(table) == expected, "loaded table differs from JSON: " + table)
+	await _check_town_input()
+	for route: String in ["rescue", "ledger"]:
+		for side: bool in [false, true]:
+			_run_route(route, side)
+	# Only in the isolated project. Hide a table and verify all seven fall back together.
+	var path: String = "res://generated/data/items.json"
+	check(DirAccess.rename_absolute(path, path + ".off") == OK, "hide items table")
+	dl._load_or_fallback()
+	check(dl.data_source == "fallback_embedded" and dl.quests.is_empty(), "partial data labeled generated")
+	check(DirAccess.rename_absolute(path + ".off", path) == OK, "restore items table")
+	dl._load_or_fallback()
+	check(dl.data_source == "generated_json", "restore all tables")
+	if failures.is_empty():
+		print("FERRY_INTEGRATION_PASS")
+	quit(0 if failures.is_empty() else 1)
+
+
+func _check_town_input() -> void:
+	var main: Node = load("res://world/main.tscn").instantiate()
+	root.add_child(main)
+	main._title_overlay.visible = false
+	main._set_active_scene_locked(false)
+	await physics_frame
+	await physics_frame
+	var event: InputEventAction = InputEventAction.new()
+	event.action = "interact"
+	event.pressed = true
+	root.push_input(event)
+	check(gs.quest_stage == "letter_received" and main._dlg_panel.visible, "E opens dialogue")
+	check(main._dlg_index == 0, "interaction skipped the first line")
+	main._open_save_modal()
+	check(not main._save_modal.visible, "do not open menus during dialogue")
+	main.free()
+
+
+func _run_route(route: String, side: bool) -> void:
+	var context: String = "%s side=%s " % [route, side]
+	gs.reset_new_game("江小雨")
+	check(not gs.choose_ferry_route(route).ok, context + "cannot skip introduction")
+	for event: String in ["e01_letter_pickup", "e02_inn_delivery", "e03_umbrella_clue", "e04_ambush_jade"]:
+		var result: Dictionary = gs.submit_scene_event(event)
+		check(result.ok and not result.dialogue_ids.is_empty(), context + event)
+	var dlg: Dictionary = dl.get_dialogue("e02_inn_delivery", gs.get_dialogue_vars())
+	check("江小雨" in str(dlg.lines) and "{player_name}" not in str(dlg.lines), context + "rename")
+	if side:
+		for event: String in ["q_herb_ask", "q_herb_collect", "q_herb_turnin", "q_spear_collect", "q_spear_turnin"]:
+			check(gs.submit_scene_event(event).ok, context + event)
+		check(gs.flags.chen_awake, context + "herb quest")
+	gs.current_map = "qixi_bamboo"
+	# Block the temporary file with a directory. The choice must be retryable.
+	var temp_path: String = "user://saves/auto_pre_ferry.json.tmp"
+	check(DirAccess.make_dir_recursive_absolute(temp_path) == OK, context + "inject write failure")
+	var failed: Dictionary = gs.choose_ferry_route(route)
+	check(not failed.ok and failed.get("error_code") == "AUTO_SAVE_FAILED", context + "autosave failure")
+	check(gs.quest_stage == "ambush_done" and gs.ferry_choice.is_empty(), context + "no choice committed")
+	check(DirAccess.remove_absolute(temp_path) == OK, context + "restore writes")
+	var chosen: Dictionary = gs.choose_ferry_route(route)
+	check(chosen.ok and chosen.auto_save_result.ok, context + "autosave")
+	check(not gs.choose_ferry_route(route).ok, context + "duplicate choice")
+	var battle: Node = load("res://world/qixi_bamboo.tscn").instantiate()
+	root.add_child(battle)
+	check(battle._in_battle, context + "scene entry")
+	check(not gs.save_slot("slot_1").ok, context + "cannot overwrite slot during combat")
+	check(not battle._is_walkable(Vector2i(6, 5)) and battle._is_walkable(Vector2i(6, 4)), context + "crossing")
+	var before: String = JSON.stringify(battle._units)
+	gs.request_mode_toggle()
+	gs.request_mode_toggle()
+	check(before == JSON.stringify(battle._units), context + "mode toggle changed units")
+	# Exercise the real grid, damage, AI, gong clock and win/lose callback.
+	if route == "ledger":
+		for turn: int in range(16):
+			if battle._battle_over:
+				break
+			battle._finish_active_turn(battle._get_unit(battle._active_unit_id))
+		check(battle._battle_over and gs.quest_stage == "ferry_chosen", context + "timeout")
+		check(gs.cultivation_points == 0 and not gs.request_turn_in().ok, context + "failed fight paid rewards")
+		battle._btn_retry.pressed.emit()
+	var hero_turn: int = 0
+	for turn: int in range(16):
+		if battle._battle_over:
+			break
+		var active: Dictionary = battle._get_unit(battle._active_unit_id)
+		if active.is_empty():
+			break
+		if active.id == "mc_shen":
+			hero_turn += 1
+			if route == "ledger":
+				if hero_turn == 1:
+					battle._on_grid_cell_clicked(Vector2i(7, 4))
+				elif hero_turn == 2:
+					battle._on_grid_cell_clicked(Vector2i(8, 4))
+				if hero_turn >= 2:
+					battle._selected_skill = "koumen"
+					battle._on_grid_cell_clicked(Vector2i(9, 4))
+					continue
+		elif route == "rescue":
+			battle._selected_skill = "heal"
+			battle._on_grid_cell_clicked(Vector2i(2, 4))
+			continue
+		battle._finish_active_turn(active)
+	check(battle._battle_over and gs.quest_stage == "battle_won", context + "battle " + str(battle._hud_log.text))
+	if route == "rescue":
+		check(battle._gong_count == 4 and battle._get_unit("npc_ajiu").hp > 0, context + "escort")
+	battle.free()
+	gs.current_map = "qixi_town"
+	var turn_in: Dictionary = gs.request_turn_in()
+	check(turn_in.get("reward_name") == dl.items[dl.get_ferry_route(route).reward].name, context + "item name")
+	check(turn_in.ok and gs.request_turn_in().get("already_claimed", false), context + "turn in")
+	check(gs.cultivation_points == 1, context + "grant once")
+	var is_rescue: bool = route == "rescue"
+	check(gs.clue_unlocked == ("wudang_cipher" if is_rescue else "luoyang_rubbing"), context + "clue")
+	check(gs.inventory.has("item_chipped_bowl") == is_rescue and gs.inventory.has("item_luoyang_rubbing") != is_rescue, context + "rewards")
+	for actor: String in ["ally_su", "ally_lu"]:
+		check(gs.invite_companion(actor).ok == (side or actor == chosen.ally_id), context + actor)
+	check(gs.unlock_meridian_node("mer_atk_1").ok and not gs.unlock_meridian_node("mer_atk_1").ok, context + "meridians")
+	var slot: String = "verify_" + route
+	check(gs.save_slot(slot).ok, context + "manual save")
+	check(gs.load_slot("auto_pre_ferry").ok and gs.quest_stage == "ambush_done" and gs.ferry_choice == "", context + "load auto")
+	check(gs.load_slot(slot).ok and gs.quest_stage == "reported" and gs.ferry_choice == route, context + "load manual")
+	check(gs.get_scene_props().ajiu_in_inn == is_rescue, context + "inn props")
+	var broken: Dictionary = gs.serialize_state()
+	broken.player_name = "错误存档"
+	broken.flags.erase("q_herb_done")
+	var file: FileAccess = FileAccess.open("user://saves/invalid.json", FileAccess.WRITE)
+	file.store_string(JSON.stringify(broken))
+	file.close()
+	check(not gs.load_slot("invalid").ok and gs.player_name == "江小雨", context + "reject incomplete save")

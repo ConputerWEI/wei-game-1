@@ -1,0 +1,47 @@
+"""Run the real Godot project with temporary app data, never a player's save slots."""
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
+import uuid
+
+if __package__:
+    from .sync_data import ROOT, sync
+else:
+    from sync_data import ROOT, sync
+
+
+def run():
+    godot = os.getenv('GODOT') or shutil.which('godot') or '/Applications/Godot.app/Contents/MacOS/Godot'
+    with tempfile.TemporaryDirectory(prefix='wei_game_') as directory:
+        base = Path(directory)
+        game = shutil.copytree(ROOT / 'game', base / 'game',
+                               ignore=shutil.ignore_patterns('.godot', 'generated'))
+        sync(target=game / 'generated' / 'data')
+        project = game / 'project.godot'
+        cfg = project.read_text(encoding='utf8')
+        # config/name fixes the user:// namespace even if the OS ignores HOME.
+        prefix = 'wei_test_' + uuid.uuid4().hex
+        cfg = '\n'.join(f'config/name="{prefix}"' if l.startswith('config/name=') else l
+                        for l in cfg.splitlines())
+        if prefix not in cfg or 'config/use_custom_user_dir=true' in cfg:
+            raise RuntimeError("Cannot isolate test saves.")
+        project.write_text(cfg+'\n', encoding='utf8')
+        env = dict(os.environ, HOME=directory, XDG_DATA_HOME=directory,
+                   APPDATA=directory, LOCALAPPDATA=directory)
+        def invoke(args, marker=None):
+            cmd = [godot, '--headless', '--path', str(game), *args]
+            result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    timeout=60, encoding='utf8', errors='replace')
+            if result.returncode or 'ERROR:' in result.stdout or (marker and marker not in result.stdout):
+                raise SystemExit(result.stdout[-5000:] + f'\nFailed: {args}')
+            print(marker or 'OK ' + ' '.join(args))
+        invoke(['--editor', '--quit'])
+        invoke(['--quit-after', '8'])
+        invoke(['--script', str(ROOT / 'tests/godot_smoke_slice1a.gd')], 'SMOKE_SLICE1A_PASS')
+        invoke(['--script', str(ROOT / 'tests/ferry_integration.gd')], 'FERRY_INTEGRATION_PASS')
+
+
+if __name__ == '__main__':
+    run()
