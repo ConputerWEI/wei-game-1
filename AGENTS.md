@@ -1,6 +1,6 @@
 # AGENTS.md — 双 Agent 协同开发规范（Antigravity & Codex）
 
-**根据用户最新分工，反重力 X（Antigravity）主导开发，Codex 配合。** 反重力 X 统筹版本范围、技术方案、任务拆分、集成和合入。Codex 提建议、复核接口并承接双方约定的模块，变更范围前先与主导方协调。用户的明确决定优先。
+**根据用户最新分工，Antigravity主导开发，Codex 配合。** Antigravity 统筹版本范围、技术方案、任务拆分、集成和合入。Codex 提建议、复核接口并承接双方约定的模块，变更范围前先与主导方协调。用户的明确决定优先。
 
 双方共用本文件。以仓库根目录为起点，按下列顺序同步工作。
 
@@ -80,7 +80,7 @@
 | 核心战斗数学、状态机、存档序列化、无渲染纯逻辑模块与单元测试 | Codex | `game/core/`、`game/combat/`、`tests/` |
 | 批量 JSON 内容生成（武学、NPC、道具、经脉、对话树） | Codex（按 GDD 与 Schema） | `data/martial_arts/`、`data/npcs/`、`data/items/`、`data/quests/` |
 
-> **接口分工**　反重力 X 负责 `project.godot`、单例注册、场景脚本与输入。Codex 负责 `game/core/`、`game/systems/`、`game/combat/` 和数据定义。选船、战斗、结算、读档的交接格式见[技术方案第三节](docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md)。
+> **接口分工**　Antigravity 负责 `project.godot`、单例注册、场景脚本与输入。Codex 负责 `game/core/`、`game/systems/`、`game/combat/` 和数据定义。选船、战斗、结算、读档的交接格式见[技术方案第三节](docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md)。
 
 > **协作关键**：核心逻辑（伤害公式、ATB 集气、经脉加成、好感度/请教判定）必须保持为**无渲染依赖的纯函数/纯类**，确保 Codex 可在无 GUI 的终端环境下通过自动化测试验证正确性。
 
