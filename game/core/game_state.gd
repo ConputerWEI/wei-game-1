@@ -4,7 +4,14 @@ extends Node
 ## 接口严格对齐 docs/02_TECH_ARCHITECTURE_技术架构与语言选型.md 第三节 与 docs/04_序章演出清单.md 第五节。
 ## 后续 Codex 在 T1-07 强化存档校验、迁移或状态机时，可保持以下公开方法签名不变。
 
-const SAVE_SCHEMA_VERSION: int = 1
+const Training = preload("res://systems/companion_training.gd")
+const Gifts = preload("res://systems/companion_gifts.gd")
+const TRAINING_DEFAULTS := {
+	"gifted_ally_lu": false, "gifted_ally_su": false,
+	"spar_won_ally_lu": false, "spar_won_ally_su": false,
+	"taught_ally_lu_skill_hengjianglan": false, "taught_ally_su_skill_xudengzhen": false
+}
+const SAVE_SCHEMA_VERSION: int = 2
 const SAVE_DIR: String = "user://saves"
 const AUTO_PRE_FERRY_SLOT: String = "auto_pre_ferry"
 
@@ -56,6 +63,7 @@ func reset_new_game(custom_name: String = "沈清尘") -> void:
 		"battle_reward_claimed": false,
 		"turn_in_claimed": false
 	}
+	flags.merge(TRAINING_DEFAULTS)
 	affection = {
 		"ally_su": 40,
 		"ally_lu": 40,
@@ -156,6 +164,7 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 				flags["q_herb_done"] = true
 				flags["chen_awake"] = true
 				_erase_item("item_herb_basket")
+				_add_item_once("item_needle_case")
 				var aff_res: Dictionary = _grant_affection("ally_su", 40)
 				result["affection_delta"] = [aff_res]
 				result["dialogue_ids"] = ["q_herb_turnin", "e04_chen_awake_note"]
@@ -163,12 +172,12 @@ func submit_scene_event(event_id: String, _payload: Dictionary = {}) -> Dictiona
 			if not bool(flags["q_spear_collected"]) and not bool(flags["q_spear_done"]):
 				flags["q_spear_collected"] = true
 				_add_item_once("item_repaired_spear")
+				_add_item_once("item_spear_tassel")
 				result["dialogue_ids"] = ["q_spear_collect"]
 		"q_spear_turnin":
 			if bool(flags["q_spear_collected"]) and not bool(flags["q_spear_done"]):
 				flags["q_spear_done"] = true
 				_erase_item("item_repaired_spear")
-				_learn_skill_once("skill_hengjianglan")
 				var aff_lu: Dictionary = _grant_affection("ally_lu", 40)
 				result["affection_delta"] = [aff_lu]
 				result["dialogue_ids"] = ["q_spear_turnin"]
@@ -313,6 +322,71 @@ func reset_meridians() -> Dictionary:
 	return {"ok": true, "refunded": refund, "cultivation_points": cultivation_points}
 
 
+## Training exchanges live only in this scene. Keep win and teaching flags in saves.
+func _training_state() -> Dictionary:
+	return {"flags": flags, "quest_stage": quest_stage, "affection": affection,
+		"learned_skills": learned_skills, "player_name": player_name, "inventory": inventory}
+
+
+func observe_companion(actor_id: String) -> Dictionary:
+	return Training.observe(actor_id, _training_state(), DataLoader.npcs, DataLoader.martial_arts)
+
+
+func _can_train_here(actor_id: String) -> bool:
+	return current_map == "qixi_town" and (quest_stage == "reported" or
+		(quest_stage == "ambush_done" and actor_id == "ally_lu"))
+
+
+func _can_gift_here(actor_id: String) -> bool:
+	return _can_train_here(actor_id) and (actor_id != "ally_lu" or flags.q_spear_done)
+
+
+func available_gifts(actor_id: String) -> Array[Dictionary]:
+	if not _can_gift_here(actor_id):
+		return []
+	return Gifts.list_giftable_items(actor_id, _training_state(), DataLoader.items)
+
+
+func give_gift(actor_id: String, item_id: String) -> Dictionary:
+	if not _can_gift_here(actor_id):
+		return {"ok": false, "error_code": "GIFT_UNAVAILABLE"}
+	var result := Gifts.give_gift(actor_id, item_id, _training_state(), DataLoader.items, DataLoader.npcs)
+	if result.ok:
+		_erase_item(result.state_delta.remove_item)
+		flags.merge(result.state_delta.flags, true)
+		_grant_affection(actor_id, result.affection_delta)
+		EventBus.state_changed.emit()
+	return result
+
+
+func begin_training(actor_id: String) -> Dictionary:
+	if not _can_train_here(actor_id):
+		return {"ok": false, "error_code": "TRAINING_UNAVAILABLE"}
+	return Training.start_spar(actor_id, _training_state(), DataLoader.npcs, DataLoader.martial_arts)
+
+
+func play_training_move(session: Dictionary, action: String) -> Dictionary:
+	var actor_id := str(session.get("companion_id", ""))
+	if not _can_train_here(actor_id) or not Training.can_spar(actor_id, _training_state()).ok:
+		return {"ok": false, "error_code": "TRAINING_UNAVAILABLE"}
+	var result := Training.step_spar(session, action, DataLoader.martial_arts)
+	if result.ok and result.session.finished and result.session.first_win:
+		flags.merge(result.session.state_delta.flags, true)
+		EventBus.state_changed.emit()
+	return result
+
+
+func request_lesson(actor_id: String) -> Dictionary:
+	if not _can_train_here(actor_id):
+		return {"ok": false, "error_code": "TRAINING_UNAVAILABLE"}
+	var result := Training.attempt_teach(actor_id, _training_state(), DataLoader.martial_arts)
+	if result.ok and not result.already_learned:
+		flags.merge(result.state_delta.flags, true)
+		_learn_skill_once(result.state_delta.learn_skill)
+		EventBus.state_changed.emit()
+	return result
+
+
 func invite_companion(actor_id: String) -> Dictionary:
 	if actor_id != "ally_su" and actor_id != "ally_lu":
 		return {"ok": false, "error_code": "NOT_INVITABLE"}
@@ -371,6 +445,10 @@ func save_slot(slot_id: String) -> Dictionary:
 	var final_path: String = "%s/%s.json" % [SAVE_DIR, slot_id]
 	var tmp_path: String = final_path + ".tmp"
 	var bak_path: String = final_path + ".bak"
+	if FileAccess.file_exists(final_path):
+		var old: Variant = JSON.parse_string(FileAccess.get_file_as_string(final_path))
+		if old is Dictionary and typeof(old.get("schema_version")) in [TYPE_INT, TYPE_FLOAT] and old.schema_version > SAVE_SCHEMA_VERSION:
+			return {"ok": false, "slot_id": slot_id, "error_code": "NEWER_SCHEMA_UNSUPPORTED"}
 	var payload_json: String = JSON.stringify(serialize_state(), "\t")
 
 	var tmp_file: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
@@ -447,6 +525,16 @@ func load_slot(slot_id: String) -> Dictionary:
 	if file_version > SAVE_SCHEMA_VERSION:
 		return {"ok": false, "slot_id": slot_id, "error_code": "NEWER_SCHEMA_UNSUPPORTED"}
 
+	# Version 1 granted the spear move on delivery. Preserve the move without inventing a duel.
+	if data.schema_version == 1 and data.get("flags") is Dictionary:
+		data.flags.merge(TRAINING_DEFAULTS)
+		if data.get("inventory") is Array:
+			for key: String in ["q_spear_collected", "q_herb_done"]:
+				var item_id := "item_spear_tassel" if key == "q_spear_collected" else "item_needle_case"
+				var companion := "ally_lu" if key == "q_spear_collected" else "ally_su"
+				if data.flags.get(key, false) == true and not data.flags["gifted_" + companion] and item_id not in data.inventory:
+					data.inventory.append(item_id)
+		data.schema_version = SAVE_SCHEMA_VERSION
 	# JSON 数值解析为 float。先检查整个快照，再替换内存，避免损坏的存档沿用上一局状态。
 	if data.schema_version != SAVE_SCHEMA_VERSION or not _valid_snapshot(data):
 		return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_CORRUPTED"}

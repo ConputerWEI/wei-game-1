@@ -61,10 +61,18 @@
     "dialogues": [
       "q_herb_ask",
       "q_herb_collect",
-      "q_herb_turnin"
+      "q_herb_turnin",
+      "practice_su_before",
+      "practice_su_need",
+      "practice_su_win",
+      "practice_su_loss",
+      "practice_su_learn",
+      "practice_su_known",
+      "practice_su_gift"
     ],
     "items": [
-      "item_herb_basket"
+      "item_herb_basket",
+      "item_needle_case"
     ],
     "actor": "npc_xu",
     "location": "qixi_town"
@@ -74,10 +82,19 @@
     "name": "还一杆枪",
     "dialogues": [
       "q_spear_collect",
-      "q_spear_turnin"
+      "q_spear_turnin",
+      "practice_lu_ready",
+      "practice_lu_need",
+      "practice_lu_before",
+      "practice_lu_win",
+      "practice_lu_loss",
+      "practice_lu_learn",
+      "practice_lu_known",
+      "practice_lu_gift"
     ],
     "items": [
-      "item_repaired_spear"
+      "item_repaired_spear",
+      "item_spear_tassel"
     ],
     "actor": "npc_zhou",
     "location": "qixi_town"

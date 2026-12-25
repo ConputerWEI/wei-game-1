@@ -102,7 +102,15 @@ func footprint(shape: String, center: Vector2i, radius: int, facing: Vector2i = 
 				var half := depth if shape == "fan" else 0
 				for side: int in range(-half, half + 1):
 					var cell := mid + across * side
-					if walkable(cell):
+					if not walkable(cell):
+						continue
+					var visible := true
+					for d: int in range(1, depth) if shape == "fan" else []:
+						var offset := roundi(float(side * d) / depth)
+						if not walkable(center + facing * d + across * offset):
+							visible = false
+							break
+					if visible:
 						cells.append(cell)
 		"cross":
 			cells.append(center)

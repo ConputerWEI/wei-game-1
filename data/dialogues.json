@@ -239,7 +239,8 @@
     "speaker_name": "许郎中",
     "lines": [
       "还好，红布条没叫雨冲走。搭把手，把这盏灯举高些。",
-      "许郎中把药篓挂回原处。床脚那只攥了半日的手，终于松开了。"
+      "许郎中把药篓挂回原处。床脚那只攥了半日的手，终于松开了。",
+      "“收着这只竹针筒。那位苏姑娘过河时揣了一袖子针，连个装针的都没带。”"
     ]
   },
   "q_spear_collect": {
@@ -247,7 +248,8 @@
     "speaker_name": "周铁匠",
     "lines": [
       "见着那个腰里别短刀的陆铮，替我把这杆枪捎给他。",
-      "枪杆上那七道豁口，是他不许我磨的。可别说我老周偷工。"
+      "枪杆上那七道豁口，是他不许我磨的。可别说我老周偷工。",
+      "“这绺红缨是另给你的。他肯不肯再往枪头上系东西，你自己问他。”"
     ]
   },
   "q_spear_turnin": {
@@ -255,8 +257,117 @@
     "speaker_name": "陆铮",
     "lines": [
       "陆铮从枪尖一路摸到枪尾。在第七道缺口上，拇指停了一下。",
-      "“还好，都在。来，{player_name}，搭个手。枪横过来，别急着往前递。”",
-      "“枪尾往下一沉，桥面便窄了三尺。好，这就是‘横江拦’。”"
+      "“还好，都在。那年走镖，我靠这七道口子记着落在后头的人。”",
+      "“{player_name}，想试试枪？咱们过上六招。你若能站稳了，我就教你拦这一江水。”"
+    ]
+  },
+  "practice_lu_ready": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "“看我脚下。枪杆有七道豁口，能站住脚的地方可只有一处。”"
+    ]
+  },
+  "practice_lu_need": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "“周铁匠替我修着一杆旧枪。没它在手，可没法教你横江拦。”"
+    ]
+  },
+  "practice_lu_before": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "“架子摆得好看，不见得就能拦船。先同我过六招，看看你下盘扎得稳不稳。”"
+    ]
+  },
+  "practice_lu_win": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "“好。刚才那一记，你若再往前送半寸，我就得下河捞靴子了。”"
+    ]
+  },
+  "practice_lu_loss": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "“别盯枪尖，瞧我的肩。第二招和第五招都重，守住了再找我的背门。”"
+    ]
+  },
+  "practice_lu_learn": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "“来，搭个手。枪横过来，别急着往前递。枪尾往下一沉，桥面便窄了三尺。”",
+      "习得「横江拦」。在渡口用普攻指向直线两格外的敌人，枪路畅通时可出招并击退一格。"
+    ]
+  },
+  "practice_lu_known": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "“那杆枪你已使得顺手。下一回过桥，我便放心把身后交给你了。”"
+    ]
+  },
+  "practice_su_before": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "“拿一根线拴在我腕上。六招之内，若能叫这根线松下来，我便教你认穴。”"
+    ]
+  },
+  "practice_su_need": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "“还记得溪边那条红布吗？许郎中正等那一篓止血草。先去医馆看看，再来找我。”"
+    ]
+  },
+  "practice_su_win": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "“松了。你见我腕子一颤，手上便收了力。好，学医的人要知道几时收手。”"
+    ]
+  },
+  "practice_su_loss": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "“这根线还绷着呢。等我第二招抬腕调息，你便以叩门截住我，第三招记得守。”"
+    ]
+  },
+  "practice_su_learn": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "“手给我。你摸到自己那一下脉跳了么？等它再跳，手指就松开。阿九那晚，我等了好久。”",
+      "习得「续灯针」。主角可用续灯针为三格内的同伴或阿九补气血。"
+    ]
+  },
+  "practice_su_known": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "“记得我说过的么？莫急着出针，先等那一下脉跳。”"
+    ]
+  },
+  "practice_lu_gift": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "陆铮拆下两根红线，穿过第七道豁口，系了个小结。",
+      "“从前夜里赶路，走在最后的人，得在枪上系盏灯。有这点红，白日里也认得我了。”"
+    ]
+  },
+  "practice_su_gift": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "苏晚晴把针一根根收进竹筒，留了一根别在袖口。",
+      "“这根不能收。上回在渡口，光是解开药囊的死结，就耽误了两口气。”"
     ]
   }
 }

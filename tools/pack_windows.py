@@ -13,6 +13,17 @@ else:
     from sync_data import ROOT, sync
 
 
+def verify_windows_exe(exe: Path):
+    with exe.open("rb") as stream:
+        if stream.read(2) != b"MZ":
+            raise ValueError("Missing Windows executable header")
+        stream.seek(60)
+        stream.seek(struct.unpack("<I", stream.read(4))[0])
+        if stream.read(6) != b"PE\0\0\x64\x86":
+            raise ValueError("Not a Windows x86_64 executable")
+
+
+
 def run():
     godot = os.getenv("GODOT") or shutil.which("godot") or "/Applications/Godot.app/Contents/MacOS/Godot"
     out = ROOT / "builds/codex"
@@ -35,13 +46,7 @@ def run():
 
         check(project, "--editor", "--quit")
         check(project, "--export-release", "Windows Desktop", exe)
-        with exe.open("rb") as stream:
-            if stream.read(2) != b"MZ":
-                raise ValueError("Missing Windows executable header")
-            stream.seek(60)
-            stream.seek(struct.unpack("<I", stream.read(4))[0])
-            if stream.read(6) != b"PE\0\0\x64\x86":
-                raise ValueError("Not a Windows x86_64 executable")
+        verify_windows_exe(exe)
 
         empty = base / "empty"
         empty.mkdir()

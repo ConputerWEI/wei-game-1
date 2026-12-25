@@ -156,9 +156,9 @@ func _run_all() -> void:
 	gs.call("load_slot", "auto_pre_ferry")
 	gs.call("choose_ferry_route", "ledger")
 	bamboo.call("start_ferry_battle", "ledger")
-	bamboo.set("_sim_steps", 400)
-	bamboo.set("_gong_count", 3)
-	bamboo.set("_gong_pending", true)
+	bamboo._clock.set("sim_steps", 400)
+	bamboo._clock.set("gong_count", 3)
+	bamboo._clock.set("gong_pending", true)
 	u_mc = bamboo.call("_get_unit", "mc_shen")
 	var u_ally: Dictionary = bamboo.call("_get_unit", "ally")
 	u_bearer = bamboo.call("_get_unit", "enemy_bearer")
@@ -174,14 +174,14 @@ func _run_all() -> void:
 	u_bearer["posture"] = 31
 	bamboo.call("_execute_skill_on", u_mc, u_bearer, "koumen")
 	_assert(int(u_bearer["posture"]) == 1, "F04 剩 1 架势样例数值不符")
-	_assert(int(bamboo.get("_gong_count")) == 4, "F04 第 4 声梆响未按边界敲响")
+	_assert(int(bamboo._clock.get("gong_count")) == 4, "F04 第 4 声梆响未按边界敲响")
 	_assert(bool(bamboo.get("_battle_over")), "F04 剩 1 架势未在第四声判负")
 	_assert(str(gs.get("quest_stage")) == "ferry_chosen", "F04 失败不应推进任务阶段")
 
 	bamboo.call("start_ferry_battle", "ledger")
-	bamboo.set("_sim_steps", 400)
-	bamboo.set("_gong_count", 3)
-	bamboo.set("_gong_pending", true)
+	bamboo._clock.set("sim_steps", 400)
+	bamboo._clock.set("gong_count", 3)
+	bamboo._clock.set("gong_pending", true)
 	u_mc = bamboo.call("_get_unit", "mc_shen")
 	u_ally = bamboo.call("_get_unit", "ally")
 	u_bearer = bamboo.call("_get_unit", "enemy_bearer")
@@ -197,7 +197,7 @@ func _run_all() -> void:
 	u_bearer["posture"] = 30
 	bamboo.call("_execute_skill_on", u_mc, u_bearer, "koumen")
 	_assert(bool(bamboo.get("_battle_over")), "F04 恰好破防未判胜")
-	_assert(int(bamboo.get("_gong_count")) == 3, "F04 应先破防胜利再响第 4 声梆")
+	_assert(int(bamboo._clock.get("gong_count")) == 3, "F04 应先破防胜利再响第 4 声梆")
 	_assert(str(gs.get("quest_stage")) == "battle_won", "F04 恰好破防未写入 battle_won")
 
 	# 8d. F06：请求切换模式在 990 集气下保留进度且 request_mode 同态不反转
@@ -208,10 +208,10 @@ func _run_all() -> void:
 	bamboo.call("start_ferry_battle", "rescue")
 	u_mc = bamboo.call("_get_unit", "mc_shen")
 	u_mc["atb"] = 990
-	bamboo.set("_gong_count", 2)
+	bamboo._clock.set("gong_count", 2)
 	gs.call("request_mode", "TURN_BASED")
 	_assert(int(u_mc["atb"]) == 990, "F06 切换模式后集气 990 丢失")
-	_assert(int(bamboo.get("_gong_count")) == 2, "F06 切换模式后梆声计数变化")
+	_assert(int(bamboo._clock.get("gong_count")) == 2, "F06 切换模式后梆声计数变化")
 
 	bamboo.queue_free()
 

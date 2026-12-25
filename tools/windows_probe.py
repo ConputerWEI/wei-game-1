@@ -7,8 +7,10 @@ import tempfile
 import uuid
 
 if __package__:
+    from .pack_windows import verify_windows_exe
     from .sync_data import ROOT, sync
 else:
+    from pack_windows import verify_windows_exe
     from sync_data import ROOT, sync
 
 
@@ -31,7 +33,7 @@ def build():
         if name not in cfg or "probe.tscn" not in cfg or "config/use_custom_user_dir=true" in cfg:
             raise ValueError("QA build requires an isolated project and probe entry point")
         project.write_text(cfg + "\n", encoding="utf8")
-        for script in ("windows_probe.gd", "ferry_scenarios.gd"):
+        for script in ("windows_probe.gd", "ferry_scenarios.gd", "town_scenarios.gd"):
             shutil.copyfile(ROOT / "tests" / script, game / script)
         (game / "probe.tscn").write_text(
             '[gd_scene load_steps=2 format=3]\n\n'
@@ -54,6 +56,7 @@ def build():
 
         check(game, ["--editor", "--quit"])
         check(game, ["--export-release", "Windows Desktop", pack.with_suffix(".exe")])
+        verify_windows_exe(pack.with_suffix(".exe"))
         empty = work / "empty"
         empty.mkdir()
         (empty / "project.godot").write_text("config_version=5\n", encoding="utf8")

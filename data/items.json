@@ -22,5 +22,13 @@
   "item_luoyang_rubbing": {
     "id": "item_luoyang_rubbing",
     "name": "洛阳票号拓印"
+  },
+  "item_needle_case": {
+    "id": "item_needle_case",
+    "name": "竹针筒"
+  },
+  "item_spear_tassel": {
+    "id": "item_spear_tassel",
+    "name": "红缨"
   }
 }

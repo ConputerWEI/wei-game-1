@@ -8,7 +8,7 @@ func _init() -> void:
 func _run() -> void:
 	var suite := preload("ferry_scenarios.gd").new()
 	await suite.run(root)
-	if not suite.failures.is_empty() or suite.runs != 8 or suite.dialogues != 8 or not suite.tactics_done:
+	if not suite.failures.is_empty() or suite.runs != 8 or suite.dialogues != 8 or not suite.tactics_done or not suite.training_done:
 		quit(1)
 		return
 	var dl: Node = suite.dl

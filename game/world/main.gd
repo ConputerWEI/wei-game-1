@@ -80,7 +80,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_toast("已读取槽位 1")
 		else:
 			_show_toast("槽位 1 为空或损坏")
-	elif event.is_action_pressed("interact") and _dlg_panel.visible and _dlg_choices.is_empty():
+	elif event.is_action_pressed("interact") and _dlg_panel.visible:
+		get_viewport().set_input_as_handled()
 		_advance_dialogue()
 
 
@@ -177,6 +178,7 @@ func _render_dialogue_line() -> void:
 	_dlg_speaker.text = _dlg_speakers[_dlg_index]
 	_dlg_text.text = _dlg_lines[_dlg_index]
 	for child: Node in _dlg_btn_box.get_children():
+		_dlg_btn_box.remove_child(child)
 		child.queue_free()
 
 	if _dlg_index < _dlg_lines.size() - 1:

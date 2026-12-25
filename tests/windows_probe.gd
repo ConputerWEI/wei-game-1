@@ -17,15 +17,20 @@ func _verify() -> void:
 	var state := window.get_node("GameState")
 	var restart := FileAccess.file_exists("user://previous_pass")
 	if restart:
+		suite.check(state.load_slot("training").ok and state.flags.spar_won_ally_lu and state.flags.spar_won_ally_su and "skill_hengjianglan" in state.learned_skills and "skill_xudengzhen" in state.learned_skills, "restart training")
 		for route: String in ["rescue", "ledger"]:
 			suite.check(state.load_slot("verify_" + route).ok and state.ferry_choice == route
 				and state.player_name == "江小雨" and state.quest_stage == "reported", "restart " + route)
 		suite.check(state.load_slot("auto_pre_ferry").ok and state.ferry_choice == "", "restart auto")
 	state.reset_new_game()
+	var town := preload("town_scenarios.gd").new()
+	await town.run(window)
+	suite.check(town.completed and town.checks >= 34 and town.failures == 0, "town input or projection failed")
+	suite.failures.append_array(town.failure_messages)
 	await suite.run(window)
-	var passed := suite.failures.is_empty() and suite.runs == 8 and suite.dialogues == 8 and suite.tactics_done
-	var msg := "%s | %s | battles %d/8 | dialogs %d/8 | %s" % [
-		"QA_PASS" if passed else "QA_FAIL", environment, suite.runs, suite.dialogues,
+	var passed := suite.failures.is_empty() and suite.runs == 8 and suite.dialogues == 8 and suite.tactics_done and suite.training_done
+	var msg := "%s | %s | town %d | battles %d/8 | dialogs %d/8 | training %s | %s" % [
+		"QA_PASS" if passed else "QA_FAIL", environment, town.checks, suite.runs, suite.dialogues, str(suite.training_done),
 		"restart checked" if restart else "first launch"]
 	if not suite.failures.is_empty():
 		msg += " | " + suite.failures[0]
@@ -39,7 +44,13 @@ func _verify() -> void:
 			file.close()
 	print(msg)
 	window.title = msg
-	if DisplayServer.get_name() == "headless":
+	var report := FileAccess.open("user://qa_report.txt", FileAccess.WRITE)
+	if report:
+		report.store_line(msg)
+		for failure: String in suite.failures:
+			report.store_line(failure)
+		report.close()
+	if not passed or DisplayServer.get_name() == "headless":
 		tree.quit(0 if passed else 1)
 		return
 	state.reset_new_game()

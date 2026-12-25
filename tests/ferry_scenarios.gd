@@ -4,6 +4,7 @@ var root: Window
 var runs := 0
 var dialogues := 0
 var tactics_done := false
+var training_done := false
 
 ## Run with tools/test_godot.py so no personal save slots are touched.
 var failures: Array[String] = []
@@ -31,6 +32,7 @@ func run(window: Window) -> void:
 		check(dl.get(table) == expected, "loaded table differs from JSON: " + table)
 	await _check_town_input()
 	_check_tactics()
+	_check_training()
 	gs.reset_new_game()
 	for route: String in ["rescue", "ledger"]:
 		for herb: bool in [false, true]:
@@ -39,22 +41,24 @@ func run(window: Window) -> void:
 		for side: bool in [false, true]:
 			for live: bool in [false, true]:
 				_run_route(route, side, live)
-	check(runs == 8 and dialogues == 8 and tactics_done, "scenario count")
+	check(runs == 8 and dialogues == 8 and tactics_done and training_done, "scenario count")
 
 
 func _check_town_input() -> void:
 	var main: Node = load("res://world/main.tscn").instantiate()
 	root.add_child(main)
-	main._title_overlay.visible = false
-	main._set_active_scene_locked(false)
+	check(_press_button(main._title_overlay, "踏入青溪镇") and main._hud_bar.visible, "start game")
 	await root.get_tree().physics_frame
 	await root.get_tree().physics_frame
-	var event: InputEventAction = InputEventAction.new()
-	event.action = "interact"
+	var event := InputEventKey.new()
+	event.physical_keycode = KEY_E
 	event.pressed = true
 	root.push_input(event)
 	check(gs.quest_stage == "letter_received" and main._dlg_panel.visible, "E opens dialogue")
 	check(main._dlg_index == 0, "interaction skipped the first line")
+	event.physical_keycode = KEY_SPACE
+	root.push_input(event)
+	check(main._dlg_index == 1 and main._dlg_panel.visible, "space advances one line")
 	main._open_save_modal()
 	check(not main._save_modal.visible, "do not open menus during dialogue")
 	main._close_dialogue()
@@ -105,7 +109,7 @@ func _run_route(route: String, side: bool, live: bool) -> void:
 		for turn: int in range(16):
 			if battle._battle_over:
 				break
-			battle._finish_active_turn(battle._get_unit(battle._active_unit_id))
+			battle._finish_active_turn(battle._get_unit(battle._clock.active_unit_id))
 		check(battle._battle_over and gs.quest_stage == "ferry_chosen", context + "timeout")
 		check(gs.cultivation_points == 0 and not gs.request_turn_in().ok, context + "failed fight paid rewards")
 		battle._btn_retry.pressed.emit()
@@ -119,28 +123,28 @@ func _run_route(route: String, side: bool, live: bool) -> void:
 		battle._finish_active_turn(battle._get_unit("mc_shen"))
 		root.push_input(tab)
 		battle._process(0.01)
-		check(battle._active_unit_id == "ally", context + "no stall returning to turns")
+		check(battle._clock.active_unit_id == "ally", context + "no stall returning to turns")
 		battle.start_ferry_battle(route)
-		battle._active_unit_id = ""
-		battle._gong_pending = false
-		battle._sim_steps = 99
+		battle._clock.active_unit_id = ""
+		battle._clock.gong_pending = false
+		battle._clock.sim_steps = 99
 		for unit: Dictionary in battle._units:
 			if unit.team != "escort":
 				unit.atb = 990
 		root.push_input(tab)
 		battle._process(0.09)
-		check(battle._active_unit_id == "mc_shen" and battle._sim_steps == 100 and battle._gong_count == 0, context + "990 + 10")
+		check(battle._clock.active_unit_id == "mc_shen" and battle._clock.sim_steps == 100 and battle._clock.gong_count == 0, context + "990 + 10")
 	var hero_turn: int = 0
 	for turn: int in range(16):
 		if battle._battle_over:
 			break
-		if live and battle._active_unit_id.is_empty():
+		if live and battle._clock.active_unit_id.is_empty():
 			battle._process(0.09)
 			if battle._battle_over:
 				break
 		if live:
-			check(battle._active_unit_id == "mc_shen", context + "companion should use AI")
-		var active: Dictionary = battle._get_unit(battle._active_unit_id)
+			check(battle._clock.active_unit_id == "mc_shen", context + "companion should use AI")
+		var active: Dictionary = battle._get_unit(battle._clock.active_unit_id)
 		if active.is_empty():
 			break
 		if active.id == "mc_shen":
@@ -161,7 +165,7 @@ func _run_route(route: String, side: bool, live: bool) -> void:
 		battle._finish_active_turn(active)
 	check(battle._battle_over and gs.quest_stage == "battle_won", context + "battle " + str(battle._hud_log.text))
 	if route == "rescue":
-		check(battle._gong_count == 4 and battle._get_unit("npc_ajiu").hp > 0, context + "escort")
+		check(battle._clock.gong_count == 4 and battle._get_unit("npc_ajiu").hp > 0, context + "escort")
 		if live:
 			check(battle._get_unit("npc_ajiu").hp == 40, context + "Su healed escort before last shot")
 	battle.free()
@@ -282,7 +286,7 @@ func _check_tactics() -> void:
 	var courier: Dictionary = battle._get_unit("npc_ajiu")
 	courier.hp = 20
 	battle._execute_skill_on(hero, courier, "heal")
-	check(courier.hp == 20 and battle._active_unit_id == "mc_shen", "non-medic cannot heal")
+	check(courier.hp == 20 and battle._clock.active_unit_id == "mc_shen", "non-medic cannot heal")
 	hero.cell = Vector2i(7, 4)
 	hook.cell = Vector2i(8, 4)
 	battle._execute_skill_on(hero, hook, "boyu")
@@ -305,13 +309,130 @@ func _check_tactics() -> void:
 	check(courier.hp == 20, "no map-wide healing")
 	battle._run_enemy_turn(hook)
 	check(hook.cell == Vector2i(5,6), "cross through the lower ford")
+	courier.hp = courier.max_hp
+	hero.hp = 5
+	battle._run_ally_ai(ally)
+	check(hero.hp == 30, "Su heals injured hero when courier is healthy")
 	battle.start_ferry_battle("ledger")
 	ally = battle._get_unit("ally")
 	carrier = battle._get_unit("enemy_bearer")
 	battle._run_ally_ai(ally)
-	check(ally.cell != Vector2i(4,5) and carrier.posture == 60, "Lu closes the gap first")
+	check(ally.cell == Vector2i(6,6) and carrier.posture == 60, "Lu closes the gap first")
 	for action: int in range(2):
 		battle._run_ally_ai(ally)
 	check(carrier.posture < 60 and carrier.hp < 140, "Lu can flank with his own blade")
+	battle.start_ferry_battle("ledger")
+	battle._finish_active_turn(battle._get_unit("mc_shen"))
+	ally = battle._get_unit("ally")
+	carrier = battle._get_unit("enemy_bearer")
+	ally.cell = Vector2i(8,4)
+	battle._execute_skill_on(ally, carrier, "attack")
+	check(carrier.posture == 38 and carrier.hp == 112, "Lu uses his blade in manual mode")
 	battle.free()
 	tactics_done = true
+
+
+func _choose(main: Node, label: String) -> void:
+	for line: int in range(main._dlg_lines.size()):
+		if main._dlg_index + 1 >= main._dlg_lines.size():
+			break
+		var event := InputEventAction.new()
+		event.action = "interact"
+		event.pressed = true
+		root.push_input(event)
+	check(_press_button(main._dlg_btn_box, label), "choice " + label + " after " + main._dlg_text.text)
+
+
+func _check_training() -> void:
+	gs.reset_new_game("江小雨")
+	var main: Node = load("res://world/main.tscn").instantiate()
+	root.add_child(main)
+	check(_press_button(main._title_overlay, "踏入青溪镇"), "start training playthrough")
+	var town: Node = main._current_scene
+	for event: String in ["e01_letter_pickup", "e02_inn_delivery", "e04_ambush_jade"]:
+		check(gs.submit_scene_event(event).ok, event)
+	check(not gs.begin_training("ally_lu").ok, "no spear before delivery")
+	check(not gs.begin_training("ally_su").ok, "no training before meeting Su")
+	gs.submit_scene_event("q_spear_collect")
+	check(gs.available_gifts("ally_lu").is_empty() and not gs.give_gift("ally_lu", "item_spear_tassel").ok, "gift needs returned spear")
+	check(not gs.give_gift("ally_lu", "item_repaired_spear").ok and "item_repaired_spear" in gs.inventory, "protect old spear")
+	town._trigger_interaction({"id": "ally_lu"})
+	check(gs.flags.q_spear_done and "skill_hengjianglan" not in gs.learned_skills, "no automatic lesson")
+	_choose(main, "赠予红缨")
+	check(gs.flags.gifted_ally_lu and gs.affection.ally_lu == 90 and "item_spear_tassel" not in gs.inventory, "Lu gift")
+	check(not gs.give_gift("ally_lu", "item_spear_tassel").ok, "no gift farming")
+	_choose(main, "观察")
+	check("横江拦" in main._dlg_text.text, "Lu observation")
+	_choose(main, "请教")
+	check("skill_hengjianglan" not in gs.learned_skills, "no lesson before win")
+	var before: Dictionary = gs.affection.duplicate()
+	_choose(main, "切磋")
+	_choose(main, "收招")
+	check(not gs.flags.spar_won_ally_lu and gs.affection == before, "yield is safe")
+	_choose(main, "切磋")
+	for move: String in ["叩门", "守势", "叩门", "拨雨", "守势", "拨雨"]:
+		_choose(main, move)
+		if gs.flags.spar_won_ally_lu:
+			break
+	check(gs.flags.spar_won_ally_lu and gs.affection == before, "Lu training victory")
+	_choose(main, "请教")
+	check(gs.flags.taught_ally_lu_skill_hengjianglan, "Lu teaches")
+	_choose(main, "请教")
+	check(gs.learned_skills.count("skill_hengjianglan") == 1, "learn once")
+	_choose(main, "告辞")
+	check(not main._dlg_panel.visible, "leave training")
+	check(gs.choose_ferry_route("rescue").ok, "ferry with spear")
+	check(not gs.begin_training("ally_lu").ok, "no combat training")
+	var battle: Node = load("res://world/qixi_bamboo.tscn").instantiate()
+	root.add_child(battle)
+	var hero: Dictionary = battle._get_unit("mc_shen")
+	var carrier: Dictionary = battle._get_unit("enemy_bearer")
+	var hook: Dictionary = battle._get_unit("enemy_hook")
+	hero.cell = Vector2i(7,4)
+	hero.facing = Vector2i.LEFT
+	hook.cell = Vector2i(8,4)
+	battle._on_grid_cell_clicked(carrier.cell)
+	check(carrier.hp == 140 and battle._clock.active_unit_id == "mc_shen", "no spear through unit")
+	hook.cell = Vector2i(7,5)
+	battle._on_grid_cell_clicked(carrier.cell)
+	check(carrier.hp < 140 and carrier.cell == Vector2i(10,4) and hero.facing == Vector2i.RIGHT, "two-tile spear and push")
+	battle.free()
+	gs.complete_ferry_battle("rescue", true)
+	check(gs.request_turn_in().ok, "return to Su")
+	for event: String in ["q_herb_ask", "q_herb_collect", "q_herb_turnin"]:
+		gs.submit_scene_event(event)
+	check(not gs.give_gift("ally_lu", "item_needle_case").ok and "item_needle_case" in gs.inventory, "keep unsuitable gift")
+	town._trigger_interaction({"id": "ally_su"})
+	_choose(main, "赠予竹针筒")
+	check(gs.affection.ally_su == 100 and "item_needle_case" not in gs.inventory, "Su gift capped")
+	_choose(main, "切磋")
+	for move: String in ["叩门", "叩门", "守势", "拨雨", "叩门", "拨雨"]:
+		_choose(main, move)
+		if gs.flags.spar_won_ally_su:
+			break
+	check(gs.flags.spar_won_ally_su, "Su training victory")
+	_choose(main, "请教")
+	check(gs.flags.taught_ally_su_skill_xudengzhen and "skill_xudengzhen" in gs.learned_skills, "Su teaches")
+	_choose(main, "告辞")
+	main.free()
+	check(gs.save_slot("training").ok, "save training")
+	gs.reset_new_game()
+	check(gs.load_slot("training").ok and gs.flags.spar_won_ally_lu and gs.flags.spar_won_ally_su, "load victories")
+	check(gs.flags.gifted_ally_lu and gs.flags.gifted_ally_su and gs.available_gifts("ally_lu").is_empty(), "persist gifts")
+	var legacy: Dictionary = gs.serialize_state()
+	legacy.schema_version = 1
+	for flag: String in gs.TRAINING_DEFAULTS:
+		legacy.flags.erase(flag)
+	legacy.learned_skills.erase("skill_xudengzhen")
+	var file := FileAccess.open("user://saves/legacy.json", FileAccess.WRITE)
+	file.store_string(JSON.stringify(legacy))
+	file.close()
+	check(gs.load_slot("legacy").ok and not gs.flags.spar_won_ally_lu, "migrate without fictitious win")
+	check("item_spear_tassel" in gs.inventory and "item_needle_case" in gs.inventory, "legacy gift availability")
+	check(gs.request_lesson("ally_lu").get("already_learned", false) and "skill_xudengzhen" not in gs.learned_skills, "retain legacy spear only")
+	legacy.schema_version = 99
+	file = FileAccess.open("user://saves/future.json", FileAccess.WRITE)
+	file.store_string(JSON.stringify(legacy))
+	file.close()
+	check(not gs.load_slot("future").ok and not gs.save_slot("future").ok, "protect newer saves")
+	training_done = true

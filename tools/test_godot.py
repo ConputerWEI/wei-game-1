@@ -33,14 +33,16 @@ def run():
         def invoke(args, marker=None):
             cmd = [godot, '--headless', '--path', str(game), *args]
             result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    timeout=60, encoding='utf8', errors='replace')
+                                    timeout=180, encoding='utf8', errors='replace')
             if result.returncode or 'ERROR:' in result.stdout or (marker and marker not in result.stdout):
                 raise SystemExit(result.stdout[-5000:] + f'\nFailed: {args}')
             print(marker or 'OK ' + ' '.join(args))
         invoke(['--editor', '--quit'])
         invoke(['--quit-after', '8'])
-        invoke(['--script', str(ROOT / 'tests/combat_rules.gd')], 'COMBAT_RULES_PASS')
+        for name in ('combat_rules', 'combat_controller', 'companion_training', 'companion_gifts'):
+            invoke(['--script', str(ROOT / f'tests/{name}.gd')], name.upper() + '_PASS')
         invoke(['--script', str(ROOT / 'tests/godot_smoke_slice1a.gd')], 'SMOKE_SLICE1A_PASS')
+        invoke(['--script', str(ROOT / 'tests/town_visibility.gd')], 'TOWN_VISIBILITY_PASS')
         invoke(['--script', str(ROOT / 'tests/ferry_integration.gd')], 'FERRY_INTEGRATION_PASS')
 
 

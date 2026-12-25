@@ -12,8 +12,14 @@ const MUTED_TEXT: Color = Color(0.76, 0.71, 0.62, 1.0)
 const VERMILION: Color = Color(0.68, 0.21, 0.17, 1.0)
 
 
+# All nameplates and themes share one read-only fallback chain across scene changes.
+static var _shared_cjk_font: SystemFont
+
+
 static func create_cjk_font() -> SystemFont:
-	var font: SystemFont = SystemFont.new()
+	if _shared_cjk_font != null:
+		return _shared_cjk_font
+	var font := SystemFont.new()
 	font.font_names = PackedStringArray([
 		"Microsoft YaHei",
 		"PingFang SC",
@@ -25,6 +31,7 @@ static func create_cjk_font() -> SystemFont:
 	])
 	font.allow_system_fallback = true
 	font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	_shared_cjk_font = font
 	return font
 
 

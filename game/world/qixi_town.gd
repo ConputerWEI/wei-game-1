@@ -16,6 +16,8 @@ var _props: Dictionary = {}
 var _nearest_interactable: Dictionary = {}
 var _input_locked: bool = false
 var _prompt_label: Label
+var _sign_labels: Array[Label3D] = []
+const GATE_SPAWN := Vector3(-9.6, 0.0, 2.3)
 
 
 func _ready() -> void:
@@ -44,7 +46,7 @@ func place_player_at(spawn_id: String) -> void:
 		"east_gate":
 			player_body.position = Vector3(11.0, 0.0, 2.0)
 		_:
-			player_body.position = Vector3(-11.0, 0.0, 2.5)
+			player_body.position = GATE_SPAWN
 
 
 func refresh_from_state() -> void:
@@ -105,7 +107,7 @@ func refresh_from_state() -> void:
 	var su_node: Hd2dActor = _actors["ally_su"]
 	if GameState.quest_stage in ["battle_won", "reported"]:
 		su_node.visible = true
-		su_node.position = Vector3(-2.8, 0.0, -1.0) if GameState.ferry_choice == "rescue" else Vector3(3.4, 0.0, 6.1)
+		su_node.position = Vector3(-2.8, 0.0, -1.0) if GameState.ferry_choice == "rescue" else Vector3(5.2, 0.0, 5.2)
 	else:
 		su_node.visible = false
 
@@ -139,6 +141,37 @@ func _physics_process(delta: float) -> void:
 		camera.look_at(player_body.position + Vector3(0.0, 0.8, -0.4), Vector3.UP)
 
 	_update_nearest_interactable()
+	_update_scene_text()
+
+
+# Keep billboards entirely inside the playable area, away from the HUD and prompt.
+func _update_scene_text() -> void:
+	var size := get_viewport().get_visible_rect().size
+	var area := Rect2(Vector2(12, size.y * 0.10), Vector2(size.x - 24, size.y * 0.77))
+	for label: Label3D in _sign_labels:
+		label.visible = _fits_screen(label, area)
+	var player_tag := player_actor.name_label
+	var player_center := camera.unproject_position(player_tag.global_position)
+	var hide_player_tag := false
+	for actor: Hd2dActor in _actors.values():
+		if not actor.visible:
+			continue
+		actor.name_label.visible = _fits_screen(actor.name_label, area)
+		var head := camera.unproject_position(actor.global_position + Vector3.UP * 1.15)
+		var diff := (head - player_center).abs()
+		if diff.x < size.y * (0.05 + 0.014 * player_tag.text.length()) and diff.y < size.y * 0.09:
+			hide_player_tag = true
+	player_tag.visible = not hide_player_tag
+
+
+func _fits_screen(label: Label3D, area: Rect2) -> bool:
+	var center := label.global_position
+	if camera.is_position_behind(center):
+		return false
+	var span := label.pixel_size * (label.font_size * label.text.length() + 2 * label.outline_size)
+	var height := label.pixel_size * (label.font_size + 2 * label.outline_size)
+	var bounds := camera.global_basis * Vector3(span, height, 0) * 0.5
+	return area.has_point(camera.unproject_position(center - bounds)) and area.has_point(camera.unproject_position(center + bounds))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -193,7 +226,7 @@ func _trigger_interaction(entry: Dictionary) -> void:
 				_play_event("e09_town_report")
 			else:
 				_say("陶掌柜", "“早街刚开了火，{player_name}吃点热的还是先办正事？”".replace("{player_name}", GameState.player_name))
-		"umbrella_stall":
+		"clue_umbrella", "umbrella_stall":
 			if GameState.quest_stage in ["inn_delivered", "ambush_done", "ferry_chosen"]:
 				_play_event("e03_umbrella_clue")
 			else:
@@ -226,6 +259,8 @@ func _trigger_interaction(entry: Dictionary) -> void:
 				_play_event("q_spear_turnin")
 			elif _play_ferry_return("lu"):
 				return
+			elif GameState.quest_stage == "ambush_done" and DataLoader.data_source == "generated_json":
+				_training_line("ally_lu", "ready" if GameState.flags.q_spear_done else "need")
 			elif int(GameState.affection.get("ally_lu", 40)) >= 80:
 				_say("陆铮", "“随时听候差遣！在【队伍/经脉】里就能正式邀我同行。”")
 			else:
@@ -263,8 +298,85 @@ func _play_ferry_return(who: String) -> bool:
 	var ids: Array[String] = [key]
 	if int(GameState.affection.get("ally_" + who, 0)) >= 80:
 		ids.append("e09_invite_" + who)
-	EventBus.dialogue_requested.emit({"dialogue_ids": ids})
+	EventBus.dialogue_requested.emit({"dialogue_ids": ids, "choices": _practice_choices("ally_" + who)})
 	return true
+
+
+func _practice_choices(actor_id: String) -> Array:
+	var options: Array = [
+		{"label": "观察", "action": _observe.bind(actor_id)},
+		{"label": "切磋", "action": _spar.bind(actor_id)},
+		{"label": "请教", "action": _lesson.bind(actor_id)}
+	]
+	for gift: Dictionary in GameState.available_gifts(actor_id):
+		options.append({"label": "赠予" + str(gift.name), "action": _give.bind(actor_id, gift.item_id)})
+	options.append({"label": "告辞"})
+	return options
+
+
+func _give(actor_id: String, item_id: String) -> void:
+	var result := GameState.give_gift(actor_id, item_id)
+	if result.ok:
+		_training_line(actor_id, "gift")
+
+
+func _training_line(actor_id: String, key: String) -> void:
+	var block := DataLoader.get_dialogue("practice_" + actor_id.trim_prefix("ally_") + "_" + key, GameState.get_dialogue_vars())
+	block.choices = _practice_choices(actor_id)
+	EventBus.dialogue_requested.emit(block)
+
+
+func _observe(actor_id: String) -> void:
+	var info := GameState.observe_companion(actor_id)
+	if not info.ok:
+		return
+	var status := "已习得" if info.already_learned else ("切磋已胜" if info.spar_won else "尚未取胜")
+	var summary := "%s · %s　好感 %d　%s（%s，需好感 %d）" % [info.title, info.name, info.affection, info.teach_skill_name, status, info.min_teach_affection]
+	EventBus.dialogue_requested.emit({"speaker_name": "观察", "lines": [summary + "\n" + info.observe_hint],
+		"choices": _practice_choices(actor_id)})
+
+
+func _lesson(actor_id: String) -> void:
+	var lesson := GameState.request_lesson(actor_id)
+	if lesson.ok:
+		_training_line(actor_id, "known" if lesson.already_learned else "learn")
+	elif lesson.error_code == "SPAR_WIN_REQUIRED":
+		_training_line(actor_id, "before")
+	else:
+		_training_line(actor_id, "need")
+
+
+func _spar(actor_id: String) -> void:
+	var result := GameState.begin_training(actor_id)
+	if not result.ok:
+		_training_line(actor_id, "need")
+		return
+	_training_round(result.session)
+
+
+func _training_round(session: Dictionary) -> void:
+	if session.finished:
+		_training_line(session.companion_id, session.outcome)
+		return
+	var actions := {"attack": "普攻", "guard": "守势", "yield": "收招"}
+	var choices: Array[Dictionary] = []
+	for action: String in session.available_actions:
+		var label: String = DataLoader.martial_arts[action].name if DataLoader.martial_arts.has(action) else actions[action]
+		choices.append({"label": label, "action": _practice_move.bind(session, action)})
+	var player: Dictionary = session.player
+	var other: Dictionary = session.opponent
+	var status := "我方气血 %d　架势 %d　　%s气血 %d　架势 %d" % [player.hp, player.posture, other.name, other.hp, other.posture]
+	var clue: String = {"front": "", "flank": "　侧身有隙", "back": "　背门大开"}[other.exposed]
+	var intent := "来招　%s%s" % [session.next_opponent_intent, clue]
+	var previous := "六招内击倒对手或余血占比更高即胜。破防可打断来招。" if session.round == 1 else str(session.log.back())
+	EventBus.dialogue_requested.emit({"speaker_name": "切磋　%d / %d" % [session.round, session.max_rounds],
+		"lines": [status + "\n" + previous + "\n" + intent], "choices": choices})
+
+
+func _practice_move(session: Dictionary, action: String) -> void:
+	var result := GameState.play_training_move(session, action)
+	if result.ok:
+		_training_round(result.session)
 
 
 func _play_event(event_id: String) -> void:
@@ -276,7 +388,10 @@ func _play_event(event_id: String) -> void:
 		elif event_id == "e04_ambush_jade":
 			ids.append("e04_escort")
 	if not ids.is_empty():
-		EventBus.dialogue_requested.emit({"dialogue_ids": ids})
+		var payload := {"dialogue_ids": ids}
+		if event_id == "q_spear_turnin" and DataLoader.data_source == "generated_json" and GameState.quest_stage in ["ambush_done", "reported"]:
+			payload.choices = _practice_choices("ally_lu")
+		EventBus.dialogue_requested.emit(payload)
 
 
 func _say(speaker: String, text: String) -> void:
@@ -314,13 +429,13 @@ func _build_environment() -> void:
 
 	camera = Camera3D.new()
 	camera.fov = 38.0
-	camera.position = Vector3(-11.0, 8.6, 13.9)
+	camera.position = GATE_SPAWN + Vector3(0, 8.6, 11.4)
 	add_child(camera)
 
 
 func _build_ground_and_buildings() -> void:
 	# 主地面（青石板长街 + 外围草坪）
-	var lawn: MeshInstance3D = _make_box(Vector3(44.0, 0.2, 26.0), Vector3(0.0, -0.15, 2.0), Color(0.24, 0.36, 0.22), "grass")
+	var lawn: MeshInstance3D = _make_box(Vector3(54.0, 0.2, 38.0), Vector3(0.0, -0.15, 2.0), Color(0.24, 0.36, 0.22), "grass")
 	add_child(lawn)
 	var street: MeshInstance3D = _make_box(Vector3(31.0, 0.22, 6.4), Vector3(0.0, -0.10, 1.5), Color(0.60, 0.57, 0.52), "cobble")
 	add_child(street)
@@ -333,12 +448,15 @@ func _build_ground_and_buildings() -> void:
 	# 镇外驿站（东偏北）
 	add_child(_make_building("镇外驿站", Vector3(7.4, 0.0, -4.8), Vector3(5.6, 3.1, 3.8), Color(0.40, 0.35, 0.30), Color(0.24, 0.22, 0.20)))
 
+	# 南街的两座前景屋顶退到摊位后方，避免整条街上的人被挡住。
+	for x: float in [-6.2, 2.5]:
+		add_child(_make_box(Vector3(6, 0.20, 6.6), Vector3(x, -0.1, 8.0), Color(0.52, 0.51, 0.45), "cobble"))
 	# 许氏医馆（南侧偏东）
-	add_child(_make_building("许氏医馆", Vector3(2.2, 0.0, 8.6), Vector3(5.4, 3.0, 3.6), Color(0.48, 0.44, 0.36), Color(0.20, 0.30, 0.26)))
+	add_child(_make_building("许氏医馆", Vector3(2.2, 0.0, 13.8), Vector3(5.4, 3.0, 3.6), Color(0.48, 0.44, 0.36), Color(0.20, 0.30, 0.26)))
 
 	# 周氏铁匠铺（西偏南）
-	add_child(_make_building("周氏铁匠铺", Vector3(-6.2, 0.0, 7.8), Vector3(5.0, 2.8, 3.5), Color(0.32, 0.28, 0.25), Color(0.18, 0.16, 0.15)))
-	_add_lantern(Vector3(-6.2, 1.4, 5.8), Color(1.0, 0.42, 0.14))
+	add_child(_make_building("周氏铁匠铺", Vector3(-6.2, 0.0, 13.1), Vector3(5.0, 2.8, 3.5), Color(0.32, 0.28, 0.25), Color(0.18, 0.16, 0.15)))
+	_add_lantern(Vector3(-7.7, 1.4, 5.8), Color(1.0, 0.42, 0.14))
 
 	# 镇口牌坊（西）与出镇口路牌（东）
 	add_child(_make_signpost("镇口", Vector3(-13.2, 0.0, 1.4)))
@@ -368,13 +486,13 @@ func _build_ground_and_buildings() -> void:
 	add_child(_props["rubbing"])
 
 	# 几株竹子点缀
-	for pos: Vector3 in [Vector3(-12.5, 0, -4.5), Vector3(-10.2, 0, 6.8), Vector3(11.6, 0, -3.8), Vector3(11.8, 0, 6.6)]:
+	for pos: Vector3 in [Vector3(-12.5, 0, -4.5), Vector3(-14.8, 0, 6.8), Vector3(11.6, 0, -3.8), Vector3(11.8, 0, 6.6)]:
 		add_child(_make_bamboo_cluster(pos))
 
 
 func _build_player() -> void:
 	player_body = CharacterBody3D.new()
-	player_body.position = Vector3(-11.0, 0.0, 2.5)
+	player_body.position = GATE_SPAWN
 	var col: CollisionShape3D = CollisionShape3D.new()
 	var cap: CapsuleShape3D = CapsuleShape3D.new()
 	cap.radius = 0.42
@@ -414,6 +532,8 @@ func _build_prompt_hud() -> void:
 	add_child(layer)
 	_prompt_label = Label.new()
 	_prompt_label.theme = WuxiaTheme.create_theme()
+	_prompt_label.add_theme_color_override("font_outline_color", Color(0.08, 0.08, 0.06))
+	_prompt_label.add_theme_constant_override("outline_size", 6)
 	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt_label.anchor_left = 0.5
 	_prompt_label.anchor_right = 0.5
@@ -455,9 +575,13 @@ func _make_building(title: String, pos: Vector3, size: Vector3, wall_color: Colo
 	lbl.outline_size = 8
 	lbl.pixel_size = 0.011
 	lbl.position = Vector3(0.0, size.y + 1.2, size.z * 0.5 + 0.1)
+	if pos.z > 0.0:
+		# The entrance is on the north wall of the southern shops.
+		lbl.position = Vector3(0.0, size.y + 0.7, -size.z * 0.5 - 0.6)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.modulate = WuxiaTheme.GOLD_BRIGHT
 	root.add_child(lbl)
+	_sign_labels.append(lbl)
 	return root
 
 
@@ -475,6 +599,7 @@ func _make_signpost(title: String, pos: Vector3) -> Node3D:
 	lbl.position = Vector3(0.0, 2.25, 0.0)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	root.add_child(lbl)
+	_sign_labels.append(lbl)
 	return root
 
 

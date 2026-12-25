@@ -56,6 +56,7 @@ func _init() -> void:
 	check(hill.path(Vector2i.ONE, Vector2i(3,1), {}, 0, 2).size() == 2, "leap")
 	check(board.footprint("single", center, 0) == [center], "single")
 	check(board.footprint("line", Vector2i(4,5), 4) == [Vector2i(5,5)], "line stops")
+	check(Vector2i(7,5) not in board.footprint("fan", Vector2i(4,5), 3), "fan stops at obstacles")
 	check(board.footprint("fan", center, 2, Vector2i.LEFT).size() == 8, "fan")
 	check(board.footprint("cross", Vector2i.ONE, 1).size() == 3, "corner")
 	check(board.footprint("ring", center, 1).size() == 8, "surround")
