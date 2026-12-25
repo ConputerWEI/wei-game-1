@@ -13,6 +13,9 @@ const BEATS := {
 	"e05_pole": [0], "e05_lu": [1], "e05_answer": [0],
 	"e05_su": [1], "e05_ajiu": [0], "e05_oar": [1]
 }
+const Ink := preload("res://ui/ink.gd")
+const Scroll := preload("res://ui/scroll.gd")
+signal advance
 const GOLD := Color("#efcd88")
 var role := ""
 var speaker := Label.new()
@@ -21,15 +24,17 @@ var buttons := HBoxContainer.new()
 var portrait := Sprite2D.new()
 var _beat: Tween
 var _left := 0.0
+var selection := 0
+var deciding := false
 
 
 func _ready() -> void:
-	anchor_left = 0.02
-	anchor_right = 0.98
+	anchor_left = 0.0
+	anchor_right = 1.0
 	anchor_top = 1.0
 	anchor_bottom = 1.0
-	offset_top = -258
-	offset_bottom = -18
+	offset_top = -284
+	offset_bottom = 0
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	var content := Control.new()
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -38,35 +43,38 @@ func _ready() -> void:
 	portrait.hframes = 3
 	portrait.vframes = 3
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	portrait.position = Vector2(223, 62)
-	portrait.scale = Vector2.ONE * 0.92
+	portrait.position = Vector2(268, 74)
+	portrait.scale = Vector2.ONE * 1.16
 	var ink := ShaderMaterial.new()
 	ink.shader = preload("res://world/portrait.gdshader")
 	portrait.material = ink
-	var serif := WuxiaTheme.serif_font()
+	var serif := WuxiaTheme.title_font()
 	speaker.add_theme_font_override("font", serif)
 	speaker.add_theme_color_override("font_color", GOLD)
 	speaker.add_theme_font_size_override("font_size", 36)
 	speaker.add_theme_constant_override("outline_size", 2)
 	content.add_child(speaker)
-	speaker.position.y = 21
+	speaker.position.y = 8
+	speaker.mouse_filter = MOUSE_FILTER_IGNORE
+	words.mouse_filter = MOUSE_FILTER_IGNORE
+	words.add_theme_font_override("font",WuxiaTheme.serif_font())
 	words.add_theme_color_override("font_color", Color("#fff5dc"))
-	words.add_theme_font_size_override("font_size", 28)
-	words.add_theme_constant_override("line_spacing", 7)
+	words.add_theme_font_size_override("font_size", 33)
+	words.add_theme_constant_override("line_spacing", 6)
 	words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(words)
 	words.anchor_right = 1.0
-	words.offset_right = -60.0
-	words.offset_top = 82
-	words.offset_bottom = 176
+	words.offset_right = -125.0
+	words.offset_top = 86
+	words.offset_bottom = 216
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 14)
 	content.add_child(buttons)
 	buttons.anchor_right = 1.0
 	buttons.offset_left = 42
-	buttons.offset_right = -41
-	buttons.offset_top = 169
-	buttons.offset_bottom = 220
+	buttons.offset_right = -82
+	buttons.offset_top = 199
+	buttons.offset_bottom = 259
 
 
 func _draw() -> void:
@@ -74,35 +82,83 @@ func _draw() -> void:
 		return
 	var w := size.x
 	var h := size.y
-	# 烟墨底、薄金边。远山由静态折线组成，换说话人时才重画。
-	draw_rect(Rect2(0, 0, w, h), Color("#241913f3"))
-	var wash := Color("#5739238c")
-	draw_polygon(PackedVector2Array([Vector2(0,0), Vector2(w,0), Vector2(w,h), Vector2(0,h)]),
-			PackedColorArray([wash, Color("#48322051"), Color("#1d1611b8"), Color("#140e0aaa")]))
-	for j in 3:
-		var ridge := PackedVector2Array()
-		for i in 88:
-			var x := w * i / 87.0
-			var y := h - (0.08 + pow(x/w, 5)) * (72 - j*15 + 22*sin(i*0.74+j*2.6) + 9*cos(1.73*i+j))
-			ridge.append(Vector2(x, y))
-		ridge.append(Vector2(w,h))
-		ridge.append(Vector2(0,h))
-		draw_colored_polygon(ridge, [Color("#916f4739"),Color("#936f4736"),Color("#180e09ae")][j])
-	draw_rect(Rect2(0, 0, w, h), Color("#b99654b0"), false, 2)
-	draw_line(Vector2(12,7),Vector2(w-12,7),Color("#ddb26d66"))
-	draw_line(Vector2(12,h-7),Vector2(w-12,h-7),Color("#ddb26d66"))
-	for at: Vector2 in [Vector2(13,13),Vector2(w-13,13),Vector2(13,h-13),Vector2(w-13,h-13)]:
-		var xdir := 1 if at.x < w*0.5 else -1
-		var ydir := 1 if at.y < h*0.5 else -1
-		draw_polyline(PackedVector2Array([at+Vector2(0,24*ydir), at, at+Vector2(42*xdir,0)]), GOLD, 2)
-		draw_rect(Rect2(at + Vector2(6*xdir,6*ydir)-Vector2(3,3),Vector2(6,6)),GOLD)
+	var base := Color("#171816f8")
+	draw_polygon(PackedVector2Array([Vector2(0,-104),Vector2(w,-104),Vector2(w,60),Vector2(0,60)]),
+			PackedColorArray([Color(base,0),Color(base,0),base,base]))
+	draw_rect(Rect2(0,60,w,h-60),base)
+	# 画心右侧留一道浅山，衔接场景。边线在半途收笔。
+	draw_set_transform(Vector2(w,0),0,Vector2(-1,1))
+	draw_texture_rect(Scroll.PAPER,Rect2(0,60,w,h-60),false,Color("#e5bc8038"))
+	draw_set_transform(Vector2.ZERO)
+	draw_polygon(PackedVector2Array([Vector2(0,60),Vector2(w,60),Vector2(w,h),Vector2(0,h)]),
+			PackedColorArray([base,Color("#24201986"),Color("#160f0a4b"),Color("#0f1414fc")]))
+	Ink.rule(self,Vector2(24,61),w-48,Color("#e5c287ad"))
+	Ink.rule(self,Vector2(w-35,h-11),74-w,Color("#c3995786"))
+	var length := maxf(160, speaker.text.length()*37.0+74)
+	Ink.wash(self,Rect2(_left-39,0,length+26,70),Color("#843328fe"))
+	Ink.rule(self,Vector2(_left-25,4),length,GOLD)
+	Ink.rule(self,Vector2(_left+length-28,65),-length,GOLD)
+	var p := Vector2(_left+length+12,47)
+	Ink.diamond(self,p,7,GOLD,GOLD)
+	Ink.rule(self,p+Vector2(12,0),minf(w-p.x-60,458),GOLD)
 	if portrait.visible:
-		draw_circle(Vector2(210,75), 157, Color("#dfb36732"))
-		draw_arc(Vector2(210,75),161,-PI,0.2,80, Color("#e9bf72ac"),2,true)
-	var start := _left + speaker.get_combined_minimum_size().x + 28
-	var p := Vector2(start, 48)
-	draw_colored_polygon(PackedVector2Array([p+Vector2.LEFT*7,p+Vector2.UP*6,p+Vector2.RIGHT*7,p+Vector2.DOWN*6]),GOLD)
-	draw_line(p+Vector2.RIGHT*9,p+Vector2.RIGHT*214,Color("#d5ad636f"))
+		draw_circle(Vector2(244,66),191,Color("#cf995f27"))
+		draw_arc(Vector2(244,66),199,-PI,0.3,96,Color("#e8c58a91"),2,true)
+		draw_arc(Vector2(244,66),205,-2.78,-0.25,96,Color("#e8c58a55"),1.2,true)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		accept_event()
+		if not deciding:
+			advance.emit()
+
+
+func prepare(choices: bool) -> void:
+	deciding = choices
+	selection = 0
+	mouse_default_cursor_shape = CURSOR_ARROW if deciding else CURSOR_POINTING_HAND
+	buttons.mouse_filter = MOUSE_FILTER_IGNORE
+
+
+func add_option(b: Button) -> void:
+	Ink.bare(b)
+	var i := buttons.get_child_count()
+	if deciding:
+		b.custom_minimum_size = Vector2(maxf(193,104+28*b.text.length()),61)
+		b.mouse_entered.connect(select.bind(i))
+		b.draw.connect(_choice.bind(b,i))
+	else:
+		b.custom_minimum_size = Vector2(258,58)
+		b.draw.connect(_next.bind(b))
+	buttons.add_child(b)
+
+
+func select(i: int) -> void:
+	selection = posmod(i,buttons.get_child_count())
+	for b in buttons.get_children():
+		b.queue_redraw()
+
+
+func _choice(b: Button, i: int) -> void:
+	var on := selection == i
+	var shade := Ink.CINNABAR if on else Color("#20241efa")
+	Ink.wash(b,Rect2(Vector2.ZERO,b.size),shade)
+	var line := Ink.GOLD if on else Color("#b4955e")
+	Ink.rule(b,Vector2(8,3),b.size.x-17,line)
+	Ink.rule(b,Vector2(b.size.x-8,58),17-b.size.x,line)
+	Ink.diamond(b,Vector2(35,30),21,Ink.BLACK,line)
+	Ink.write(b,Vector2(18,38),str(i+1),21,Ink.SILK,34,true)
+	Ink.write(b,Vector2(48,39),b.text,27,Ink.SILK if on else line,b.size.x-65)
+
+
+func _next(b: Button) -> void:
+	var active := Ink.SILK if b.is_hovered() else GOLD
+	Ink.write(b,Vector2(13,37),b.text,28,active,104)
+	Ink.write(b,Vector2(115,36),"E / 空格",20,Ink.SILK,92,true)
+	var p := Vector2(231,29)
+	Ink.diamond(b,p,14,Scroll.SEAL,active)
+	Ink.diamond(b,p,5,active,active)
 
 
 func present(who: String, display: String, line: String, key: String, index: int) -> void:
@@ -112,11 +168,12 @@ func present(who: String, display: String, line: String, key: String, index: int
 		slot = NAMES.find(display)
 	role = ORDER[slot] if slot >= 0 else ""
 	portrait.visible = slot >= 0
-	_left = 440 if portrait.visible else 78
+	_left = 514 if portrait.visible else 146
 	speaker.position.x = _left
 	speaker.text = display
 	words.offset_left = _left
 	words.text = line
+	words.add_theme_font_size_override("font_size", 28 if line.length() >= 75 or line.count("\n") > 1 else 33)
 	queue_redraw()
 	if slot < 0:
 		return

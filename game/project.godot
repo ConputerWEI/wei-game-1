@@ -89,6 +89,9 @@ cancel={
 
 [rendering]
 
+camera/depth_of_field/depth_of_field_bokeh_shape=0
+camera/depth_of_field/depth_of_field_bokeh_quality=0
+
 textures/vram_compression/import_etc2_astc=true
 
 textures/canvas_textures/default_texture_filter=0

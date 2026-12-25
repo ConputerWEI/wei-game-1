@@ -75,6 +75,137 @@ func _settle_camera(town: Node, frames: int = 8) -> void:
 		await _tree.physics_frame
 
 
+func _check_talk_pose(town: Node, before: Dictionary, label: String) -> void:
+	var cam: Camera3D = town.camera
+	_check(town.player_body.global_position.is_equal_approx(before.body), label + " body moved")
+	_check(town.player_actor.global_position.is_equal_approx(before.actor), label + " actor moved")
+	_check(cam.global_transform.is_equal_approx(before.camera) and is_equal_approx(cam.fov, before.fov),
+		label + " camera changed")
+
+
+func _talk_in_place(main: Node, offset: Vector3, key: Key, label: String, moving: bool = false) -> void:
+	# 已接信但尚未交信，阿九的提醒可重复触发，不推进任务。只在准备阶段摆放起点。
+	var town: Node = main._current_scene
+	var body: CharacterBody3D = town.player_body
+	var npc: Node3D = town._actors.npc_ajiu
+	body.global_position = npc.global_position + offset
+	await _settle_camera(town, 4)
+	if moving:
+		var start := body.global_position
+		_send_key_input(KEY_D, true)
+		Input.flush_buffered_events()
+		for tick in 6:
+			await _tree.physics_frame
+		_check(body.global_position.x > start.x + 0.2 and body.velocity.x > 0, label + " walking before E")
+	_check(town._nearest_interactable.get("id") == "npc_ajiu", label + " in range")
+	var before := {
+		"body": body.global_position, "actor": town.player_actor.global_position,
+		"camera": town.camera.global_transform, "fov": town.camera.fov
+	}
+	_tap_physical_interact(key)
+	_check(main._dlg_panel.visible and main._dlg_speaker.text == "阿九", label + " opened")
+	_check_talk_pose(town, before, label + " on press")
+	for tick in 10:
+		await _tree.physics_frame
+		_check_talk_pose(town, before, label + " frame %d" % (tick + 1))
+		if moving and tick == 2:
+			_send_key_input(KEY_D, false)
+			Input.flush_buffered_events()
+	_check(main._dlg_panel.visible, label + " still open")
+	if main._dlg_panel.visible:
+		_tap_physical_interact(KEY_SPACE if key == KEY_E else KEY_E)
+	_check(not main._dlg_panel.visible, label + " closed")
+	_check_talk_pose(town, before, label + " on close")
+	await _tree.physics_frame
+	_check_talk_pose(town, before, label + " after close")
+
+
+func _check_journal(main: Node) -> void:
+	var town: Node = main._current_scene
+	var hud: Control = main._hud_bar
+	var start: Vector3 = town.player_body.global_position
+	_tap_physical_interact(KEY_J)
+	_check(hud.reading() and hud._page.is_visible_in_tree() and town._input_locked, "J opens journal and locks town")
+	await _walk_with_key(KEY_D, 5)
+	_check(town.player_body.global_position.is_equal_approx(start), "journal blocks physical D")
+	_tap_physical_interact(KEY_DOWN)
+	_tap_physical_interact(KEY_E)
+	await _tree.process_frame
+	_check(not hud.reading() and not town._input_locked and not main._dlg_panel.visible, "journal E selects without talking")
+	_check(hud.track == "herb" and hud._target == town._actors.npc_xu and hud._pin.is_visible_in_tree()
+		and "许郎中" in hud._row.goal, "side quest points to Xu")
+	_tap_physical_interact(KEY_J)
+	_tap_physical_interact(KEY_UP)
+	_tap_physical_interact(KEY_SPACE)
+	await _tree.process_frame
+	_check(hud.track == "main" and hud._target == town._actors.npc_ajiu and hud._pin.is_visible_in_tree()
+		and not hud.reading() and not main._dlg_panel.visible, "journal Space restores Ajiu guide")
+	for key: Key in [KEY_I, KEY_K]:
+		var sheet: Control = main._hero_panel if key == KEY_I else main._arts_panel
+		var label := "hero" if key == KEY_I else "arts"
+		_tap_physical_interact(key)
+		await _tree.process_frame
+		_check(sheet.is_visible_in_tree() and not hud._tracker.is_visible_in_tree()
+			and not hud._pin.is_visible_in_tree(), label + " hides quest HUD")
+		_tap_physical_interact(KEY_ESCAPE)
+		await _tree.process_frame
+		_check(not sheet.visible and not town._input_locked and hud._tracker.is_visible_in_tree()
+			and hud._pin.is_visible_in_tree(), label + " close restores quest HUD")
+
+
+func _click_town(main: Node, target: Vector3, id: String, speaker: String) -> void:
+	var town: Node = main._current_scene
+	var point: Vector2 = town.camera.unproject_position(target)
+	var before := {
+		"body": town.player_body.global_position, "actor": town.player_actor.global_position,
+		"camera": town.camera.global_transform, "fov": town.camera.fov
+	}
+	_check(_window.get_visible_rect().has_point(point) and town._pointed_at(point).get("id") == id,
+		id + " visible hit area at %s in %s got %s" % [point, _window.get_visible_rect(), town._pointed_at(point).get("id", "none")])
+	for pressed: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = point
+		event.global_position = point
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		event.pressed = pressed
+		_window.push_input(event, true) # 反投影已使用视口坐标，窗口缩放只算一次。
+	await _tree.physics_frame
+	_check(main._dlg_panel.visible and speaker in main._dlg_speakers, id + " mouse dialogue")
+	_check_talk_pose(town, before, id + " click")
+	if main._dlg_panel.visible:
+		_tap_physical_interact(KEY_SPACE)
+	await _tree.physics_frame
+	_check(not main._dlg_panel.visible, id + " Space closes dialogue")
+	_check_talk_pose(town, before, id + " after click")
+
+
+func _check_south_edge(town: Node) -> void:
+	var cam: Camera3D = town.camera
+	# 从街心到两翼屋脊下。仅检查主角脸和躯干，脚下阴影或草叶不算遮挡。
+	for x: float in [0.0, -12.9, 10.9]:
+		town.player_body.position = Vector3(x, 0, 8.6)
+		await _settle_camera(town, 3)
+		var hero: Sprite3D = town.player_actor.sprite
+		var projected := _project_billboard_rect(cam, hero.global_position + Vector3.UP * 0.18, 0.28, 0.50)
+		var core: Rect2 = projected.rect
+		_check(hero.is_visible_in_tree() and projected.valid and _window.get_visible_rect().encloses(core),
+			"south edge player visible at x=%s" % x)
+		for house: Node3D in town.street._foreground:
+			var mesh := house.get_child(0) as MeshInstance3D
+			var bounds := _project_mesh_rect(cam, mesh)
+			_check(not mesh.is_visible_in_tree() or not core.intersects(bounds.rect),
+				"south edge roof clears player at x=%s" % x)
+		for prop: Node in town.street.get_children():
+			if not prop is Sprite3D or not prop.is_visible_in_tree() or prop.global_position.z <= hero.global_position.z:
+				continue
+			var span: Vector2 = prop.region_rect.size * prop.pixel_size
+			var top := cam.unproject_position(prop.global_position + Vector3(-span.x * 0.5, span.y, 0))
+			var base := cam.unproject_position(prop.global_position + Vector3.RIGHT * span.x * 0.5)
+			_check(prop.transparency > 0.5 or not core.intersects(Rect2(top, base - top).abs()),
+				"south edge prop %s clears player at x=%s" % [prop.position, x])
+
+
 func _project_billboard_rect(cam: Camera3D, center: Vector3, half_w: float, half_h: float) -> Dictionary:
 	var right: Vector3 = cam.global_basis.x * half_w
 	var up: Vector3 = cam.global_basis.y * half_h
@@ -233,6 +364,14 @@ func run(window: Window) -> void:
 		var smith_at_spawn: Dictionary = _project_billboard_rect(cam, smith_lbl.global_position, _estimate_label_half_width(smith_lbl), 0.24)
 		print("INFO smith_sign_spawn valid=", smith_at_spawn["valid"], " rect=", smith_at_spawn["rect"], " vp=", vp_rect, " enclosed=", bool(smith_at_spawn["valid"]) and vp_rect.encloses(smith_at_spawn["rect"]))
 
+	await _check_journal(main)
+	# 伞贩与伞摊投影相叠。点击应先与人说话，收起后 E 仍应找到脚边的阿九。
+	var vendor: Hd2dActor = town._actors.clue_umbrella
+	_check(vendor.global_position.distance_to(body.global_position) > town.INTERACT_RANGE, "vendor beyond E range")
+	await _click_town(main, vendor.sprite.global_position, "clue_umbrella", "伞贩")
+	_check(gs.quest_stage == "start" and town._nearest_interactable.get("id") == "npc_ajiu",
+		"remote click preserves nearest Ajiu and quest state")
+
 	# 用物理 E 键开启阿九交谈，再用物理空格键推进并关闭对白
 	_tap_physical_interact(KEY_E)
 	await _tree.physics_frame
@@ -259,6 +398,13 @@ func run(window: Window) -> void:
 	await _walk_with_key(KEY_W, 10)
 	var pos4: Vector3 = body.position
 	_check(pos4.z < pos3.z - 0.3, "physical W moves north")
+
+	# 从同一人的前后、远近两侧及斜侧接近。交谈可以转身，不能为了同框移动角色或镜头。
+	await _talk_in_place(main, Vector3.FORWARD * 1.6, KEY_E, "Ajiu north")
+	await _talk_in_place(main, Vector3.BACK * 1.6, KEY_SPACE, "Ajiu south")
+	await _talk_in_place(main, Vector3.RIGHT * 0.9, KEY_E, "Ajiu near east")
+	await _talk_in_place(main, Vector3.LEFT * 2.5, KEY_SPACE, "Ajiu far west")
+	await _talk_in_place(main, Vector3(-1.8, 0, 1.1), KEY_E, "Ajiu moving", true)
 
 	# 诊断记录靠近周铁匠时的招牌投影
 	var zhou: Hd2dActor = town._actors["npc_zhou"] as Hd2dActor
@@ -322,6 +468,15 @@ func run(window: Window) -> void:
 		_check(main._dlg_choices.size() >= 4, "Su dialogue exposes practice choices")
 	if bool(main._dlg_panel.visible):
 		main._close_dialogue()
+
+	# 空摊及路牌用实际场景道具投影点击。此前仅模拟回镇，竹林仍未解锁。
+	body.position = Vector3(-2, 0, 2)
+	await _settle_camera(town, 3)
+	await _click_town(main, town._props.umbrella_scales.global_position, "umbrella_stall", "旁白")
+	body.position = Vector3(11, 0, 2)
+	await _settle_camera(town, 3)
+	await _click_town(main, town.street.east.global_position + Vector3.UP, "town_exit_east", "路牌")
+	await _check_south_edge(town)
 
 	# 彻底清理输入状态、临时场景节点与全局状态，确保后续套件无污染
 	_release_all_inputs()

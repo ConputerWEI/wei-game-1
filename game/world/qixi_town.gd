@@ -3,8 +3,8 @@ extends Node3D
 ## HD-2D 青溪镇场景（Slice 1a/1b 完整动线与热区状态联动）。
 ## 涵盖：镇口、早摊长街、伞贩摊位、陶记客栈与窗台、镇外驿站、许氏医馆、周氏铁匠铺、出镇口。
 
+static var depth_enabled := true
 const WALK_FOV := 38.0
-var _step_aside := 0.0
 var street := preload("res://world/qixi_street.gd").new()
 
 const MOVE_SPEED: float = 6.2
@@ -13,6 +13,7 @@ const INTERACT_RANGE: float = 2.9
 var player_body: CharacterBody3D
 var player_actor: Hd2dActor
 var camera: Camera3D
+var _focus := CameraAttributesPractical.new()
 
 var _interactables: Array[Dictionary] = []
 var _actors: Dictionary = {}
@@ -22,7 +23,10 @@ var _input_locked: bool = false
 var _last_player := Vector3.INF
 var _last_view := Vector2.ZERO
 var _inn_beat: String = ""
+const Ink := preload("res://ui/ink.gd")
 var _prompt_label: Label
+var _names := Control.new()
+var _brush := Control.new()
 var _sign_labels: Array[Label3D] = []
 const GATE_SPAWN := Vector3(-9.6, 0.0, 2.3)
 
@@ -40,13 +44,13 @@ func _ready() -> void:
 func set_input_locked(locked: bool) -> void:
 	_input_locked = locked
 	_last_player = Vector3.INF
-	if not locked:
-		_step_aside = 0.0
 	if locked and player_actor != null:
 		player_body.velocity = Vector3.ZERO
 		player_actor.walk(Vector3.ZERO, 0.0)
 	if _prompt_label != null and locked:
 		_prompt_label.visible = false
+	if not locked and is_node_ready():
+		_update_nearest_interactable()
 
 
 func place_player_at(spawn_id: String) -> void:
@@ -160,24 +164,20 @@ func _physics_process(delta: float) -> void:
 		player_body.position.y = 0.0
 		player_actor.walk((player_body.position - before) / delta, delta)
 
-	# 交谈时仅让出半步，保持与探索相同的视距和交互坐标。
-	var adjusting := player_actor.position.x != _step_aside
-	if adjusting:
-		player_actor.position.x = move_toward(player_actor.position.x, _step_aside, 5.0 * delta)
+	# 角色、碰撞体与取景中心共用同一位置，交谈只转身。
 	var target_cam := player_body.position + Vector3(0.0, 8.6, 11.4)
 	var view := get_viewport().get_visible_rect().size
-	if not adjusting and _last_player == player_body.position and view == _last_view and camera.position == target_cam:
+	if _last_player == player_body.position and view == _last_view and camera.position == target_cam:
 		return
 	if _last_player != player_body.position:
 		_last_player = player_body.position
 		street.clear_view(player_body.position)
 		_update_nearest_interactable()
 	_last_view = view
-	camera.position = camera.position.lerp(target_cam, minf(1.0, delta * 5.2))
-	if camera.position.distance_squared_to(target_cam) < 0.000001:
-		camera.position = target_cam
+	camera.position = target_cam
 	camera.look_at(camera.position + Vector3(0.0, -7.8, -11.8), Vector3.UP)
 	_update_scene_text()
+	_names.queue_redraw()
 
 
 # Keep billboards entirely inside the playable area, away from the HUD and prompt.
@@ -189,10 +189,34 @@ func _update_scene_text() -> void:
 	for actor: Hd2dActor in _actors.values():
 		if not actor.visible:
 			continue
-		actor.name_label.visible = _fits_screen(actor.name_label, area)
+		actor.name_label.visible = not _input_locked and _fits_screen(actor.name_label, area)
+		var gap := actor.global_position - player_body.global_position
+		# 同位时让前面的 NPC 局部退淡，主角仍留在玩家选择的位置。
+		var crossing := absf(gap.x) < 0.62 and gap.z >= -0.05 and gap.z < 1.55
+		actor.sprite.transparency = 0.63 * (1.0 - smoothstep(0.20,0.62,absf(gap.x))) * (1.0 - smoothstep(0.8,1.55,gap.z)) if crossing else 0.0
 		var tag_delta := (camera.unproject_position(actor.name_label.global_position) - camera.unproject_position(player_actor.sprite.global_position)).abs()
 		if tag_delta.x < size.y * (0.05 + 0.014 * actor.name_label.text.length()) and tag_delta.y < size.y * 0.11:
 			actor.name_label.visible = false
+
+
+# 姓名和匾额从头顶坐标投到独立画层。与树冠共用虚化通道会把字也抹掉。
+func _draw_names() -> void:
+	if _input_locked:
+		return
+	for actor: Hd2dActor in _actors.values():
+		if actor.visible and actor.name_label.visible:
+			_name_at(actor.name_label, 24, Color("#fff4d7") if not actor.ring_mesh.visible else Color("#ffda81"))
+	for label: Label3D in _sign_labels:
+		if label.visible:
+			_name_at(label, 23, Color("#fed489"))
+
+
+func _name_at(label: Label3D, points: int, color: Color) -> void:
+	var at := camera.unproject_position(label.global_position).round()
+	var w := (points+1)*label.text.length()+12
+	if (at.x < 452 or at.x > _last_view.x - 582) and at.y < 161:
+		return
+	Ink.write(_names,at+Vector2(-0.5*w,8),label.text,points,color,w,true,6)
 
 
 func _fits_screen(label: Label3D, area: Rect2) -> bool:
@@ -208,9 +232,49 @@ func _fits_screen(label: Label3D, area: Rect2) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if _input_locked:
 		return
-	if event.is_action_pressed("interact") and not _nearest_interactable.is_empty():
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var target := _pointed_at(event.position)
+		if not target.is_empty():
+			get_viewport().set_input_as_handled()
+			_trigger_interaction(target)
+	elif event.is_action_pressed("interact") and not _nearest_interactable.is_empty():
 		get_viewport().set_input_as_handled()
 		_trigger_interaction(_nearest_interactable)
+
+
+# 鼠标可直接点画面中的人物或姓名，选最近的投影，避免点到更近的摊位。
+func _pointed_at(point: Vector2) -> Dictionary:
+	var best := 1.0
+	var result := {}
+	for entry: Dictionary in _interactables:
+		var actor := entry.node as Hd2dActor
+		if not actor:
+			var item: Node3D = entry.node
+			if not item.is_visible_in_tree() or camera.is_position_behind(item.global_position):
+				continue
+			var at := camera.unproject_position(item.global_position)
+			var up := camera.unproject_position(item.global_position+Vector3.UP)
+			var extent := Vector2(1.35,1.2) if entry.id == "umbrella_stall" else Vector2(1.22,0.95)
+			var scale := maxf(1.0,absf(at.y-up.y))
+			var hit := ((point-at.lerp(up,extent.y*0.82))/(extent*scale)).length_squared()
+			if hit < 1.0 and result.is_empty():
+				result = entry
+			continue
+		if not actor.is_visible_in_tree() or camera.is_position_behind(actor.global_position):
+			continue
+		var feet := camera.unproject_position(actor.global_position)
+		var tag := camera.unproject_position(actor.name_label.global_position)
+		var height := absf(feet.y - tag.y)
+		if height < 1.0:
+			continue
+		var d := ((point - feet.lerp(tag,0.45)) / Vector2(height*0.36,height*0.50)).length_squared()
+		if actor.name_label.visible:
+			var extent := Vector2(height * maxf(0.24, actor.name_label.text.length()*0.085), height*0.125)
+			d = minf(d, ((point-tag)/extent).length_squared())
+		if d < best:
+			best = d
+			result = entry
+	return result
 
 
 func _update_nearest_interactable() -> void:
@@ -224,17 +288,18 @@ func _update_nearest_interactable() -> void:
 		if d < best_dist:
 			best_dist = d
 			best = entry
-	if best == _nearest_interactable and _prompt_label.visible == (not best.is_empty() and not _input_locked):
+	if not _input_locked and best == _nearest_interactable and _prompt_label.visible == (not best.is_empty()):
 		return
 	_nearest_interactable = best
 
 	for key: Variant in _actors.keys():
 		var act: Hd2dActor = _actors[key] as Hd2dActor
-		act.set_highlighted(not best.is_empty() and best["node"] == act)
+		act.set_highlighted(not _input_locked and not best.is_empty() and best["node"] == act)
 
 	if _prompt_label != null:
 		if not best.is_empty() and not _input_locked:
-			_prompt_label.text = "[E / 空格] %s" % str(best["prompt"])
+			_prompt_label.text = "%s" % str(best["prompt"])
+			_brush.queue_redraw()
 			_prompt_label.visible = true
 		else:
 			_prompt_label.visible = false
@@ -247,9 +312,6 @@ func _trigger_interaction(entry: Dictionary) -> void:
 		var on_left := partner.position.x < player_body.position.x
 		player_actor.face_partner(on_left)
 		partner.sprite.flip_h = not on_left
-		if partner.visible and partner.position.distance_to(player_body.position) <= INTERACT_RANGE:
-			var gap := absf(partner.position.x - player_body.position.x)
-			_step_aside = maxf(0.0, 1.35 - gap) * (1.0 if on_left else -1.0)
 	match id:
 		"npc_ajiu":
 			if GameState.quest_stage == "start":
@@ -500,8 +562,24 @@ func _build_environment() -> void:
 
 	camera = Camera3D.new()
 	camera.fov = WALK_FOV
+	# 沈清尘与相机沿视轴相隔约 14 单位，脚到头都在焦平面以内。
+	# 只影响城镇 3D 通道。不开全屏采样，低配机可单独关闭。
+	_focus.dof_blur_near_enabled = true
+	_focus.dof_blur_near_distance = 11.35
+	_focus.dof_blur_near_transition = 3.2
+	_focus.dof_blur_far_enabled = true
+	_focus.dof_blur_far_distance = 16.65
+	_focus.dof_blur_far_transition = 6.3
+	_focus.dof_blur_amount = 0.043
+	camera.attributes = _focus if depth_enabled else null
 	camera.position = GATE_SPAWN + Vector3(0, 8.6, 11.4)
 	add_child(camera)
+
+
+func toggle_depth() -> bool:
+	depth_enabled = not depth_enabled
+	camera.attributes = _focus if depth_enabled else null
+	return depth_enabled
 
 
 func _build_ground_and_buildings() -> void:
@@ -571,21 +649,59 @@ func _build_prompt_hud() -> void:
 	var layer: CanvasLayer = CanvasLayer.new()
 	layer.layer = 2
 	add_child(layer)
+	var veil := ColorRect.new()
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var tint := ShaderMaterial.new()
+	tint.shader = preload("res://world/street_light.gdshader")
+	veil.material = tint
+	layer.add_child(veil)
+	layer.add_child(_names)
+	_names.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_names.draw.connect(_draw_names)
+	# 原 Label3D 仅作投影锚点，关闭其 3D 绘制层。
+	for actor: Hd2dActor in _actors.values():
+		actor.name_label.layers = 0
+	for label: Label3D in _sign_labels:
+		label.layers = 0
 	_prompt_label = Label.new()
 	_prompt_label.theme = WuxiaTheme.create_theme()
 	_prompt_label.add_theme_color_override("font_outline_color", Color(0.08, 0.08, 0.06))
-	_prompt_label.add_theme_constant_override("outline_size", 6)
+	_prompt_label.add_theme_font_size_override("font_size", 28)
+	_prompt_label.add_theme_constant_override("outline_size", 3)
+	_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_prompt_label.add_child(_brush)
+	_brush.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brush.show_behind_parent = true
+	_brush.draw.connect(_draw_prompt)
+	_prompt_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	_prompt_label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_prompt_label.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _input_locked and not _nearest_interactable.is_empty():
+			_prompt_label.accept_event()
+			_trigger_interaction(_nearest_interactable)
+	)
 	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt_label.anchor_left = 0.5
 	_prompt_label.anchor_right = 0.5
 	_prompt_label.anchor_top = 1.0
 	_prompt_label.anchor_bottom = 1.0
-	_prompt_label.offset_left = -220
-	_prompt_label.offset_right = 220
-	_prompt_label.offset_top = -110
-	_prompt_label.offset_bottom = -64
+	_prompt_label.offset_left = -122
+	_prompt_label.offset_right = 198
+	_prompt_label.offset_top = -104
+	_prompt_label.offset_bottom = -38
 	_prompt_label.visible = false
 	layer.add_child(_prompt_label)
+
+
+func _draw_prompt() -> void:
+	var c := _brush
+	Ink.wash(c,Rect2(-78,0,400,67),Color("#181914f2"))
+	var p := Vector2(160-_prompt_label.get_theme_font("font").get_string_size(_prompt_label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x*0.5-45,33)
+	Ink.diamond(c,p,28,Ink.CINNABAR,Ink.GOLD,2)
+	Ink.write(c,p+Vector2(-18,9),"E",25,Ink.SILK,36,true)
+	Ink.rule(c,Vector2(-32,4),315)
+	Ink.rule(c,Vector2(268,62),-312)
 
 
 func _make_prop_sprite(kind: String, pos: Vector3) -> Sprite3D:

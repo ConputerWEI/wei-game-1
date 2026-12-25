@@ -1008,10 +1008,11 @@ func _build_ui() -> void:
 	dock_bar.anchor_right = 0.5
 	dock_bar.anchor_top = 1.0
 	dock_bar.anchor_bottom = 1.0
-	dock_bar.offset_left = -380
-	dock_bar.offset_right = 380
+	dock_bar.offset_left = -590
+	dock_bar.offset_right = 590
 	dock_bar.offset_top = -126
 	dock_bar.offset_bottom = -32
+	dock_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_dock_ui.add_child(dock_bar)
 
 	var hbox: HBoxContainer = HBoxContainer.new()
@@ -1038,6 +1039,8 @@ func _build_ui() -> void:
 	btn_back.text = "回大地图"
 	btn_back.pressed.connect(func() -> void: EventBus.scene_change_requested.emit("world_map_mini", ""))
 	hbox.add_child(btn_back)
+	for button: Button in [_btn_herb,btn_ferry,btn_back]:
+		preload("res://ui/ink.gd").action(button, maxf(194,button.text.length()*29+80),70,27)
 
 	# 战棋 UI
 	_battle_ui = Control.new()

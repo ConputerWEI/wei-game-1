@@ -28,7 +28,10 @@ const SHADE := Color(0.42, 0.51, 0.57)
 var signs: Array[Label3D] = []
 var stall: Sprite3D
 var east: Node3D
-var _foreground: Array[Sprite3D] = []
+const House := preload("res://world/street_house.gd")
+var _foreground: Array[House] = []
+var _near_props: Array[Sprite3D] = []
+var _hidden_signs: Array[float] = []
 static var _shadow_mat: StandardMaterial3D
 
 
@@ -52,15 +55,16 @@ func build() -> void:
 	_prop(BAMBOO, -17.2, -4.5, 6.3, COOL)
 	_prop(WILLOW, -13.9, -5.8, 7.8, COOL)
 	_prop(MAPLE, -8.2, -5.6, 6.6)
-	_prop(BAMBOO, -4.9, -5.4, 4.7, COOL)
+	_prop(BAMBOO, -4.9, -6.58, 4.7, COOL)
 	_prop(WILLOW, 5.7, -6.3, 8.3)
-	_prop(MAPLE, 11.5, -5.3, 5.6)
+	_prop(MAPLE, 11.5, -6.54, 5.6)
 	_prop(BAMBOO, 16.5, -5.4, 7.1, COOL)
 	# 保持主街视线通畅。南街铺面在两翼，不能挡住路中央的交互点。
 	_shop(0, "陶记客栈", 0.0, -3.45, 9.25)
 	_shop(1, "镇外驿站", 8.2, -3.57, 7.45)
 	_shop(2, "许氏医馆", 10.9, 8.5, 6.5)
 	_shop(3, "周氏铁匠铺", -12.9, 8.5, 6.4)
+	_lanterns()
 	_prop(GATE, -11.6, -3.05, 4.8)
 	_sign("青溪镇", Vector3(-11.6, 2.93, -3.0), 0.009)
 	_prop(GATE, 14.2, -3.1, 4.6)
@@ -84,7 +88,31 @@ func build() -> void:
 	_prop(ROCK, 6.85, 7.65, 1.72)
 	for i in range(10):
 		_prop(FENCE, -18.0+i*3.92, 11.55, 4.0, DUSK, i%2 != 0)
-		_prop(BAMBOO if i%2 else WILLOW, -19.0+i*4.3, 14.75, 6.9, SHADE, i%2 != 0)
+		_prop(BAMBOO if i%2 else WILLOW, -19.0+i*4.3, 15.65, 3.75, SHADE, i%2 != 0)
+
+
+func _lanterns() -> void:
+	# 按图集中的灯芯布点，共用一张无纹理网格，不开实时光照和阴影。
+	var lights := MultiMesh.new()
+	lights.transform_format = MultiMesh.TRANSFORM_3D
+	var plane := QuadMesh.new()
+	var glow := ShaderMaterial.new()
+	glow.shader = preload("res://world/lamplight.gdshader")
+	plane.material = glow
+	lights.mesh = plane
+	var centers: Array[Vector3] = [
+		Vector3(-1.66,2.30,-3.28), Vector3(1.86,2.30,-3.28),
+		Vector3(-0.96,1.88,-3.33), Vector3(1.07,1.88,-3.33),
+		Vector3(7.47,1.65,-3.52), Vector3(9.17,1.65,-3.52),
+		Vector3(-13.12,2.24,-3.0), Vector3(-10.10,2.24,-3.0)]
+	lights.instance_count = centers.size()
+	for i in centers.size():
+		var k := 2.05 if i < 2 or i >= 6 else 1.28
+		lights.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(Vector3(k,k,1)),centers[i]))
+	var row := MultiMeshInstance3D.new()
+	row.multimesh = lights
+	row.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(row)
 
 
 func _piece(tex: Texture2D, rect: Rect2, x: float, z: float, width: float, tint: Color) -> Sprite3D:
@@ -109,17 +137,21 @@ func _piece(tex: Texture2D, rect: Rect2, x: float, z: float, width: float, tint:
 func _prop(frame: int, x: float, z: float, width: float, tint: Color = Color.WHITE, flip: bool = false) -> Sprite3D:
 	var prop := _piece(GARDEN, GARDEN_RECTS[frame], x, z, width, tint)
 	prop.flip_h = flip
+	if frame in [STALL, CART, FENCE, ROCK, GATE] and z > -3.0 and z < 10.0:
+		_near_props.append(prop)
 	return prop
 
 
 func _shop(frame: int, title: String, x: float, z: float, width: float) -> void:
-	var sp := _piece(SHOPS, SHOP_RECTS[frame], x, z, width, Color.WHITE)
-	var h := sp.region_rect.size.y * sp.pixel_size
+	var house := House.new()
+	add_child(house)
+	house.position = Vector3(x,0,z)
+	var rect: Rect2 = SHOP_RECTS[frame]
+	house.build(SHOPS, rect, frame, width)
 	if frame >= 2:
-		_foreground.append(sp)
-		sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
-		sp.modulate = DUSK
-	_sign(title, Vector3(x, h * (0.57 if frame == 0 else 0.65), z + 0.08), 0.007)
+		_foreground.append(house)
+	var h := width * rect.size.y / rect.size.x
+	_sign(title, Vector3(x,h * (0.57 if frame == 0 else 0.65),z+0.13),0.007)
 
 
 func _sign(title: String, at: Vector3, size: float) -> void:
@@ -138,17 +170,25 @@ func _sign(title: String, at: Vector3, size: float) -> void:
 
 
 func clear_view(player: Vector3) -> void:
-	for sp in _foreground:
-		var dx := absf(player.x - sp.position.x)
-		var fade := smoothstep(3.25, 4.95, dx)
-		sp.modulate.a = lerpf(0.09, 1.0, fade) if player.z < sp.position.z else 1.0
+	_hidden_signs.clear()
+	for house: House in _foreground:
+		var dx := absf(player.x - house.position.x)
+		# 三维屋脊仍在人物与镜头之间，跨过基脚也不能突然恢复。
+		var opacity := smoothstep(3.54,5.32,dx)
+		house.set_fade(opacity)
+		if opacity < 0.6:
+			_hidden_signs.append(house.position.x)
+	for prop: Sprite3D in _near_props:
+		var size := prop.region_rect.size * prop.pixel_size
+		var dz := prop.position.z - player.z
+		var y := 0.34 + dz * (8.6 - 0.34) / 11.4
+		var cover := 1.0 - smoothstep(size.y*0.62,size.y,y)
+		cover *= 1.0 - smoothstep(size.x*0.4,size.x*0.6+0.48,absf(player.x-prop.position.x))
+		prop.transparency = 0.87 * cover if dz >= 0.0 else 0.0
 
 
 func sign_visible(label: Label3D) -> bool:
-	for sp in _foreground:
-		if sp.position.x == label.position.x and sp.modulate.a < 0.6:
-			return false
-	return true
+	return not label.position.x in _hidden_signs
 
 
 func _shadow(x: float, z: float, width: float) -> void:

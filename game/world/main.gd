@@ -20,9 +20,8 @@ const Scroll := preload("res://ui/scroll.gd")
 var _title_overlay: PanelContainer
 var _arts_panel := preload("res://world/arts_panel.gd").new()
 var _hero_panel := preload("res://world/hero_panel.gd").new()
-var _hud_bar: PanelContainer
-var _hud_label: Label
-var _coach := Button.new()
+const Ink := preload("res://ui/ink.gd")
+var _hud_bar := preload("res://ui/journey_hud.gd").new()
 var _toast_label: Label
 var _toast_timer: float = 0.0
 
@@ -80,7 +79,7 @@ func _process(delta: float) -> void:
 
 
 func _overlay_open() -> bool:
-	return _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
+	return _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
 
 
 func _on_board() -> bool:
@@ -106,6 +105,30 @@ func _open_sheet(sheet: Control) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if _dlg_panel.visible and _dialogue.deciding:
+			var key: int = event.keycode
+			if key in [KEY_LEFT,KEY_UP,KEY_RIGHT,KEY_DOWN]:
+				_dialogue.select(_dialogue.selection+(-1 if key in [KEY_LEFT,KEY_UP] else 1))
+			elif key in [KEY_ENTER,KEY_KP_ENTER,KEY_E,KEY_SPACE]:
+				(_dlg_btn_box.get_child(_dialogue.selection) as Button).pressed.emit()
+			elif key >= KEY_1 and key < KEY_1 + _dlg_btn_box.get_child_count():
+				(_dlg_btn_box.get_child(key-KEY_1) as Button).pressed.emit()
+			else:
+				return
+			get_viewport().set_input_as_handled()
+			return
+		if _hud_bar.reading():
+			_hud_bar.navigate(event.keycode)
+			get_viewport().set_input_as_handled()
+			return
+		if _hud_bar.visible and event.keycode == KEY_F8 and _current_scene.has_method("toggle_depth"):
+			_show_toast("景深开启" if _current_scene.toggle_depth() else "景深关闭")
+			get_viewport().set_input_as_handled()
+			return
+		if _hud_bar.visible and event.keycode in [KEY_J,KEY_P,KEY_G,KEY_ESCAPE]:
+			_shortcut({KEY_J:3,KEY_P:2,KEY_G:4,KEY_ESCAPE:5}[event.keycode])
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_ESCAPE and (_party_modal.visible or _save_modal.visible):
 			_close_book()
 			get_viewport().set_input_as_handled()
@@ -179,6 +202,8 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 	if scene_id == "post_battle":
 		_current_scene.chapter_battle = true
 	GameState.current_map = "posthouse" if scene_id == "post_battle" else scene_id
+	if scene_id == "world_map_mini":
+		_current_scene.tracked = _hud_bar.track
 	_world_container.add_child(_current_scene)
 	if _current_scene.has_method("place_player_at"):
 		_current_scene.call("place_player_at", spawn_id)
@@ -186,31 +211,32 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 
 
 func _set_active_scene_locked(locked: bool) -> void:
+	_sync_hud_visibility()
 	if _current_scene != null and _current_scene.has_method("set_input_locked"):
 		_current_scene.call("set_input_locked", locked)
 
 
+func _sync_hud_visibility() -> void:
+	_hud_bar.visible = not _title_overlay.visible and not _on_board() and GameState.current_map != "world_map_mini" and (not _overlay_open() or _hud_bar.reading())
+
+
 func _refresh_hud() -> void:
-	if _hud_label == null:
+	_sync_hud_visibility()
+	if GameState.current_map == "posthouse" and _current_scene is Control and _current_scene.has_method("refresh_from_state"):
+		_current_scene.refresh_from_state()
+	_hud_bar.refresh(_current_scene)
+
+
+func _shortcut(index: int) -> void:
+	if not _hud_bar.visible or not _can_leave_scene():
 		return
-	_hud_bar.visible = not _title_overlay.visible and not _on_board()
-	_coach.visible = "item_road" in GameState.inventory and GameState.current_map in ["posthouse","qixi_town"]
-	_coach.text = "快行 · 青溪" if GameState.current_map == "posthouse" else "快行 · 三汊驿"
-	var map_name: String = "青溪镇"
-	if GameState.current_map == "posthouse":
-		map_name = "第一章 · 三汊驿"
-		if _current_scene != null and _current_scene.has_method("refresh_from_state") and _current_scene is Control:
-			_current_scene.refresh_from_state()
-	if GameState.current_map == "qixi_bamboo":
-		map_name = "青溪竹林 · 雁回渡"
-	elif GameState.current_map == "world_map_mini":
-		map_name = "山河舆图"
-	var goal := GameState.get_quest_objective()
-	if GameState.current_map == "posthouse":
-		var progress: Dictionary = GameState.chapter
-		map_name = "第一章"
-		goal = "%s　·　证词 %d / 3　·　支线 %d / 3" % ["守渡" if GameState.ferry_choice == "rescue" else "截账",progress.get("clues",[]).size(),int(progress.get("s01","") != "") + int(progress.get("s02","") != "") + int(progress.get("s03","") != "")]
-	_hud_label.text = "【%s】  %s　·　修为 %d" % [map_name, goal, GameState.cultivation_points]
+	match index:
+		0: _open_sheet(_hero_panel)
+		1: _open_sheet(_arts_panel)
+		2: _open_party_modal()
+		3: _hud_bar.open_book()
+		4: _switch_scene("world_map_mini","")
+		5: _open_save_modal()
 
 
 func _show_toast(msg: String) -> void:
@@ -270,11 +296,12 @@ func _render_dialogue_line() -> void:
 		_dlg_btn_box.remove_child(child)
 		child.queue_free()
 
+	_dialogue.prepare(_dlg_index == _dlg_lines.size()-1 and not _dlg_choices.is_empty())
 	if _dlg_index < _dlg_lines.size() - 1:
 		var btn_next: Button = Button.new()
-		btn_next.text = "继续 [E/空格]"
+		btn_next.text = "继续"
 		btn_next.pressed.connect(_advance_dialogue)
-		_dlg_btn_box.add_child(btn_next)
+		_dialogue.add_option(btn_next)
 	elif not _dlg_choices.is_empty():
 		for ch: Variant in _dlg_choices:
 			var ch_dict: Dictionary = ch as Dictionary
@@ -286,12 +313,12 @@ func _render_dialogue_line() -> void:
 				if cb.is_valid():
 					cb.call()
 			)
-			_dlg_btn_box.add_child(b)
+			_dialogue.add_option(b)
 	else:
 		var btn_close: Button = Button.new()
-		btn_close.text = "知道了 [E/空格]"
+		btn_close.text = "知道了"
 		btn_close.pressed.connect(_close_dialogue)
-		_dlg_btn_box.add_child(btn_close)
+		_dialogue.add_option(btn_close)
 
 
 func _advance_dialogue() -> void:
@@ -378,6 +405,7 @@ func _select_ferry_route(choice: String) -> void:
 func _close_book() -> void:
 	_party_modal.hide()
 	_save_modal.hide()
+	_title_overlay.set_process_unhandled_input(true)
 	_set_active_scene_locked(_title_overlay.visible)
 
 
@@ -446,6 +474,7 @@ func _reset_points() -> void:
 func _open_save_modal() -> void:
 	if not _can_leave_scene():
 		return
+	_title_overlay.set_process_unhandled_input(false)
 	_save_modal.show()
 	_set_active_scene_locked(true)
 	_refresh_saves()
@@ -513,56 +542,17 @@ func _build_ui_layer() -> void:
 	_ui_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_ui_root)
 
-	# 顶部常驻 HUD
-	_hud_bar = PanelContainer.new()
-	_hud_bar.anchor_left = 0.01
-	_hud_bar.anchor_right = 0.99
-	_hud_bar.offset_top = 10
-	_hud_bar.offset_bottom = 66
-	_hud_bar.visible = false
 	_ui_root.add_child(_hud_bar)
-
-	var hrow: HBoxContainer = HBoxContainer.new()
-	hrow.add_theme_constant_override("separation", 10)
-	_hud_bar.add_child(hrow)
-
-	_hud_label = Label.new()
-	_hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_hud_label.add_theme_color_override("font_color", WuxiaTheme.GOLD_BRIGHT)
-	_hud_bar.add_theme_stylebox_override("panel",WuxiaTheme.create_panel_style(Color("#261c16ed"),Color("#b09159"),1))
-	hrow.add_child(_hud_label)
-
-	for entry: Array in [["侠客  I",_hero_panel],["武学  K",_arts_panel]]:
-		var shortcut := Button.new()
-		shortcut.text = entry[0]
-		shortcut.pressed.connect(_open_sheet.bind(entry[1]))
-		hrow.add_child(shortcut)
-	var b_party: Button = Button.new()
-	b_party.text = "经脉"
-	b_party.pressed.connect(_open_party_modal)
-	hrow.add_child(b_party)
-
-	_coach.pressed.connect(func() -> void:
+	_hud_bar.hide()
+	_hud_bar.shortcut.connect(_shortcut)
+	_hud_bar.book_opened.connect(_set_active_scene_locked)
+	_hud_bar.coach.pressed.connect(func() -> void:
 		if _can_leave_scene() and "item_road" in GameState.inventory:
 			if GameState.current_map == "posthouse":
 				_switch_scene("qixi_town","inn")
 			else:
 				GameState.enter_posthouse()
 	)
-	hrow.add_child(_coach)
-	var b_map: Button = Button.new()
-	b_map.text = "舆图"
-	b_map.pressed.connect(func() -> void:
-		if _can_leave_scene():
-			_switch_scene("world_map_mini", "")
-	)
-	hrow.add_child(b_map)
-
-	var b_save: Button = Button.new()
-	b_save.text = "存/读档"
-	b_save.pressed.connect(_open_save_modal)
-	hrow.add_child(b_save)
 
 	# Toast 提示
 	_toast_label = Label.new()
@@ -580,60 +570,12 @@ func _build_ui_layer() -> void:
 	_toast_label.add_theme_constant_override("outline_size",8)
 	_ui_root.add_child(_toast_label)
 
-	# 标题开局面板
-	_title_overlay = PanelContainer.new()
-	_title_overlay.anchor_top = 0.5
-	_title_overlay.anchor_bottom = 0.5
-	_title_overlay.offset_left = 92
-	_title_overlay.offset_right = 692
-	_title_overlay.offset_top = -420
-	_title_overlay.offset_bottom = 420
-	_title_overlay.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	_ui_root.add_child(_title_overlay)
-	_title_overlay.draw.connect(Scroll.title.bind(_title_overlay))
-	var tv := Control.new()
-	_title_overlay.add_child(tv)
-	_title_line(tv, "青溪镇　·　雁回渡　·　三汊驿", 182, 24)
-	_title_line(tv, "直入第一章", 452, 30)
-	_title_line(tv, "活 人 的 丧 席", 504, 24)
-	_title_line(tv, "直入已还枪、送药，留有一点修为", 668, 23)
-	_title_line(tv, "F11 全屏　 ·　 M 配乐　 ·　 I 侠客　 ·　 K 武学", 750, 21)
-	var tbtns := HBoxContainer.new()
-	tbtns.position = Vector2(58,300)
-	tbtns.add_theme_constant_override("separation",20)
-	tv.add_child(tbtns)
-	var btn_start: Button = Button.new()
-	btn_start.text = "踏入青溪镇"
-	btn_start.pressed.connect(func() -> void:
-		GameState.reset_new_game()
-		_title_overlay.visible = false
-		_hud_bar.visible = true
-		_switch_scene("qixi_town", "gate")
-		_set_active_scene_locked(false)
-		_show_toast("WASD 移动 · E/空格 交互 · F5 快存 · F9 快读 · F11 全屏 · M 配乐")
-	)
-	btn_start.custom_minimum_size = Vector2(232,76)
-	btn_start.add_theme_stylebox_override("normal",WuxiaTheme.create_button_style(Scroll.SEAL,Scroll.UMBER))
-	btn_start.add_theme_font_size_override("font_size",31)
-	tbtns.add_child(btn_start)
-	var btn_load_init: Button = Button.new()
-	btn_load_init.text = "读取存档"
-	btn_load_init.pressed.connect(_open_save_modal)
-	btn_load_init.custom_minimum_size = Vector2(232,76)
-	btn_load_init.add_theme_font_size_override("font_size",31)
-	tbtns.add_child(btn_load_init)
-	var choices := HBoxContainer.new()
-	choices.position = Vector2(58,575)
-	choices.add_theme_constant_override("separation",20)
-	tv.add_child(choices)
-	for route: String in ["rescue","ledger"]:
-		var enter := Button.new()
-		enter.text = "守渡 · 持碗入席" if route == "rescue" else "截账 · 持印入厨"
-		enter.custom_minimum_size = Vector2(232,64)
-		enter.add_theme_font_size_override("font_size",25)
-		enter.pressed.connect(_start_chapter.bind(route))
-		choices.add_child(enter)
+	var front := preload("res://ui/front_page.gd").new()
+	_title_overlay = front
+	_ui_root.add_child(front)
+	front.chosen.connect(_start_at)
 	# 底部对白面板
+	_dialogue.advance.connect(_advance_dialogue)
 	_dlg_panel = _dialogue
 	_dialogue.visible = false
 	_ui_root.add_child(_dialogue)
@@ -641,60 +583,11 @@ func _build_ui_layer() -> void:
 	_dlg_text = _dialogue.words
 	_dlg_btn_box = _dialogue.buttons
 
-	# 渡口二选一面板
-	_ferry_modal = PanelContainer.new()
-	_ferry_modal.anchor_left = 0.5
-	_ferry_modal.anchor_right = 0.5
-	_ferry_modal.anchor_top = 0.5
-	_ferry_modal.anchor_bottom = 0.5
-	_ferry_modal.offset_left = -460
-	_ferry_modal.offset_right = 460
-	_ferry_modal.offset_top = -190
-	_ferry_modal.offset_bottom = 190
-	_ferry_modal.visible = false
-	_ui_root.add_child(_ferry_modal)
-
-	var fv: VBoxContainer = VBoxContainer.new()
-	fv.add_theme_constant_override("separation", 16)
-	_ferry_modal.add_child(fv)
-	var ft: Label = Label.new()
-	ft.text = "渡口一诺　·　渡船只有一条，选定时自动保存渡前进度"
-	ft.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ft.add_theme_color_override("font_color", WuxiaTheme.GOLD_BRIGHT)
-	fv.add_child(ft)
-	var frow: HBoxContainer = HBoxContainer.new()
-	frow.add_theme_constant_override("separation", 20)
-	fv.add_child(frow)
-
-	var card_r: PanelContainer = PanelContainer.new()
-	card_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	frow.add_child(card_r)
-	var crv: VBoxContainer = VBoxContainer.new()
-	crv.add_theme_constant_override("separation", 10)
-	card_r.add_child(crv)
-	var rl: Label = Label.new()
-	rl.text = "把船让给阿九　·　守渡\n\n同伴：苏晚晴（隔岸施针）\n目标：护住阿九，撑过四声梆响\n可得：武当接头暗号 · 苏晚晴好感+40\n代价：错过下游账册与沈父手印"
-	rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	crv.add_child(rl)
-	var br: Button = Button.new()
-	br.text = "选择守渡"
-	br.pressed.connect(func() -> void: _select_ferry_route("rescue"))
-	crv.add_child(br)
-
-	var card_l: PanelContainer = PanelContainer.new()
-	card_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	frow.add_child(card_l)
-	var clv: VBoxContainer = VBoxContainer.new()
-	clv.add_theme_constant_override("separation", 10)
-	card_l.add_child(clv)
-	var ll: Label = Label.new()
-	ll.text = "赶往下游夺账　·　截账\n\n同伴：陆铮（近身绕侧）\n目标：第四声梆响前击破押匣人架势\n可得：洛阳票号拓印 · 陆铮好感+40\n代价：错过阿九口述的武当暗号"
-	ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	clv.add_child(ll)
-	var bl: Button = Button.new()
-	bl.text = "选择截账"
-	bl.pressed.connect(func() -> void: _select_ferry_route("ledger"))
-	clv.add_child(bl)
+	var ferry := preload("res://ui/ferry_choice.gd").new()
+	_ferry_modal = ferry
+	ferry.hide()
+	_ui_root.add_child(ferry)
+	ferry.picked.connect(_select_ferry_route)
 
 	# 队伍与经脉面板
 	var shade := ColorRect.new()
@@ -719,21 +612,26 @@ func _build_ui_layer() -> void:
 	for sheet: Control in [_arts_panel, _hero_panel]:
 		_ui_root.add_child(sheet)
 		sheet.closed.connect(_set_active_scene_locked.bind(false))
+	for sheet: Control in [_arts_panel,_hero_panel,_save_modal,_party_modal,_dlg_panel,_ferry_modal]:
+		sheet.visibility_changed.connect(_sync_hud_visibility)
 
 
-func _title_line(parent: Control, caption: String, y: int, points: int) -> void:
-	var label := Label.new()
-	label.text = caption
-	label.position = Vector2(26,y)
-	label.size = Vector2(548,50)
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_override("font",WuxiaTheme.title_font() if points >= 24 else WuxiaTheme.create_cjk_font())
-	label.add_theme_font_size_override("font_size",points)
-	label.add_theme_color_override("font_color",Scroll.INK if points < 30 else Scroll.SEAL)
-	label.add_theme_color_override("font_outline_color",Color("#faecd6ac"))
-	label.add_theme_constant_override("outline_size",4)
-	parent.add_child(label)
+func _start_at(index: int) -> void:
+	if not _title_overlay.visible or _overlay_open():
+		return
+	_hud_bar.track = "main"
+	match index:
+		0:
+			GameState.reset_new_game()
+			# 标题期间已建立并锁住青溪镇。复用材质、屋面、人物和相机，
+			# 避免第一次按下「踏入青溪镇」时拆掉整个世界又重新装载。
+			_title_overlay.hide()
+			_current_scene.place_player_at("gate")
+			_set_active_scene_locked(false)
+		1:
+			_open_save_modal()
+		2,3:
+			_start_chapter("rescue" if index == 2 else "ledger")
 
 
 func _start_chapter(route: String) -> void:

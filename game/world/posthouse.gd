@@ -1,6 +1,7 @@
 extends Control
 ## 三汊驿。布景与人物只在切换叙事状态时重绘，飘纸单独更新。
 const Street := preload("res://world/qixi_street.gd")
+const Scroll := preload("res://ui/scroll.gd")
 const CAST := preload("res://world/travellers.png")
 const DESIGN := Vector2(1920, 1080)
 const GOLD := Color("#ebc47d")
@@ -33,9 +34,6 @@ var _nearest := -1
 var _world_font := WuxiaTheme.create_cjk_font()
 var _breeze := Node2D.new()
 var _serif := WuxiaTheme.serif_font()
-var _title: Label
-var _goal: Label
-var _place: Label
 var _speaker: Label
 var _body: Label
 var _buttons: Array[Button] = []
@@ -48,8 +46,7 @@ var _cursor: int = 0
 var _time := 0.0
 var _scene := "驿馆"
 var _voice := ""
-var _normal := WuxiaTheme.create_button_style(INK, Color("#a88554"))
-var _focus := WuxiaTheme.create_button_style(Color("#91432f"), GOLD)
+var _silk := Node2D.new()
 
 
 func _ready() -> void:
@@ -77,37 +74,36 @@ func _draw() -> void:
 
 
 func _build_panel() -> void:
-	_title = _label(Rect2(72, 118, 475, 55), 33, PAPER, true)
-	_place = _label(Rect2(1368, 120, 456, 52), 31, GOLD, true)
-	_place.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_speaker = _label(Rect2(99, 771, 340, 57), 37, INK, true)
-	_goal = _label(Rect2(823, 779, 993, 44), 25, Color("#875030"))
-	_goal.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_speaker = _label(Rect2(99, 771, 340, 57), 37, Scroll.SEAL, true)
 	_body = _label(Rect2(99, 830, 1716, 94), 29, Color("#32251a"))
 	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body.add_theme_constant_override("line_spacing", 4)
-	_normal.content_margin_left = 54
-	_focus.content_margin_left = 54
+	# 选项绢底与按钮分层，切换焦点不重绘整个驿馆。
+	_stage.add_child(_silk)
+	_silk.draw.connect(_paint_choices)
+	var clear := StyleBoxEmpty.new()
+	clear.content_margin_left = 62
+	clear.content_margin_right = 36
 	for i: int in range(4):
 		var choice := Button.new()
 		choice.focus_mode = Control.FOCUS_NONE
 		choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		choice.add_theme_stylebox_override("hover", _focus)
-		choice.add_theme_stylebox_override("pressed", _focus)
-		choice.add_theme_color_override("font_hover_color", PAPER)
-		choice.add_theme_color_override("font_color", PAPER)
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			choice.add_theme_stylebox_override(state, clear)
+		choice.add_theme_font_override("font", WuxiaTheme.title_font())
+		choice.add_theme_color_override("font_pressed_color", Scroll.SEAL)
 		choice.pressed.connect(_choose.bind(i))
 		choice.mouse_entered.connect(_point.bind(i))
 		_stage.add_child(choice)
 		_buttons.append(choice)
 		var key := Label.new()
-		key.position = Vector2(16, 13)
+		key.position = Vector2(15, 13)
 		key.size = Vector2(36, 40)
 		key.text = str(i + 1)
 		key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		key.add_theme_color_override("font_color", GOLD)
+		key.add_theme_font_override("font", _serif)
 		key.add_theme_font_size_override("font_size", 23)
 		choice.add_child(key)
 		var mark := Button.new()
@@ -151,9 +147,6 @@ func refresh_from_state() -> void:
 	_nearest = -1
 	_scene = view.get("place", "驿馆")
 	_voice = view.get("speaker", "旁白")
-	_title.text = view.get("title", "活人的丧席")
-	_goal.text = view.get("goal", "")
-	_place.text = "三汊驿　·　" + _scene
 	_speaker.text = _voice
 	_body.text = view.get("body", "")
 	_actions = view.get("actions", [])
@@ -168,7 +161,11 @@ func refresh_from_state() -> void:
 			continue
 		var action: Dictionary = _actions[i]
 		choice.text = action.label
-		choice.add_theme_font_size_override("font_size", 21 if count == 4 and choice.text.length() > 13 else 25)
+		var points := 28
+		var font := choice.get_theme_font("font")
+		while points > 20 and font.get_string_size(choice.text,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x > width - 105:
+			points -= 1
+		choice.add_theme_font_size_override("font_size", points)
 		choice.size = Vector2(width, 67)
 		choice.position = Vector2(1822 - width - (count - i - 1) * (width + 16), 941)
 		if SPOTS.has(action.id):
@@ -197,7 +194,42 @@ func _point(i: int) -> void:
 func _focus_choice(index: int) -> void:
 	_cursor = index
 	for i: int in range(_buttons.size()):
-		_buttons[i].add_theme_stylebox_override("normal", _focus if i == index else _normal)
+		var button := _buttons[i]
+		var ink := Scroll.SEAL if i == index else Scroll.INK
+		button.add_theme_color_override("font_color", ink)
+		button.add_theme_color_override("font_hover_color", ink)
+		(button.get_child(0) as Label).add_theme_color_override("font_color", PAPER if i == index else Scroll.UMBER)
+	_silk.queue_redraw()
+
+
+func _paint_choices() -> void:
+	for i: int in _buttons.size():
+		var button := _buttons[i]
+		if not button.visible:
+			continue
+		_silk.draw_set_transform(button.position)
+		var w := button.size.x
+		var h := button.size.y
+		var active := i == _cursor
+		var edge := Scroll.SEAL if active else Color("#93764d")
+		var frame := PackedVector2Array([Vector2(0,11),Vector2(11,0),Vector2(w-11,0),
+			Vector2(w,11),Vector2(w,h-11),Vector2(w-11,h),Vector2(11,h),Vector2(0,h-11)])
+		_silk.draw_colored_polygon(frame,Color("#faeed2") if active else Color("#eedfbd"))
+		var uv := PackedVector2Array()
+		for v: Vector2 in frame:
+			uv.append(Vector2(0.03+i*0.16+v.x/1480.0,0.48+v.y/860.0))
+		_silk.draw_colored_polygon(frame,Color("#ffffff32"),uv,Scroll.PAPER)
+		frame.append(frame[0])
+		_silk.draw_polyline(frame,edge,3 if active else 1.6,true)
+		for y: float in [6.0,h-6.0]:
+			_silk.draw_line(Vector2(14,y),Vector2(w-14,y),Color("#ab804766"),1.5)
+		var seal := Rect2(15,15,36,37)
+		_silk.draw_rect(seal,edge,active,-1.0 if active else 2.0)
+		_silk.draw_rect(seal.grow(-3),PAPER if active else Scroll.RULE,false,1.2)
+		var tip := Vector2(w-24,h*0.5)
+		_silk.draw_colored_polygon(PackedVector2Array([tip+Vector2.LEFT*8,tip+Vector2.UP*5,
+			tip+Vector2.RIGHT*8,tip+Vector2.DOWN*5]),edge)
+	_silk.draw_set_transform(Vector2.ZERO)
 
 
 func _choose(index: int) -> void:
@@ -256,6 +288,15 @@ func _paint() -> void:
 			_yard()
 		_:
 			_banquet()
+	# 廊下遮阴，街心受光，边角与中景之间用半透明的色阶衔接。
+	for edge: int in [0,1]:
+		var x := 1920.0*edge
+		var inner := x + (594 if edge == 0 else -594)
+		_stage.draw_polygon(PackedVector2Array([Vector2(x,0),Vector2(inner,0),
+				Vector2(inner,742),Vector2(x,742)]),PackedColorArray([
+				Color("#0f1021bd"),Color("#1e233300"),Color("#10182a00"),Color("#0c142684")]))
+	_wash(Rect2(0,0,1920,269),Color("#0e192766"),Color("#191f2300"))
+	_wash(Rect2(0,576,1920,174),Color("#1a172100"),Color("#14121f7a"))
 	# 人物只取原图集的独立帧，朝向与左右站位一致。
 	var actor: int = PEOPLE.get(_voice, HOSTS.get(_scene, 7))
 	_person(actor, 1090, 605, 2, actor in [6, 44, 47])
@@ -309,19 +350,77 @@ func _wash(rect: Rect2, top: Color, bottom: Color) -> void:
 	_stage.draw_polygon(PackedVector2Array([p, Vector2(q.x, p.y), q, Vector2(p.x, q.y)]), PackedColorArray([top, top, bottom, bottom]))
 
 
+# 瓦面、窗格、阶石复用原图集。四角依次为左上、右上、右下、左下。
+func _face(src: Rect2, a: Vector2, b: Vector2, c: Vector2, d: Vector2, tint: Color, tex: Texture2D = Street.SHOPS) -> void:
+	var p := src.position / tex.get_size()
+	var q := src.end / tex.get_size()
+	var uv := PackedVector2Array([p,Vector2(q.x,p.y),q,Vector2(p.x,q.y)])
+	_stage.draw_colored_polygon(PackedVector2Array([a,b,c,d]),tint,uv,tex)
+
+
+func _paving() -> void:
+	# 远处收窄石板间距，分带投影避免整块梯形对角接缝。
+	var far := Vector2(-20,352)
+	var tile := Street.STONE.get_size()
+	for i: int in range(1,9):
+		var t := i/8.0
+		var near := Vector2(-20-536*t,352+740*t*(0.69+0.31*t))
+		var strip := Rect2(0,(i-1)*tile.y/8,tile.x,tile.y/8)
+		_face(strip,far,Vector2(1920-far.x,far.y),Vector2(1920-near.x,near.y),near,Color("#d6d2c4"),Street.STONE)
+		far = near
+
+
+func _wing(id: int, mirror: bool) -> void:
+	# 两侧厢房朝院心露出山墙，背光侧压冷色，正面保留原画。
+	_stage.draw_set_transform(Vector2(1920 if mirror else 0,0),0,Vector2(-1 if mirror else 1,1))
+	_stage.draw_colored_polygon(PackedVector2Array([Vector2(0,419),Vector2(558,372),
+		Vector2(650,411),Vector2(380,511),Vector2(0,545)]),Color("#10243877"))
+	var eave := 279.0 if id == 0 else 245.0
+	var edge := 331.0 if id == 0 else 320.0
+	var wall := Color("#74818b") if mirror else Color("#a69a8c")
+	_face(Rect2(125,299,194,157),Vector2(edge-16,eave),Vector2(572,207),
+		Vector2(572,357),Vector2(edge-16,424),wall)
+	_face(Rect2(1323,964,147,20),Vector2(edge-16,424),Vector2(572,357),
+		Vector2(572,378),Vector2(edge-16,458),Color("#79828a"))
+	# 整片斜檐、檐下阴影和柱脚。侧立面藏在正面屋脊之后。
+	_stage.draw_colored_polygon(PackedVector2Array([Vector2(edge,eave),Vector2(572,206),
+		Vector2(572,247),Vector2(edge,eave+52)]),Color("#111b2c8a"))
+	_face(Rect2(244,36,307,96),Vector2(239,eave-103),Vector2(476,128),
+		Vector2(604,213),Vector2(edge+22,eave+11),Color("#9da4af") if mirror else Color("#d9baa0"))
+	_stage.draw_line(Vector2(edge+21,eave+10),Vector2(604,212),Color("#301d18"),5)
+	_face(Rect2(235,291,26,163),Vector2(edge-2,eave+17),Vector2(edge+16,eave+12),
+		Vector2(edge+16,426),Vector2(edge-2,431),wall)
+	_shop(id,123,457,517,Color("#b9b0a3") if mirror else Color("#c5b39d"))
+	_stage.draw_set_transform(Vector2.ZERO)
+
+
+func _terrace() -> void:
+	_stage.draw_colored_polygon(PackedVector2Array([Vector2(556,428),Vector2(1366,428),
+		Vector2(1482,502),Vector2(590,542)]),Color("#11223361"))
+	_face(Rect2(98,277,790,136),Vector2(602,410),Vector2(1318,410),
+		Vector2(1390,477),Vector2(530,477),Color("#c8b9a1"),Street.STONE)
+	_face(Rect2(257,462,270,36),Vector2(530,477),Vector2(1390,477),
+		Vector2(1408,502),Vector2(512,502),Color("#b1a99f"))
+	_stage.draw_line(Vector2(530,477),Vector2(1390,477),Color("#f9ce9366"),3)
+	_stage.draw_line(Vector2(511,505),Vector2(1409,505),Color("#0f171e7f"),6)
+	for x: float in [700.0,1219.0]:
+		_oval(Vector2(x,458),90,24,Color("#fdb66023"))
+
+
 func _backdrop() -> void:
 	var shops: Array = PLACES.get(_scene, PLACES["驿馆"])
 	_wash(Rect2(0, 0, 1920, 495), Color("#496776"), Color("#c5ae82"))
-	_stage.draw_texture_rect(Street.STONE, Rect2(0, 362, 1920, 723), false, Color("#d0cdc1"))
+	_paving()
 	_wash(Rect2(0, 362, 1920, 390), Color("#1629339b"), Color("#d4a57522"))
 	for i: int in range(8):
 		_prop(Street.BAMBOO if i % 2 else Street.WILLOW, i * 284, 363, 496, Color("#6a777a"))
 	for i: int in range(6):
 		_prop(Street.WALL, i * 385, 397, 391, Color("#96969b"))
-	_shop(shops[1], 251, 430, 604, Color("#a7a4a1"))
-	_shop(shops[2], 1669, 427, 596, Color("#b4aaa4"))
-	_prop(Street.MAPLE, 513, 437, 423, Color("#d7b499"))
-	_prop(Street.BAMBOO, 1367, 456, 475, Color("#a3b3b5"))
+	_prop(Street.MAPLE, 532, 410, 486, Color("#c89373"))
+	_prop(Street.BAMBOO, 1400, 413, 481, Color("#8c9e9c"))
+	_wing(shops[1], false)
+	_wing(shops[2], true)
+	_terrace()
 	_shop(shops[0], 960, 461, 802 if shops[0] == 1 else 675, Color("#f2dfca"))
 	_prop(Street.ROCK, 128, 591, 270, Color("#bcc4b9"))
 	_prop(Street.FENCE, 1790, 659, 309, Color("#aab8b0"))
@@ -349,14 +448,46 @@ func _lantern(p: Vector2) -> void:
 
 
 func _banner(x: int) -> void:
-	_box(x - 5, 229, 10, 274, Color("#503525"))
-	_box(x - 49, 238, 98, 8, Color("#684534"))
-	_box(x - 35, 246, 70, 164, Color("#c1b698"))
-	_box(x - 29, 246, 58, 167, Color("#f3ebd4"))
-	for i: int in range(3):
-		_box(x - 35 + i * 25, 410, 21, 32 if i == 1 else 47, Color("#ddd8c2"))
-	for i: int in range(3):
-		_stage.draw_string(_serif, Vector2(x - 26, 302 + 39 * i), "奠故人"[i], HORIZONTAL_ALIGNMENT_CENTER, 52, 31, Color("#493f39"))
+	# 同向的微风把素帛下沿掀起。明暗分片避开中央字迹。
+	var drift := 6.0 if x < 960 else 9.0
+	_shadow(Vector2(x+3,503),29,6)
+	_box(x-6,229,12,274,Color("#311e17"))
+	_box(x-4,229,5,273,Color("#89542a"))
+	_box(x-4,231,2,269,Color("#d39556"))
+	_box(x-14,492,28,12,Color("#302926"))
+	_box(x-12,491,24,5,Color("#866641"))
+	_box(x-9,491,13,2,Color("#e4bb76"))
+	for i: int in 3:
+		var left := x-35.0+i*24+drift
+		var tip := 439.0 + (17 if i != 1 else 0) + i*3
+		_face(Rect2(856,197,40,104),Vector2(left,403),Vector2(left+22,403),
+			Vector2(left+32,tip),Vector2(left+12,tip-5),Color("#c8c8bf"),Scroll.PAPER)
+		_face(Rect2(933,190,31,105),Vector2(left+4,403),Vector2(left+18,403),
+			Vector2(left+26,tip-2),Vector2(left+13,tip-5),Color("#edece2"),Scroll.PAPER)
+	var folds := [0,5,11,17,52,60,66,72]
+	var cloth := [Color("#b2b0a8"),Color("#e6e6dc"),Color("#f4f2ec"),Color("#fffdf7"),
+		Color("#e8e8dd"),Color("#faf8f5"),Color("#b3afa6")]
+	for i: int in cloth.size():
+		var l: float = folds[i]
+		var r: float = folds[i+1]
+		var u := x-36.0
+		_face(Rect2(902+l,155,r-l,223),Vector2(u+l,247),Vector2(u+r,247),
+			Vector2(u+r+drift,410),Vector2(u+l+drift,410),cloth[i],Scroll.PAPER)
+	_stage.draw_line(Vector2(x-31,255),Vector2(x+31,255),Color("#775f454a"),2)
+	_stage.draw_line(Vector2(x-31+drift,401),Vector2(x+31+drift,401),Color("#775f454a"),2)
+	# 上轴、麻绳和薄薄一道檐影。
+	_wash(Rect2(x-36,246,72,23),Color("#38241c87"),Color("#66533c00"))
+	_box(x-49,237,98,11,Color("#332018"))
+	_box(x-48,238,96,6,Color("#905e33"))
+	_box(x-47,238,94,2,Color("#d79b57"))
+	for side: int in [-1,1]:
+		_box(x+side*47-3,235,6,14,Color("#b08041"))
+		_box(x+side*47-2,236,2,11,Color("#f0ca80"))
+		_box(x+side*25-4,236,8,15,Color("#bab195"))
+		_box(x+side*25-2,236,3,14,Color("#f4ebd7"))
+	for i: int in 3:
+		var pos := Vector2(x-26+drift*(0.28+i*0.23),301+39*i)
+		_stage.draw_string(_serif,pos,"奠故人"[i],HORIZONTAL_ALIGNMENT_CENTER,52,31,Color("#4b3b30"))
 
 
 func _banquet() -> void:
@@ -379,29 +510,129 @@ func _banquet() -> void:
 		_stage.draw_string(_serif, Vector2(778, 350 + 38 * i), "讣帖"[i], HORIZONTAL_ALIGNMENT_CENTER, 42, 28, INK)
 
 
+# 七桌共用两张小图。第一次摆席时绘制一次，换页、走动与飘纸均不重建。
+static var _tables: Array[ImageTexture] = []
+
+
 func _feast(p: Vector2, k: float, sawdust: bool = false) -> void:
-	_shadow(p, 99*k, 25*k)
-	for side: int in [-1, 1]:
-		_box(p.x + (side * 61 - 9)*k, p.y - 81*k, 18*k, 88*k, Color("#462b21"))
-		_box(p.x + (side * 61 - 8)*k, p.y - 81*k, 6*k, 83*k, Color("#865735"))
-	p.y -= 76*k
-	_oval(p + Vector2(0, 13*k), 102*k, 39*k, Color("#47281d"))
-	_oval(p, 102*k, 39*k, Color("#ba814a"))
-	_oval(p, 97*k, 36*k, Color("#875031"))
-	for i: int in range(5):
-		var q := p + Vector2(72*cos(i*TAU/5), 24*sin(i*TAU/5))*k
-		_oval(q, 14*k, 7*k, Color("#324551"))
-		_oval(q - Vector2(0, 4*k), 15*k, 6*k, Color("#efe1c3"))
-		_oval(q - Vector2(0, 5*k), 10*k, 3*k, Color("#9c7a4b") if i % 2 else Color("#e9cd92"))
-	_oval(p, 36*k, 14*k, Color("#c5cede"))
-	_oval(p, 32*k, 11*k, Color("#486063"))
-	if sawdust:
-		for i: int in range(18):
-			_box(p.x - 20 + (i * 7) % 37, p.y - 9 + (i * 3) % 16, 7, 4, GOLD)
-	else:
-		_oval(p - Vector2(4, 2), 20*k, 7*k, Color("#b9bc97"))
-		_stage.draw_colored_polygon(PackedVector2Array([p + Vector2(11, 0)*k, p + Vector2(26, -8)*k, p + Vector2(26, 8)*k]), Color("#d2ae76"))
-		_box(p.x - 17*k, p.y - 5*k, 4, 4, INK)
+	if _tables.is_empty():
+		_make_tables()
+	_shadow(p+Vector2(6,1)*k,98*k,25*k)
+	var tint := Color("#d7c9bb") if k < 1.0 else Color("#f5e7d5")
+	_stage.draw_texture_rect(_tables[1 if sawdust else 0],Rect2(p-Vector2(111,126)*k,Vector2(222,147)*k),false,tint)
+
+
+# 椭圆截面由上到下压暗。瓷口与桌沿保留一行高光。
+static func _dish(img: Image, x: int, y: int, rx: int, ry: int, color: Color) -> void:
+	for dy: int in range(-ry,ry+1):
+		var span := roundi(rx*sqrt(maxf(0.0,1.0-float(dy*dy)/(ry*ry))))
+		var t := float(dy+ry)/(2*ry)
+		img.fill_rect(Rect2i(x-span,y+dy,2*span+1,1),color.darkened(t*0.27))
+
+
+static func _table_base(img: Image) -> void:
+	var dark := Color("#291918")
+	# 后脚与穿枨先入阴影，前脚留榫肩、收腰、包铜足。
+	for x: int in [43,105]:
+		img.fill_rect(Rect2i(x-5,39,10,38),dark)
+		img.fill_rect(Rect2i(x-4,43,3,32),Color("#543027"))
+	img.fill_rect(Rect2i(30,73,88,6),dark)
+	img.fill_rect(Rect2i(30,74,88,2),Color("#78402a"))
+	for x: int in [32,116]:
+		_dish(img,x+3,92,12,3,Color("#140f16bc"))
+		img.fill_rect(Rect2i(x-6,44,13,47),dark)
+		img.fill_rect(Rect2i(x-5,52,9,38),Color("#663121"))
+		img.fill_rect(Rect2i(x-4,55,3,33),Color("#a65d35"))
+		img.fill_rect(Rect2i(x,67,1,16),Color("#431e17"))
+		for y: int in [62,86]:
+			img.fill_rect(Rect2i(x-8,y,17,7),dark)
+			img.fill_rect(Rect2i(x-7,y+1,14,3),Color("#96512f"))
+			img.fill_rect(Rect2i(x-5,y+1,6,1),Color("#d7a258"))
+			img.fill_rect(Rect2i(x-6,y+5,13,1),Color("#5b3928"))
+		img.fill_rect(Rect2i(x-2,75,2,2),Color("#c19459"))
+	# 牙板、束腰和厚实的木缘，在侧面留两道窄金线。
+	_dish(img,74,49,60,22,dark)
+	_dish(img,74,47,59,22,Color("#78341e"))
+	_dish(img,74,46,59,21,Color("#43201c"))
+	for x: int in [50,62,74,86,98]:
+		img.fill_rect(Rect2i(x-1,64,3,2),Color("#a05a32"))
+	_dish(img,74,43,68,25,dark)
+	_dish(img,74,41,68,25,Color("#a5592b"))
+	_dish(img,74,39,68,25,Color("#69351f"))
+	_dish(img,74,35,69,26,Color("#3a1e19"))
+	_dish(img,74,33,69,26,Color("#da9050"))
+	_dish(img,74,33,66,24,Color("#71391f"))
+	_dish(img,74,33,64,23,Color("#ad6535"))
+	# 拼板缝和不等长木纹，均截在桌缘以内。
+	for dy: int in range(-21,22):
+		var half := floori(63*sqrt(1.0-float(dy*dy)/529.0))
+		if dy in [-15,-6,5,15]:
+			img.fill_rect(Rect2i(74-half,33+dy,half*2,1),Color("#663019"))
+			img.fill_rect(Rect2i(77-half,34+dy,half*2-7,1),Color("#bd7340"))
+		else:
+			var run := 4+absi(dy*13)%17
+			var start := 74-half+posmod(dy*37,half*2-run)
+			img.fill_rect(Rect2i(start,33+dy,run,1),Color("#ce8646") if dy%3 == 0 else Color("#8e4724"))
+
+
+static func _set_table(img: Image) -> void:
+	# 碗足、碗腹、釉口和茶汤分四层。落影都向右下方。
+	var bowls := [Vector2i(38,21),Vector2i(79,15),Vector2i(119,29),Vector2i(102,47),Vector2i(37,42)]
+	for i: int in bowls.size():
+		var q: Vector2i = bowls[i]
+		_dish(img,q.x+3,q.y+6,11,4,Color("#5b2b19"))
+		_dish(img,q.x,q.y+5,6,3,Color("#243036"))
+		_dish(img,q.x,q.y+3,9,4,Color("#67858b"))
+		_dish(img,q.x,q.y,10,4,Color("#fff1cc"))
+		_dish(img,q.x,q.y,7,3,Color("#545556"))
+		_dish(img,q.x,q.y+1,6,2,Color("#ce863e") if i%2 else Color("#f9db93"))
+		img.fill_rect(Rect2i(q.x-6,q.y+4,3,1),Color("#d9e2c8"))
+		img.fill_rect(Rect2i(q.x-4,q.y-1,4,1),Color("#fff6cd"))
+	for y: int in [49,51]:
+		img.fill_rect(Rect2i(50,y+1,31,1),Color("#46201a"))
+		img.fill_rect(Rect2i(50,y,29,1),Color("#edbc71"))
+	# 酒壶缩在盘后，瓶颈背光，左侧留一笔反光。
+	_dish(img,60,20,8,3,Color("#632e1a"))
+	_dish(img,57,15,6,7,Color("#47625e"))
+	_dish(img,56,14,4,5,Color("#8caa86"))
+	img.fill_rect(Rect2i(54,5,6,9),Color("#55736a"))
+	img.fill_rect(Rect2i(55,6,2,9),Color("#d1d29d"))
+	img.fill_rect(Rect2i(53,4,8,3),Color("#46231d"))
+	img.fill_rect(Rect2i(53,4,7,2),Color("#bd4426"))
+	_dish(img,78,38,25,10,Color("#5e291b"))
+	_dish(img,74,36,24,9,Color("#35505a"))
+	_dish(img,74,33,24,10,Color("#edead1"))
+	_dish(img,74,33,22,9,Color("#426473"))
+	_dish(img,74,33,20,8,Color("#c4d4be"))
+	_dish(img,74,34,18,6,Color("#846039"))
+
+
+static func _make_tables() -> void:
+	var img := Image.create(148,98,false,Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	_table_base(img)
+	_set_table(img)
+	var chips := img.duplicate() as Image
+	# 六桌同摆全鱼。另一桌只有交叠的木刨花，留作辨席线索。
+	for i: int in 7:
+		img.fill_rect(Rect2i(83+i,33-i,1,2*i+1),Color("#da8542"))
+	_dish(img,71,33,14,6,Color("#3c3625"))
+	_dish(img,71,32,13,5,Color("#e7a35b"))
+	img.fill_rect(Rect2i(60,30,16,1),Color("#ffe5a0"))
+	img.fill_rect(Rect2i(61,31,2,2),Color("#201b18"))
+	for x: int in [68,73,78]:
+		img.fill_rect(Rect2i(x,30,2,4),Color("#95532c"))
+		img.fill_rect(Rect2i(x+1,34,2,2),Color("#a0562e"))
+		img.fill_rect(Rect2i(x-4,37,3,2),Color("#53612b"))
+	_tables.append(ImageTexture.create_from_image(img))
+	_dish(chips,74,33,18,6,Color("#5a402a"))
+	for i: int in 20:
+		var x := 60+(i*11)%24
+		var y := 29+(i*5)%9
+		var c := Color("#ffe0a1") if i%3 == 0 else Color("#d3984d")
+		chips.fill_rect(Rect2i(x,y,5,2),c)
+		chips.fill_rect(Rect2i(x+4,y-1,3,1),c)
+	_tables.append(ImageTexture.create_from_image(chips))
 
 
 func _workshop() -> void:
@@ -466,15 +697,11 @@ func _yard() -> void:
 
 
 func _folio() -> void:
-	# 两侧窄题签与下方横卷；顶部 HUD 留在独立图层。
-	_wash(Rect2(44, 108, 512, 76), Color("#422918f5"), Color("#231910ec"))
-	_wash(Rect2(1506, 108, 370, 76), Color("#422918f5"), Color("#231910ec"))
-	_box(44, 108, 7, 76, Color("#b35536"))
-	_box(1506, 181, 370, 3, GOLD)
-	_box(44, 181, 512, 3, GOLD)
+	# 地点、目标与进度统一由主场景显示，横卷只保留叙事和选项。
 	_box(42, 757, 1842, 291, Color("#0c1b22a0"))
 	var page := Rect2(42, 745, 1836, 292)
-	_wash(page, Color("#f7edcf"), Color("#d9c49b"))
+	_wash(page, Color("#f7edcf"), Color("#e3d1a9"))
+	_stage.draw_texture_rect_region(Scroll.PAPER,page,Rect2(0,364,1672,266),Color("#ffffff24"))
 	_stage.draw_rect(page, Color("#65402d"), false, 3)
 	_stage.draw_rect(page.grow(-10), Color("#a37d48"), false, 2)
 	_box(101, 825, 1717, 2, Color("#8e704768"))
@@ -485,8 +712,6 @@ func _folio() -> void:
 		_box(x + 7, 758, 6, 266, Color("#c49356"))
 		for y: int in [744, 1025]:
 			_box(x, y, 29, 9, GOLD)
-	if _actions.size() < 3:
-		_stage.draw_string(WuxiaTheme.create_cjk_font(), Vector2(101, 985), "WASD 走动　·　方向键选择　·　E 确认", HORIZONTAL_ALIGNMENT_LEFT, 660, 22, Color("#765f41"))
 
 
 # 调查提示由脚底位置决定。移动和换向只重画人物，席面与卷轴不跟着重绘。

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="128" viewBox="0 0 384 64">
+<defs>
+ <linearGradient id="brass" x2=".28" y2="1"><stop stop-color="#fff9ce"/><stop offset=".52" stop-color="#f7d993"/><stop offset="1" stop-color="#ba7f40"/></linearGradient>
+</defs>
+<g fill="url(#brass)" stroke="#231910" stroke-width="1" stroke-linejoin="round">
+<!-- 风帽与斗笠 -->
+<g>
+ <path d="M5 33Q20 21 28 13L31 8L37 12Q46 23 60 29Q49 35 30 36Q14 37 5 33Z"/>
+ <path d="M3 35Q23 38 61 30C55 37 44 38 42 39L40 44L51 48L55 56L35 52L24 58L25 50L10 55L14 47L23 43L21 40Q9 40 3 35Z"/>
+ <path d="M30 23Q20 18 13 21L2 14Q13 17 20 15Z"/>
+ <path fill="#3a2915" d="M17 32L29 17L22 29L31 26L35 16L35 28ZM33 41L39 40L33 47L26 42Z"/>
+</g>
+<!-- 出鞘 -->
+<g transform="translate(64)">
+ <path d="M21 37L45 8L59 4L54 17L27 43Z"/>
+ <path d="M23 39L54 10L26 41Z" fill="#634028"/>
+ <path d="M13 31L21 34L31 43L33 50L25 47L14 38L8 37Z"/>
+ <path d="M6 53L18 41L23 46L11 58L6 60L4 57Z"/>
+ <path d="M14 52C20 56 16 62 31 55C22 56 23 49 19 48Z"/>
+</g>
+<!-- 经络 -->
+<g transform="translate(128)">
+ <path d="M30 24C23 18 25 8 31 8C39 7 41 17 35 23Q50 25 51 34L60 45L48 42L42 33L42 45Q61 45 53 54L32 56L12 54Q3 47 22 44L22 33L16 42L4 45L13 33Q14 26 30 24Z"/>
+ <path stroke="#654527" fill="none" d="M32 22V45M21 29L32 36L43 29M17 49L46 52M44 48L31 51" stroke-width="2"/>
+ <circle cx="32" cy="29" r="2.8" fill="#ae351c"/>
+ <path fill="none" stroke="#f6dd9e" stroke-width="2" d="M14 26A21 21 0 0 1 50 26M10 21L13 16M54 21L51 16"/>
+</g>
+<!-- 卷宗 -->
+<g transform="translate(192)">
+ <path d="M6 18Q4 11 12 10L51 6Q63 9 56 17L53 18L53 43Q60 49 53 54L15 59Q2 59 7 48Z"/>
+ <path d="M12 13L46 10L46 13L12 17ZM14 48L47 44L43 48L12 52Z" fill="#69381a"/>
+ <path stroke="#553218" d="M19 24V39M24 23V38M30 22V33M35 21V38M40 20V27"/>
+ <path d="M39 31L46 30V38L39 39Z" fill="#af3825"/>
+</g>
+<!-- 山川图 -->
+<g transform="translate(256)">
+ <path d="M4 15L24 8L40 14L59 6L57 48L40 56L23 50L5 57Z"/>
+ <path d="M23 11V47M40 17V53M9 42L18 24L23 33L31 18L44 37L53 25L54 42L30 35L24 41Z" stroke="#754d2b" fill="#624324"/>
+ <path d="M27 28L31 20L36 29L31 26Z" stroke="none" fill="#fff0c1"/>
+ <circle cx="49" cy="19" r="4.5" fill="#b74428" stroke="none"/>
+</g>
+<!-- 线装册 -->
+<g transform="translate(320)">
+ <path d="M11 9L54 5L53 53L12 59L8 54L8 12Z"/>
+ <path fill="#553e22" d="M12 12L50 9L49 48L12 53Z"/>
+ <path d="M33 15L45 14V40L33 41ZM19 12L20 51M8 18L22 17M8 30L22 29M8 44L22 43" stroke="#eaca89" stroke-width="2"/>
+ <path d="M37 20H42M37 24H42M37 29H42M37 33H42" stroke="#65381e" stroke-width="2"/>
+</g>
+</g></svg>
