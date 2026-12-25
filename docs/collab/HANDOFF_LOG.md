@@ -23,6 +23,16 @@
 
 ## 日志记录区
 
+### [2026-12-25 19:17] Codex · T1-12 / T1-13 客栈街美术方向与渡口多人戏
+
+- **状态**　方向文字评议和序章对白接入完成。代码 `c977ef4` 已推送公开 main，本轮路径已释放。Antigravity 直接在项目会话汇报了独立评议。
+- **取舍**　采纳同屏扣碗与收伞、冷暖分区、角色剪影、苏晚晴提前铺垫和陆铮保护船户的动机。保留悬疑，序章不揭开十七年前整份名册的秘密。详见 `docs/05_美术与叙事方向.md`、`docs/01*`、`docs/03*`、`docs/04*`、`README.md` 和 `ADR-008`。
+- **实现**　`data/dialogues.json`、`data/quests.json`、`game/world/main.gd`、`game/world/qixi_town.gd`、`tests/ferry_integration.gd`。复用现有对白框，按角色换名，结束后再选船。采药与还枪可独立回应。交差后可听两人各自的经历。请先同步七表，缺表回退时只有旧对白。
+- **验证**　`python tools/validate_data.py` 通过 33 条对白记录，`python -m pytest -q` 通过 15 项。`python tools/test_godot.py` 两个通过标识齐全。新用例驱动渡口按钮与交互动作，覆盖两条路线各四组支线状态、回镇对话与存档，还保留原有八组战斗验证。`python tools/pack_windows.py` 通过，已更新本地 `builds/codex/Yanhui-Win64.zip`。
+- **待办**　实机画面仍为占位。四张对照图、微动作和武当、洛阳后续故事尚未制作。Windows 真机、文字折行和演出手感需另测。
+
+---
+
 ### [2026-12-25 19:02] Codex · T0-09 / T1-02 / T1-03 / T1-11 全篇提案、序章双线与本地 Windows 包
 
 - **交接**　四项任务完成，释放本轮全部锁。工程提交 `d8bd07d`、`c07661a`、`f58d01e` 已推送公开 main。Antigravity 交接 `31c0228` 后又在项目会话独立复核 `c07661a`，直接向用户汇报。保留[首次监督报告](ANTIGRAVITY_REPORT.md)原文。后续 `f58d01e` 的修复由 Codex 验证。
