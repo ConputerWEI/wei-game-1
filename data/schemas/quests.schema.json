@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "quests",
+  "type": "object",
+  "propertyNames": {
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9_]*$"
+  },
+  "minProperties": 1,
+  "additionalProperties": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "name": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "dialogues": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "minItems": 1,
+        "uniqueItems": true
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "minItems": 1,
+        "uniqueItems": true
+      },
+      "actor": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "location": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "routes": {
+        "type": "object",
+        "properties": {
+          "rescue": {
+            "type": "object",
+            "properties": {
+              "ally": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "target": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "clue": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "reward": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "report": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ally",
+              "target",
+              "clue",
+              "reward",
+              "report"
+            ]
+          },
+          "ledger": {
+            "type": "object",
+            "properties": {
+              "ally": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "target": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "clue": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "reward": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "report": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ally",
+              "target",
+              "clue",
+              "reward",
+              "report"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rescue",
+          "ledger"
+        ]
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "name",
+      "dialogues",
+      "items",
+      "actor",
+      "location"
+    ]
+  }
+}

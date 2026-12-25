@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "martial_arts",
+  "type": "object",
+  "propertyNames": {
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9_]*$"
+  },
+  "minProperties": 1,
+  "additionalProperties": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "name": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "category": {
+        "enum": [
+          "剑法",
+          "刀法",
+          "拳掌",
+          "枪法",
+          "奇门",
+          "内功",
+          "轻功"
+        ]
+      },
+      "posture": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "damage": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "heal": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "range": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "push": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "desc": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "name",
+      "category",
+      "posture",
+      "damage",
+      "range",
+      "push",
+      "desc"
+    ]
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "q_ferry": {
+    "id": "q_ferry",
+    "name": "雁回渡",
+    "dialogues": [
+      "e01_letter_pickup",
+      "e02_inn_delivery",
+      "e03_umbrella_clue",
+      "e04_ambush_jade",
+      "e04_chen_awake_note",
+      "e05_ferry_intro",
+      "e09_report_rescue",
+      "e09_report_ledger",
+      "e09_already_claimed"
+    ],
+    "items": [
+      "item_obituary",
+      "item_jade_half"
+    ],
+    "actor": "npc_ajiu",
+    "location": "qixi_town",
+    "routes": {
+      "rescue": {
+        "ally": "ally_su",
+        "target": "npc_ajiu",
+        "clue": "wudang_cipher",
+        "reward": "item_chipped_bowl",
+        "report": "e09_report_rescue"
+      },
+      "ledger": {
+        "ally": "ally_lu",
+        "target": "enemy_bearer",
+        "clue": "luoyang_rubbing",
+        "reward": "item_luoyang_rubbing",
+        "report": "e09_report_ledger"
+      }
+    }
+  },
+  "q_herb": {
+    "id": "q_herb",
+    "name": "缺一味药",
+    "dialogues": [
+      "q_herb_ask",
+      "q_herb_collect",
+      "q_herb_turnin"
+    ],
+    "items": [
+      "item_herb_basket"
+    ],
+    "actor": "npc_xu",
+    "location": "qixi_town"
+  },
+  "q_spear": {
+    "id": "q_spear",
+    "name": "还一杆枪",
+    "dialogues": [
+      "q_spear_collect",
+      "q_spear_turnin"
+    ],
+    "items": [
+      "item_repaired_spear"
+    ],
+    "actor": "npc_zhou",
+    "location": "qixi_town"
+  }
+}

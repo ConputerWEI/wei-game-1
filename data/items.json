@@ -1,0 +1,26 @@
+{
+  "item_obituary": {
+    "id": "item_obituary",
+    "name": "写着自己名字的讣帖"
+  },
+  "item_jade_half": {
+    "id": "item_jade_half",
+    "name": "半枚天书玉珏"
+  },
+  "item_herb_basket": {
+    "id": "item_herb_basket",
+    "name": "止血草药篓"
+  },
+  "item_repaired_spear": {
+    "id": "item_repaired_spear",
+    "name": "修好的旧枪"
+  },
+  "item_chipped_bowl": {
+    "id": "item_chipped_bowl",
+    "name": "缺口白碗"
+  },
+  "item_luoyang_rubbing": {
+    "id": "item_luoyang_rubbing",
+    "name": "洛阳票号拓印"
+  }
+}

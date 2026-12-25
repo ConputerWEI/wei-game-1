@@ -1,0 +1,54 @@
+{
+  "qixi_town": {
+    "id": "qixi_town",
+    "name": "青溪镇",
+    "exits": [
+      "world_map_mini"
+    ]
+  },
+  "qixi_bamboo": {
+    "id": "qixi_bamboo",
+    "name": "青溪竹林",
+    "exits": [
+      "world_map_mini",
+      "qixi_town"
+    ],
+    "battle": {
+      "width": 12,
+      "height": 8,
+      "river": 6,
+      "crossings": [
+        3,
+        4,
+        6
+      ],
+      "gongs": 4,
+      "spawns": {
+        "mc_shen": [
+          4,
+          4
+        ],
+        "enemy_bearer": [
+          9,
+          4
+        ],
+        "enemy_hook": [
+          7,
+          5
+        ],
+        "enemy_crossbow": [
+          10,
+          3
+        ]
+      }
+    }
+  },
+  "world_map_mini": {
+    "id": "world_map_mini",
+    "name": "江南驿路",
+    "exits": [
+      "qixi_town",
+      "qixi_bamboo"
+    ]
+  }
+}

@@ -1,0 +1,109 @@
+"""Validate the authored prologue tables before syncing to Godot."""
+import json
+from pathlib import Path
+import re
+
+from jsonschema import Draft202012Validator, ValidationError
+
+ROOT = Path(__file__).resolve().parents[1]
+TABLES = ('martial_arts', 'meridians', 'items', 'npcs', 'maps', 'dialogues', 'quests')
+
+
+def require(cond, message):
+    if not cond:
+        raise ValueError(message)
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, f'duplicate key: {key}')
+        result[key] = value
+    return result
+
+
+def _read(file):
+    try:
+        return json.loads(file.read_text(encoding="utf8"), object_pairs_hook=_unique,
+                          parse_constant=lambda x: require(False, f'invalid JSON value {x}'))
+    except (ValueError, OSError) as e:
+        raise ValueError(f'{file.name}: {e}') from e
+
+
+def validate(src=ROOT / 'data'):
+    tables = {}
+    for name in TABLES:
+        schema = _read(src / 'schemas' / (name + '.schema.json'))
+        value = _read(src / (name + '.json'))
+        try:
+            Draft202012Validator(schema).validate(value)
+        except ValidationError as e:
+            raise ValueError(f'{name}{e.json_path}: {e.message}') from e
+        if isinstance(value, dict):
+            for key, row in value.items():
+                require(key == row.get('id', key), f'{name}.{key}: id does not match key')
+        tables[name] = value
+
+    def ref(table, key, location):
+        require(key in tables[table], f'{location}: missing {table}.{key}')
+
+    for key, row in tables['npcs'].items():
+        for skill in row.get('skills', []):
+            ref('martial_arts', skill, key)
+    for key, row in tables['dialogues'].items():
+        if row['speaker_id']:  # Empty speaker for environmental observations.
+            ref('npcs', row['speaker_id'], key)
+        for line in [row['speaker_name'], *row['lines']]:
+            require(not re.search('[{}]', line.replace('{player_name}', '')),
+                    f'{key}: unknown dialogue variable')
+
+    nodes = {r['id']: r for r in tables['meridians']}
+    require(len(nodes) == len(tables['meridians']), 'duplicate meridian id')
+    for key, row in nodes.items():
+        pred = nodes.get(row['requires'])
+        valid = (row['tier'] == 1 and row['requires'] == '') or (
+            pred is not None and pred['tier'] + 1 == row['tier']
+            and pred['branch'] == row['branch'])
+        require(valid, f'{key}: invalid meridian predecessor')
+
+    for key, row in tables['maps'].items():
+        for dest in row['exits']:
+            ref('maps', dest, key)
+        area = row.get('battle')
+        if area:
+            require(area['river'] <= area['width'] and max(area['crossings']) <= area['height'],
+                    f'{key}: crossing out of bounds')
+            taken = set()
+            for unit, (x, y) in area['spawns'].items():
+                ref('npcs', unit, key)
+                require((x, y) not in taken and x <= area['width'] and y <= area['height']
+                        and (x != area['river'] or y in area['crossings']),
+                        f'{key}: invalid spawn {unit}')
+                taken.add((x, y))
+
+    for key, row in tables['quests'].items():
+        ref('npcs', row['actor'], key)
+        ref('maps', row['location'], key)
+        for table in ['dialogues', 'items']:
+            for item in row[table]:
+                ref(table, item, key)
+    for key in ['q_ferry', 'q_spear', 'q_herb']:
+        ref('quests', key, 'prologue')
+    routes = tables['quests']['q_ferry'].get('routes', {})
+    expected = {'rescue': ('ally_su', 'npc_ajiu', 'item_chipped_bowl', 'wudang_cipher'),
+                'ledger': ('ally_lu', 'enemy_bearer', 'item_luoyang_rubbing', 'luoyang_rubbing')}
+    for key, values in expected.items():
+        require(key in routes, f'q_ferry: missing {key}')
+        row = routes[key]
+        for field, table in [('ally', 'npcs'), ('target', 'npcs'), ('reward', 'items'), ('report', 'dialogues')]:
+            ref(table, row[field], key)
+        require(tuple(row[f] for f in ['ally', 'target', 'reward', 'clue']) == values
+                and row['report'] == 'e09_report_' + key, f'{key}: inconsistent route')
+    return tables
+
+
+if __name__ == '__main__':
+    try:
+        print('OK', {k: len(v) for k, v in validate().items()})
+    except ValueError as error:
+        raise SystemExit(str(error))

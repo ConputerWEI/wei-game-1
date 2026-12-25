@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "dialogues",
+  "type": "object",
+  "propertyNames": {
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9_]*$"
+  },
+  "minProperties": 1,
+  "additionalProperties": {
+    "type": "object",
+    "properties": {
+      "speaker_id": {
+        "type": "string",
+        "pattern": "^([a-z][a-z0-9_]*)?$"
+      },
+      "speaker_name": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "minItems": 1,
+        "uniqueItems": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "speaker_id",
+      "speaker_name",
+      "lines"
+    ]
+  }
+}

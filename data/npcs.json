@@ -1,0 +1,91 @@
+{
+  "ally_su": {
+    "id": "ally_su",
+    "name": "苏晚晴",
+    "role": "companion",
+    "title": "百草谷弟子",
+    "skills": [
+      "skill_xudengzhen"
+    ]
+  },
+  "ally_lu": {
+    "id": "ally_lu",
+    "name": "陆铮",
+    "role": "companion",
+    "title": "落魄游侠",
+    "skills": [
+      "skill_jieliu"
+    ]
+  },
+  "npc_chen": {
+    "id": "npc_chen",
+    "name": "陈伯",
+    "role": "resident",
+    "title": "隐世老仆"
+  },
+  "npc_ajiu": {
+    "id": "npc_ajiu",
+    "name": "阿九",
+    "role": "resident",
+    "title": "负伤信使"
+  },
+  "npc_tao": {
+    "id": "npc_tao",
+    "name": "陶掌柜",
+    "role": "resident",
+    "title": "陶记客栈掌柜"
+  },
+  "npc_zhou": {
+    "id": "npc_zhou",
+    "name": "周铁匠",
+    "role": "resident",
+    "title": "镇东铁匠"
+  },
+  "npc_xu": {
+    "id": "npc_xu",
+    "name": "许郎中",
+    "role": "resident",
+    "title": "许氏医馆大夫"
+  },
+  "npc_qin": {
+    "id": "npc_qin",
+    "name": "船娘秦婆",
+    "role": "resident",
+    "title": "雁回渡船家"
+  },
+  "clue_umbrella": {
+    "id": "clue_umbrella",
+    "name": "伞贩",
+    "role": "clue",
+    "title": "早街怪客"
+  },
+  "enemy_bearer": {
+    "id": "enemy_bearer",
+    "name": "押匣人",
+    "role": "enemy",
+    "title": "墨麟楼管事"
+  },
+  "enemy_hook": {
+    "id": "enemy_hook",
+    "name": "钩手",
+    "role": "enemy",
+    "title": "墨麟楼暗探"
+  },
+  "enemy_crossbow": {
+    "id": "enemy_crossbow",
+    "name": "弩手",
+    "role": "enemy",
+    "title": "墨麟楼伏兵"
+  },
+  "mc_shen": {
+    "id": "mc_shen",
+    "name": "沈清尘",
+    "role": "player",
+    "title": "青溪少年",
+    "skills": [
+      "skill_boyu",
+      "skill_koumen",
+      "skill_tingchaojue"
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "meridians",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "branch": {
+        "enum": [
+          "攻",
+          "防",
+          "灵",
+          "奇"
+        ]
+      },
+      "tier": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "name": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "cost": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "requires": {
+        "type": "string"
+      },
+      "effect": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "branch",
+      "tier",
+      "name",
+      "cost",
+      "requires",
+      "effect"
+    ]
+  },
+  "minItems": 1,
+  "uniqueItems": true
+}

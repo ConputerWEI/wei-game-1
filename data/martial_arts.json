@@ -1,0 +1,123 @@
+{
+  "skill_boyu": {
+    "id": "skill_boyu",
+    "name": "拨雨",
+    "category": "剑法",
+    "posture": 15,
+    "damage": 22,
+    "range": 1,
+    "push": 1,
+    "desc": "青溪剑式，轻挑雨幕，可击退邻格敌人 1 格。"
+  },
+  "skill_fenxi": {
+    "id": "skill_fenxi",
+    "name": "分溪",
+    "category": "剑法",
+    "posture": 20,
+    "damage": 28,
+    "range": 2,
+    "push": 0,
+    "desc": "直刺穿流，兼顾破防与直线压制。"
+  },
+  "skill_guifan": {
+    "id": "skill_guifan",
+    "name": "归帆",
+    "category": "剑法",
+    "posture": 24,
+    "damage": 34,
+    "range": 1,
+    "push": 0,
+    "desc": "回身收剑势，侧击背击增益显著。"
+  },
+  "skill_jieliu": {
+    "id": "skill_jieliu",
+    "name": "截流",
+    "category": "刀法",
+    "posture": 22,
+    "damage": 28,
+    "range": 1,
+    "push": 0,
+    "desc": "陆铮常用刀式，斩断敌方前冲势头。"
+  },
+  "skill_yanluo": {
+    "id": "skill_yanluo",
+    "name": "雁落",
+    "category": "刀法",
+    "posture": 26,
+    "damage": 36,
+    "range": 1,
+    "push": 0,
+    "desc": "凌空劈落，对破防目标有重击加成。"
+  },
+  "skill_koumen": {
+    "id": "skill_koumen",
+    "name": "叩门",
+    "category": "拳掌",
+    "posture": 30,
+    "damage": 18,
+    "range": 1,
+    "push": 0,
+    "desc": "重掌叩心，专门震散护体架势（-30 架势）。"
+  },
+  "skill_baoshi": {
+    "id": "skill_baoshi",
+    "name": "抱石",
+    "category": "拳掌",
+    "posture": 18,
+    "damage": 20,
+    "range": 1,
+    "push": 0,
+    "desc": "稳扎稳打，施展后自身小幅减伤。"
+  },
+  "skill_hengjianglan": {
+    "id": "skill_hengjianglan",
+    "name": "横江拦",
+    "category": "枪法",
+    "posture": 28,
+    "damage": 30,
+    "range": 2,
+    "push": 1,
+    "desc": "铁枪横扫两格，击退并稳守桥口。"
+  },
+  "skill_xudengzhen": {
+    "id": "skill_xudengzhen",
+    "name": "续灯针",
+    "category": "奇门",
+    "posture": 0,
+    "damage": 0,
+    "heal": 25,
+    "range": 3,
+    "push": 0,
+    "desc": "隔岸施针止血，回复目标 25 点气血。"
+  },
+  "skill_tingchaojue": {
+    "id": "skill_tingchaojue",
+    "name": "听潮诀",
+    "category": "内功",
+    "posture": 0,
+    "damage": 0,
+    "range": 0,
+    "push": 0,
+    "desc": "主修入门内功，平和稳气，集气稳定。"
+  },
+  "skill_shuzhuogong": {
+    "id": "skill_shuzhuogong",
+    "name": "守拙功",
+    "category": "内功",
+    "posture": 0,
+    "damage": 0,
+    "range": 0,
+    "push": 0,
+    "desc": "厚重守势内功，提升气血与抗震。"
+  },
+  "skill_lueshuibu": {
+    "id": "skill_lueshuibu",
+    "name": "掠水步",
+    "category": "轻功",
+    "posture": 0,
+    "damage": 0,
+    "range": 0,
+    "push": 0,
+    "desc": "渡水轻身步法，增强跨格机动。"
+  }
+}
