@@ -71,7 +71,7 @@ func _run() -> void:
 		_fail("combined attack did not break the guard")
 		return
 	print("PERF_PROBE_PASS")
-	get_tree().quit()
+	BattleAudio.finish()
 
 
 func _sample(label: String, duration_ms: int, act: Callable, transition: bool = false) -> void:
@@ -189,4 +189,4 @@ func _combo(ms: int) -> void:
 func _fail(reason: String) -> void:
 	_release_movement()
 	printerr("PERF_PROBE_FAIL " + reason)
-	get_tree().quit(1)
+	BattleAudio.finish(1)
