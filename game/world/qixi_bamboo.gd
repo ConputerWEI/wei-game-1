@@ -43,6 +43,14 @@ var _linear_tints: bool = false
 var _active_tint: Color
 var _unit_actors: Dictionary = {} # unit_id -> Hd2dActor
 var _telegraph_line: MeshInstance3D
+const BASIC_HIT := {"name": "普攻", "range": 1, "damage": 24, "posture": 20, "push": 0}
+const GUARD_CELL := Vector2i(5,4)
+const BOLT_DAMAGE := 25
+const GUARD_DAMAGE := 16
+var _guard_ring: MeshInstance3D
+var _guard_hint: Label
+var _guarded := false
+var _guard_name := ""
 var _herb_sprite: Sprite3D
 
 var _in_battle: bool = false
@@ -105,6 +113,13 @@ func _ready() -> void:
 		_build_stage()
 	if warming:
 		_dock_ui.visible = false
+		if chapter_battle:
+			_battle_ui.hide()
+			_end_modal.hide()
+			_battle_root.hide()
+			return
+		# 渡口的舢板、岸边和来客与棋盘一起搭好。此时任务、采药、长枪均未绑定。
+		_build_dock_scene()
 		_battle_root.visible = true
 		# 标题背后的独立视口只画一帧，先排版棋盘和战果，避免第一次弹窗才初始化。
 		_battle_ui.show()
@@ -120,7 +135,10 @@ func _ready() -> void:
 		return
 	var battle_entry := GameState.quest_stage == "ferry_chosen" and not GameState.ferry_choice.is_empty()
 	if not battle_entry:
-		_build_dock_scene()
+		if not _dock_root:
+			_build_dock_scene()
+		# 标题画面与进渡口之间可能还枪或读取别的档。
+		_dock_cast._lu.set_stance(Hd2dActor.FRAMES.ally_lu if GameState.flags.get("q_spear_done",false) else Hd2dActor.SABER)
 	EventBus.state_changed.connect(_refresh_dock_ui)
 	_refresh_dock_ui()
 	if battle_entry:
@@ -417,7 +435,6 @@ func start_ferry_battle(route: String) -> void:
 	_add_unit("ally", ally_name, "ally", _spawn_cell(ally_id, Vector2i(4, 5)), 100, 100, 50, 50, 0, ally_id)
 	if chapter_battle:
 		_start_workshop()
-		_refresh_battle_visuals()
 		_advance_to_next_ready()
 		return
 	if route == "rescue":
@@ -441,10 +458,38 @@ func start_ferry_battle(route: String) -> void:
 		clue_hint += "【钩手伤腕，架势 -10】"
 	elif _bandaged:
 		clue_hint += "【阿九已包扎，首次受伤少损 10 气血】"
-	_refresh_battle_visuals()
 	var route_name: String = "守渡（保护阿九）" if route == "rescue" else "截账（破防押匣人）"
 	_hud_log.text = "战斗开始：%s %s。按 Tab 可随时切换回合/即时模式（保留集气进度）。" % [route_name, clue_hint]
 	_advance_to_next_ready()
+
+
+# 隔帧预备护车的固定班底。进战前不读阵型、血量、装备、队伍与胜负状态。
+const CREW := [
+	["mc_shen","沈清尘","player"],["enemy_bearer","哨卫领队","enemy"],
+	["enemy_hook","索钩手","enemy"],["enemy_crossbow","伏弩","enemy"],
+	["npc_qin","木车","escort"],["sang","桑禾","escort"]]
+var _extras := {}
+var _cast_index := 0
+
+
+func prepare_cast() -> void:
+	if _cast_index >= CREW.size() or not warming:
+		return
+	var entry: Array = CREW[_cast_index]
+	if entry[0] == "sang" and GameState.chapter.get("stage","") != "plan":
+		return # 作坊现身之后才有船匠的动作缓存
+	_extras[entry[0]] = _make_actor(entry[0],entry[1],entry[2])
+	_cast_index += 1
+
+
+func _make_actor(role: String, display: String, team: String) -> Hd2dActor:
+	var actor: Hd2dActor = Hd2dActor.new()
+	var color: Color = Color(0.98, 0.88, 0.56) if team == "player" else (Color(0.65, 0.92, 0.72) if team in ["ally", "escort"] else Color(0.96, 0.55, 0.50))
+	actor.setup(role, display, color)
+	actor.name_label.font_size = 29
+	actor.sprite.pixel_size = 0.0235
+	_battle_root.add_child(actor)
+	return actor
 
 
 func _add_unit(id: String, display: String, team: String, cell: Vector2i, hp: int, max_hp: int, posture: int, max_posture: int, start_atb: int, sprite_role: String = "") -> void:
@@ -464,13 +509,13 @@ func _add_unit(id: String, display: String, team: String, cell: Vector2i, hp: in
 		"sprite_role": sprite_role if not sprite_role.is_empty() else id
 	}
 	_units.append(u)
-	var actor: Hd2dActor = Hd2dActor.new()
-	var color: Color = Color(0.98, 0.88, 0.56) if team == "player" else (Color(0.65, 0.92, 0.72) if team in ["ally", "escort"] else Color(0.96, 0.55, 0.50))
-	actor.setup(str(u["sprite_role"]), display, color)
-	actor.name_label.font_size = 29
-	actor.sprite.pixel_size = 0.0235
+	var role: String = u.sprite_role
+	var actor: Hd2dActor = _extras.get(role)
+	if actor:
+		_extras.erase(role)
+	else:
+		actor = _make_actor(role,display,team)
 	actor.position = _cell_to_world(cell)
-	_battle_root.add_child(actor)
 	if id == "mc_shen":
 		actor.set_stance(Hd2dActor.GUARD)
 	elif sprite_role == "ally_lu" and not GameState.flags.get("q_spear_done", false):
@@ -484,6 +529,9 @@ func _process(delta: float) -> void:
 		return
 	if _battle_over:
 		return
+	if chapter_battle and _guard_ring.visible:
+		var pulse := 1.0 + 0.08*sin(Time.get_ticks_msec()*0.008)
+		_guard_ring.scale = Vector3(pulse,0.20,pulse)
 	_last_impact = maxf(0,_last_impact-delta)
 	if not _buffered.is_empty() and _buffered.unit == _clock.active_unit_id:
 		var moving: Hd2dActor = _unit_actors[_clock.active_unit_id]
@@ -524,6 +572,7 @@ func _toggle_auto() -> void:
 		return
 	_buffered.clear()
 	_auto_enabled = not _auto_enabled
+	_effects.cue("ui_auto" if _auto_enabled else "ui_manual")
 	_auto_delay = 0.38
 	_last_hover = Vector2i(-2,-2)
 	_cursor.hide()
@@ -587,6 +636,7 @@ func _toggle_mode() -> void:
 	if _battle_over or not _in_battle:
 		return
 	var mode := GameState.request_mode_toggle()
+	_effects.cue("ui_mode")
 	_clock.set_mode(mode)
 	_hud_log.text = "已切换至【%s】，当前集气与梆声（%d/%d）完整保留。" % ["回合模式" if mode == "TURN_BASED" else "即时模式", _clock.gong_count, _clock.max_gongs]
 	_refresh_battle_visuals()
@@ -700,7 +750,7 @@ func _execute_skill_on(attacker: Dictionary, target: Dictionary, skill_key: Stri
 		if target.team != "enemy":
 			_hud_log.text = "请选择敌方单位作为目标。"
 			return
-		var skill := {"name": "普攻", "range": 1, "damage": 24, "posture": 20, "push": 0}
+		var skill := BASIC_HIT.duplicate()
 		# A trained player can use the existing attack command at spear distance.
 		if skill_key == "attack" and attacker.sprite_role == "ally_lu":
 			skill = DataLoader.martial_arts.skill_jieliu
@@ -797,11 +847,24 @@ func _feedback(actor: Dictionary, target: Dictionary, kind: String, caption: Str
 		style = "thrust"
 	if kind == "heal":
 		style = "heal"
+	# 在排队时按实际受击物记录声音，后续追击不能改变这一下的命中材质。
+	var sound := ""
+	if style == "shot":
+		if kind == "block":
+			sound = "guard" if chapter_battle else "canvas"
+		elif target.id == "cart":
+			sound = "bolt_wood"
+	elif target.id.begins_with("rope_"):
+		sound = "rope_hit" if target.alive else "rope_cut"
+		if skill_id == "skill_koumen":
+			sound = "palm_"+sound
+	elif skill_id == "skill_koumen":
+		sound = "palm"
 	var contact := _effects.PAUSE
 	if style in ["shot","needle"]:
 		contact += clampf(source.distance_to(hit) / (1840 if style == "shot" else 2380), 0.02, 0.28)
 	var delay := _effects.play_hit(source, hit, kind, caption, victim.sprite,
-		maxf(striker.travel_left(),victim.travel_left()), style, contact, before, message)
+		maxf(striker.travel_left(),victim.travel_left()), style, contact, before, message, sound)
 	var lands := delay + contact
 	_last_impact = maxf(_last_impact, lands + 0.24)
 	var direction := (_cell_to_world(target.cell) - _cell_to_world(actor.cell)).normalized()
@@ -866,6 +929,22 @@ func _finish_active_turn(unit: Dictionary) -> void:
 
 
 func _run_ally_ai(ally: Dictionary) -> void:
+	if chapter_battle:
+		# 即时模式下主角由玩家操作，同伴也要按入场前定下的战术行动。
+		var skills: Array[String] = ["attack"]
+		var budget := _move_range(ally)
+		for phase: int in 2:
+			var order := Tactics.plan(_grid,_units,ally,GameState.chapter.tactic,budget,skills,DataLoader.martial_arts,false)
+			if order.is_empty():
+				return
+			if order.skill == "":
+				_walk(ally,_grid.path(ally.cell,order.cell,_occupied()),budget)
+				budget = 0
+			else:
+				var skill: Dictionary = DataLoader.martial_arts.skill_jieliu if ally.sprite_role == "ally_lu" else BASIC_HIT
+				_strike(ally,_get_unit_at_cell(order.cell),skill)
+				return
+		return
 	if _battle_route == "rescue":
 		var reach := int(DataLoader.martial_arts.skill_xudengzhen.range)
 		for id: String in ["npc_ajiu", "mc_shen"]:
@@ -972,7 +1051,12 @@ func _check_battle_end() -> bool:
 			_finish_battle(false,"车轴已裂。先断吊索或夺铜哨，给桑禾留出时间。")
 			return true
 		if _fittings == 3 and _objective_done():
-			_finish_battle(true,"护车 · 三销归位\n桑禾一把攥住缰绳。「慢着，驿簿上还有个死人。」")
+			var outcome := "桑禾一把攥住缰绳。「慢着，驿簿上还有个死人。」"
+			if _guarded:
+				outcome = "桑禾撕下袖角，往%s伤处一扎。「这一箭，替七户人家挡的。」" % _guard_name
+			elif not _get_unit("enemy_crossbow").alive and _get_unit("cart").hp == _get_unit("cart").max_hp:
+				outcome = "弩弦还没松，你的剑已经到了。桑禾一抖缰绳，车上连道划痕也没添。"
+			_finish_battle(true,"护车 · 三销归位\n"+outcome)
 			return true
 		if _clock.gong_count >= _clock.max_gongs:
 			_finish_battle(false,"追兵已经合围。五声梆响前须完成战术，护住三道轮销。")
@@ -1074,6 +1158,21 @@ func _refresh_battle_visuals() -> void:
 	# 弩手红线预警
 	var xbow: Dictionary = _get_unit("enemy_crossbow")
 	var target: Dictionary = _get_unit("cart" if chapter_battle else ("npc_ajiu" if _battle_route == "rescue" else "mc_shen"))
+	if chapter_battle:
+		var warning: bool = not _battle_over and not xbow.is_empty() and xbow.alive and xbow.aiming and target.alive
+		if warning and not _guard_ring.visible:
+			_effects.cue("bolt_aim")
+		_guard_ring.visible = warning
+		_guard_hint.visible = warning
+		if warning:
+			var guard := _interceptor()
+			if not guard.is_empty():
+				target = guard
+				_guard_hint.text = "%s 已护在车前　·　留在青圈内承伤 %d" % [guard.name,mini(guard.hp,GUARD_DAMAGE)]
+			else:
+				_guard_hint.text = "伏弩将射　·　车架 −%d　　站入青圈代挡 −%d，或击破伏弩" % [BOLT_DAMAGE,GUARD_DAMAGE]
+			if _auto_enabled:
+				_guard_hint.text += "　　R 接管"
 	if _telegraph_line != null:
 		if not _battle_over and not xbow.is_empty() and bool(xbow["alive"]) and bool(xbow["aiming"]) and not target.is_empty() and bool(target["alive"]):
 			var p1: Vector3 = _cell_to_world(xbow["cell"] as Vector2i) + Vector3(0, 0.5, 0)
@@ -1286,13 +1385,53 @@ func _build_dock_scene() -> void:
 	shore.landing()
 	_stage_dock()
 
-	# 红布药篓（q_herb）
+	# 红布药篓（q_herb）：缩回人物像素比例，附接触影与溪边系红布竹枝。
 	_herb_sprite = Sprite3D.new()
 	_herb_sprite.texture = PixelSpriteFactory.get_prop_texture("herb_basket")
 	_herb_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	_herb_sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	_herb_sprite.pixel_size = 0.06
-	_herb_sprite.position = Vector3(-5.8, 0.55, 2.2)
+	_herb_sprite.pixel_size = 0.028
+	_herb_sprite.position = Vector3(-5.8, 0.44, 2.2)
+	var basket_shadow := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.48
+	disc.bottom_radius = 0.48
+	disc.height = 0.004
+	disc.radial_segments = 20
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color("#101b157a")
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	disc.material = smat
+	basket_shadow.mesh = disc
+	basket_shadow.scale.z = 0.68
+	basket_shadow.position = Vector3(0.03, -0.415, 0.02)
+	basket_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_herb_sprite.add_child(basket_shadow)
+	var twig := MeshInstance3D.new()
+	var stem := BoxMesh.new()
+	stem.size = Vector3(0.045, 0.86, 0.045)
+	var tmat := StandardMaterial3D.new()
+	tmat.albedo_color = Color("#3b5c34")
+	tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	stem.material = tmat
+	twig.mesh = stem
+	twig.position = Vector3(0.46, -0.04, -0.04)
+	twig.rotation.z = -0.18
+	twig.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ribbon := MeshInstance3D.new()
+	var cloth := BoxMesh.new()
+	cloth.size = Vector3(0.24, 0.085, 0.022)
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color("#b83c30")
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cloth.material = cmat
+	ribbon.mesh = cloth
+	ribbon.position = Vector3(0.11, 0.24, 0.02)
+	ribbon.rotation.z = -0.28
+	ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	twig.add_child(ribbon)
+	_herb_sprite.add_child(twig)
 	_dock_root.add_child(_herb_sprite)
 
 
@@ -1390,6 +1529,10 @@ func _build_battle_grid() -> void:
 	_telegraph_line.material_override = lmat
 	_telegraph_line.visible = false
 	_battle_root.add_child(_telegraph_line)
+	if chapter_battle:
+		_guard_ring = _floor_mark(Color("#5af8ea"),1.46)
+		_guard_ring.position = _cell_to_world(GUARD_CELL)+Vector3.UP*0.12
+		_guard_ring.hide()
 	_cursor = _floor_mark(Color("#cdeee4"), 1.48)
 	_cursor.hide()
 	if chapter_battle:
@@ -1476,6 +1619,21 @@ func _build_ui() -> void:
 	_hud_stats.add_theme_color_override("font_color", WuxiaTheme.MUTED_TEXT)
 	_hud_stats.add_theme_font_size_override("font_size",23)
 	btv.add_child(_hud_stats)
+	if chapter_battle:
+		_guard_hint = Label.new()
+		_battle_ui.add_child(_guard_hint)
+		_guard_hint.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_guard_hint.offset_left = -505
+		_guard_hint.offset_right = 505
+		_guard_hint.offset_top = 149
+		_guard_hint.offset_bottom = 201
+		_guard_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_guard_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_guard_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_guard_hint.add_theme_font_size_override("font_size",25)
+		_guard_hint.add_theme_color_override("font_color",Color("#acfbe9"))
+		_guard_hint.add_theme_stylebox_override("normal",WuxiaTheme.create_panel_style(Color("#171a19ed"),Color("#b89b6d"),1))
+		_guard_hint.hide()
 
 	var bbot: PanelContainer = PanelContainer.new()
 	bbot.anchor_left = 0.02
@@ -1732,6 +1890,8 @@ func _prop_unit(id: String, part: String, scale_px: float) -> void:
 
 
 func _start_workshop() -> void:
+	_guarded = false
+	_guard_name = ""
 	_fittings = 0
 	_shown_pins = 0
 	_saddle = GameState.equipment.accessory == "item_saddle"
@@ -1795,21 +1955,42 @@ func _show_pin() -> void:
 	_show_contact("桑禾钉稳第 %d 枚轮销。%s" % [_shown_pins,"木车已能上路！" if _shown_pins == 3 else "再替我挡一阵！"])
 
 
+func _interceptor() -> Dictionary:
+	var unit := _get_unit_at_cell(GUARD_CELL)
+	return unit if unit.get("id","") in ["mc_shen","ally"] else {}
+
+
+func _fire_at_cart(enemy: Dictionary, cart: Dictionary) -> void:
+	var guard := _interceptor()
+	var block := not guard.is_empty()
+	var target := guard if block else cart
+	var damage := mini(target.hp,GUARD_DAMAGE if block else BOLT_DAMAGE)
+	var before := target.duplicate()
+	target.hp -= damage
+	target.alive = target.hp > 0
+	var note := "箭钉入车架，木车受损 %d。" % damage
+	if block:
+		_guarded = true
+		_guard_name = target.name
+		note = "%s 拦下伏弩，替木车挡住一箭！" % target.name
+	_feedback(enemy,target,"block" if block else "enemy",("护车挡箭  −%d" if block else "弩箭  −%d") % damage,"",before,note)
+
+
 func _workshop_enemy(enemy: Dictionary) -> void:
+	var cart := _get_unit("cart")
+	# 埋伏在门外的第一支弩已上弦。封路能断后援，拦不住已经举起的弩。
+	if enemy.id == "enemy_crossbow":
+		if enemy.aiming:
+			enemy.aiming = false
+			_fire_at_cart(enemy,cart)
+		elif _clock.gong_count == 0 or not _objective_done():
+			enemy.aiming = true
+			_hud_log.text = "伏弩瞄准木车，下一轮放箭！"
+		return
 	if enemy.id.begins_with("rope_") or _objective_done():
 		return
-	var cart := _get_unit("cart")
 	var hero := _get_unit("mc_shen")
-	if enemy.id == "enemy_crossbow":
-		enemy.aiming = not enemy.aiming
-		if enemy.aiming:
-			_hud_log.text = "伏弩已瞄准木车，下轮放箭！"
-			return
-		var before := cart.duplicate()
-		cart.hp = maxi(0,cart.hp-25)
-		cart.alive = cart.hp > 0
-		_feedback(enemy,cart,"enemy","弩箭  −25","",before)
-	elif enemy.id == "enemy_hook":
+	if enemy.id == "enemy_hook":
 		var victim := hero if Grid.distance(enemy.cell, hero.cell) == 1 else cart
 		if Grid.distance(enemy.cell, victim.cell) > 1:
 			_walk(enemy, _grid.path(enemy.cell, victim.cell, _occupied(),1),2)

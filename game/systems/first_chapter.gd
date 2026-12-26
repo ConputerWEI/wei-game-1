@@ -2,6 +2,7 @@ extends RefCounted
 ## 三汊驿。选项通常以目标页命名，分支、证词和一次性报酬在这里结算。
 
 const CLUES := ["tables", "child", "kitchen"]
+const FISH_TABLES := ["goose", "cormorant"]
 const METHODS := ["pole", "umbrella", "wall"]
 const TACTICS := ["rope", "whistle"]
 const IDENTITIES := ["hidden", "guarantor"]
@@ -35,6 +36,16 @@ static func valid(state: Dictionary, route: String) -> bool:
 	for clue: Variant in clues:
 		if clue not in CLUES or clues.count(clue) != 1:
 			return false
+	# 旧档没有验过的席位和回作坊标记。现场的鱼骨与证词分别保存，不能把猜错算作调查。
+	var inspected: Variant = state.get("ruled_out",[])
+	var ready := clues.size() >= 2
+	if not inspected is Array or not state.get("prepared",false) is bool:
+		return false
+	if not ready and (not inspected.is_empty() or state.get("prepared",false)):
+		return false
+	for table: Variant in inspected:
+		if table not in FISH_TABLES or inspected.count(table) != 1:
+			return false
 	var moves: Array = state.moves
 	if not moves.is_empty():
 		if moves.size() != 1 or moves[0] not in METHODS or stage not in ["s02", "wet", moves[0]]:
@@ -57,13 +68,13 @@ static func valid(state: Dictionary, route: String) -> bool:
 
 	# 结案后折返做支线，章末阅历和两枚印记仍须保留。
 	if state.finished:
-		return (side or stage == "end") and state.identity in IDENTITIES and state.tactic in TACTICS and clues.size() == 3
+		return (side or stage in ["end", "registry"]) and state.identity in IDENTITIES and state.tactic in TACTICS and ready
 	if stage in ["door", "welcome", "seat"]:
 		return clues.is_empty() and state.tactic == "" and state.identity == "" and _side_count(state) == 0
 	if stage in ["battle", "sign"]:
-		return clues.size() == 3 and state.tactic in TACTICS and state.identity == ""
+		return ready and state.tactic in TACTICS and state.identity == ""
 	if state.identity != "":
-		if state.identity not in IDENTITIES or state.tactic not in TACTICS or clues.size() != 3:
+		if state.identity not in IDENTITIES or state.tactic not in TACTICS or not ready:
 			return false
 		return stage in [state.identity, "board", "trace"]
 	if state.tactic != "":
@@ -72,7 +83,9 @@ static func valid(state: Dictionary, route: String) -> bool:
 		return true
 	if stage in CLUES:
 		return clues.has(stage)
-	return clues.size() == 3 and stage in ["review", "guess", "wrong", "egret", "follow", "coffin", "plan"]
+	if stage == "shavings":
+		return "child" in clues and "kitchen" in clues
+	return ready and stage in ["review", "guess", "wrong", "egret", "follow", "coffin", "plan"]
 
 
 static func _side_count(state: Dictionary) -> int:
@@ -87,9 +100,21 @@ static func _page(state: Dictionary) -> String:
 	match state.stage:
 		"welcome", "seat", "end":
 			return state.stage + "_" + state.route
+		"registry":
+			return "registry_" + state.identity
 		"hall":
+			if state.get("prepared",false):
+				return "ready"
 			if state.clues.size() == CLUES.size():
 				return "solved"
+			if state.clues.size() == 2:
+				for missing: String in CLUES:
+					if missing not in state.clues:
+						return "pair_"+missing
+		"wrong":
+			var excluded: Array = state.get("ruled_out",[])
+			if not excluded.is_empty() and excluded.back() == "cormorant":
+				return "wrong_cormorant"
 		"s02":
 			if not state.moves.is_empty():
 				return "crossing"
@@ -109,10 +134,16 @@ static func view(state: Dictionary, content: Dictionary) -> Dictionary:
 		page.body = page.body.replace("{answer}", page.answers[state.route])
 	if state.stage == "end":
 		page.body = page.body.replace("{echo}",content[state.identity].echo)
+	if state.stage == "review":
+		# 只读玩家查过的口供，不会替玩家补上遗漏的一处。
+		var parts := PackedStringArray()
+		for clue: String in state.clues:
+			parts.append(content[clue].record.get_slice("　",1))
+		page.body = "".join(parts)
 	var choices := []
 	for option: Dictionary in page.actions:
 		var id: String = option.id
-		if id in state.clues or id in state.moves or (id in REWARDS and state[id] != ""):
+		if id in state.clues or id in state.moves or id in state.get("ruled_out",[]) or (id in REWARDS and state[id] != ""):
 			continue
 		choices.append(option)
 	page.actions = choices
@@ -154,6 +185,12 @@ static func step(state: Dictionary, action: String, content: Dictionary) -> Dict
 			result.stage = "seat"
 		"goose", "cormorant":
 			result.stage = "wrong"
+			if not result.has("ruled_out"):
+				result.ruled_out = []
+			result.ruled_out.append(action)
+		"hall":
+			if state.stage == "plan":
+				result.prepared = true
 		"won":
 			result.stage = "sign"
 		"finish":

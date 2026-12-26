@@ -12,7 +12,10 @@ const SCENE_PATHS: Dictionary = {
 
 var _world_container: Node
 var _current_scene: Node
-var _fields: Dictionary[String,Node] = {}
+var _ferry_stage: Node3D
+var _workshop: Node3D
+var _waiting_room: Control
+var _prepare_in := 0.0
 var _atlas: Control
 var _paused_scene: Node
 var _origin := ""
@@ -65,30 +68,68 @@ func _fit_world_buffer() -> void:
 		window.scaling_3d_scale = ratio
 
 
-# 棋盘和静物先在独立视口排一次版。只在玩家进入对应战场时才建角色、读战术和绑定输入。
-func _prepare_field(scene_id: String) -> void:
-	if _fields.has(scene_id):
-		return
-	var stage: Node = SCENE_PATHS[scene_id].instantiate()
-	stage.chapter_battle = scene_id == "post_battle"
-	stage.warming = true
-	stage.process_mode = Node.PROCESS_MODE_DISABLED
+# 标题背后的青溪镇已有相机和环境，渡口仍用独立视口。
+func _prepare_ferry() -> void:
+	_ferry_stage = SCENE_PATHS.qixi_bamboo.instantiate()
+	_ferry_stage.warming = true
+	_ferry_stage.process_mode = Node.PROCESS_MODE_DISABLED
 	var warmup := SubViewport.new()
 	warmup.size = Vector2i(192,108)
 	warmup.own_world_3d = true
 	warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(warmup)
-	warmup.add_child(stage)
-	_fields[scene_id] = stage
+	warmup.add_child(_ferry_stage)
+
+
+# 驿馆是纯画布，主世界此时没有其他相机。在对白期间一次搭好院子，
+# 开战时无需整棵棋盘换世界。隐藏的 CanvasLayer 与相机要分别停用。
+func _prepare_workshop() -> void:
+	_prepare_in = 0.0
+	if _workshop:
+		return
+	_workshop = SCENE_PATHS.post_battle.instantiate()
+	_workshop.chapter_battle = true
+	_workshop.warming = true
+	_workshop.process_mode = Node.PROCESS_MODE_DISABLED
+	_world_container.add_child(_workshop)
+	_workshop._battle_ui.hide()
+	_workshop.camera.clear_current(false)
+	_workshop._battle_root.show()
+	for part: String in ["cart", "rope", "whistle"]:
+		preload("res://world/workshop_props.gd").sprite(part)
+
+
+func _forget_workshop() -> void:
+	_prepare_in = 0.0
+	if _workshop:
+		_world_container.remove_child(_workshop)
+		_workshop.queue_free()
+		_workshop = null
+
+
+func _enter_workshop() -> void:
+	# 到这里战前档已经落盘。快进跳过准备期也走同一条启动路径。
+	_prepare_workshop()
+	_waiting_room = _current_scene as Control
+	_waiting_room.set_input_locked(true)
+	_waiting_room.process_mode = Node.PROCESS_MODE_DISABLED
+	_waiting_room.hide()
+	_current_scene = _workshop
+	_workshop = null
+	_current_scene.warming = false
+	_current_scene.process_mode = Node.PROCESS_MODE_INHERIT
+	_current_scene.show()
+	_current_scene.camera.make_current()
+	_current_scene.start_ferry_battle("rescue" if GameState.deployed_ally() == "ally_su" else "ledger")
+	_refresh_hud()
 
 
 func _ready() -> void:
 	_fit_world_buffer()
 	get_window().size_changed.connect(_fit_world_buffer)
-	_prepare_field("qixi_bamboo")
-	if DisplayServer.get_name() != "headless":
-		_prepare_field("post_battle")
+	_prepare_ferry()
 	Hd2dActor.warm_gaits()
+	preload("res://world/posthouse.gd").prepare_tables()
 	_ensure_input_actions()
 	_world_container = Node.new()
 	_world_container.name = "WorldContainer"
@@ -123,6 +164,18 @@ func _hide_initial_atlas() -> void:
 
 
 func _process(delta: float) -> void:
+	if _prepare_in > 0 and _current_scene != _atlas:
+		_prepare_in -= delta
+		if _prepare_in <= 0:
+			_prepare_workshop()
+	if _workshop and _current_scene != _atlas:
+		_workshop.prepare_cast()
+		# 确定战术后先在不透明的作坊画布后准备 3D。资源已在树上，
+		# 此时尚不启用战斗和输入。战前存档失败时立即退回纯画布。
+		if not _current_scene._pending.is_empty() and not _workshop.camera.current:
+			_workshop.camera.make_current()
+		elif _current_scene._pending.is_empty() and _workshop.camera.current:
+			_workshop.camera.clear_current(false)
 	if _current_scene == _atlas and _paused_scene != null:
 		_place_title.visit(_paused_scene,_origin,0.0,true)
 	elif _title_overlay.visible or _on_board():
@@ -312,6 +365,8 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 		return
 	_departing = false
 	if scene_id == "world_map_mini":
+		if GameState.current_map == "world_map_mini":
+			_forget_workshop() # 从存档直接读入舆图，不再保留原驿馆的布景。
 		if _current_scene == _atlas:
 			# 读盘替换了原先打开的地图，不能再接回读盘以前的现场。
 			if _paused_scene:
@@ -327,17 +382,34 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 		_current_scene = _paused_scene
 		_paused_scene = null
 		_origin = ""
+	if scene_id == "post_battle" and _current_scene is Control:
+		_enter_workshop()
+		return
+	_forget_workshop()
 	if _current_scene != null:
 		_world_container.remove_child(_current_scene)
 		_current_scene.queue_free()
 		_current_scene = null
 	BattleAudio.fighting(false)
+	if _waiting_room:
+		var room := _waiting_room
+		_waiting_room = null
+		# 只有正常胜出才接回现场。重选战术依照 auto_workshop 重读战前页。
+		if scene_id == "posthouse" and GameState.chapter.get("stage") == "sign":
+			_current_scene = room
+			room.process_mode = Node.PROCESS_MODE_INHERIT
+			room.set_input_locked(false)
+			room.show()
+			_refresh_hud()
+			return
+		_world_container.remove_child(room)
+		room.queue_free()
 	var packed: PackedScene = SCENE_PATHS[scene_id] as PackedScene
 	if packed == null:
 		return
-	if _fields.has(scene_id):
-		_current_scene = _fields[scene_id]
-		_fields.erase(scene_id)
+	if scene_id == "qixi_bamboo" and _ferry_stage:
+		_current_scene = _ferry_stage
+		_ferry_stage = null
 		var warmup := _current_scene.get_parent()
 		warmup.remove_child(_current_scene)
 		warmup.queue_free()
@@ -348,6 +420,8 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 		_current_scene = packed.instantiate()
 	if scene_id == "post_battle":
 		_current_scene.chapter_battle = true
+	elif scene_id == "posthouse" and GameState.chapter.get("tactic", "") == "":
+		_prepare_in = 0.45
 	GameState.current_map = "posthouse" if scene_id == "post_battle" else scene_id
 	_world_container.add_child(_current_scene)
 	if _current_scene.has_method("place_player_at"):

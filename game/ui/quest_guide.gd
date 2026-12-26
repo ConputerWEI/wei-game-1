@@ -8,7 +8,7 @@ static func entries() -> Array[Dictionary]:
 		var view: Dictionary = GameState.chapter_view()
 		var c: Dictionary = GameState.chapter
 		var done := int(c.get("s01","") != "") + int(c.get("s02","") != "") + int(c.get("s03","") != "")
-		var report := "证词 %d / 3     支线 %d / 3" % [c.get("clues",[]).size(),done]
+		var report := "已记 %d 条见闻     支线 %d / 3" % [c.get("clues",[]).size(),done]
 		rows.append(_row("main","活人的丧席",view.get("goal","查访驿馆"),"",report))
 		return rows
 	if GameState.current_map == "qixi_bamboo":
@@ -28,7 +28,7 @@ static func entries() -> Array[Dictionary]:
 			if not GameState.has_inn_lead():
 				rows.append(_row("main","谁在等这声响","追到东边驿站，护住渡账","npc_chen","陈伯往东边的驿站去了。脚下有深浅不一的印子，碎碗底下露出半只鸟。"))
 			else:
-				var evidence := "伞贩拖着长匣去了驿站。" if flags.umbrella_clue else "陶掌柜已托人通知船户。"
+				var evidence := "裹红巾的伞贩抱着金锁匣去了驿站。" if flags.umbrella_clue else "陶掌柜已托人通知船户。"
 				rows.append(_row("main","驿站惊变","到东边驿站找陈伯","npc_chen",evidence+"渡账里记着谁，谁就有危险。"))
 		"ambush_done":
 			rows.append(_row("main","渡口一诺","从东口出镇，去雁回渡","town_exit_east","也可在舆图上选青溪竹林。出发前可以去看看陆铮。"))

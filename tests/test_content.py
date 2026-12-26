@@ -109,7 +109,11 @@ def test_chapter_actions_and_rewards():
     pages = tables['first_chapter']
     rewards = tables['progression']['rewards']
     # Most choices name the next page. Only these commands are rerouted by FirstChapter.
-    commands = {'enter', 'sit', 'goose', 'cormorant', 'rope', 'whistle', 'finish', 'back'}
+    commands = {'enter', 'sit', 'goose', 'cormorant', 'rope', 'whistle', 'finish', 'back', 'registry'}
+    for identity in ('hidden', 'guarantor'):
+        assert [a['id'] for a in pages[f'registry_{identity}']['actions']] == ['back']
+    for route in ('rescue', 'ledger'):
+        assert {a['id'] for a in pages[f'end_{route}']['actions']} == {'sides', 'registry'}
     for key, page in pages.items():
         assert all(a['id'] in pages or a['id'] in commands for a in page['actions']), key
         assert bool(page['actions']) == (key != 'battle'), key

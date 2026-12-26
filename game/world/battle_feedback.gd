@@ -2,11 +2,8 @@ extends Node2D
 ## 逻辑即时结算。演出按出手顺序错开，不暂停场景、不写入战斗时钟。
 signal landed(message: String)
 signal pin_struck
-const AUDIO := {
-	"swing": preload("res://audio/swing.wav"), "hit": preload("res://audio/hit.wav"),
-	"break": preload("res://audio/break.wav"), "block": preload("res://audio/block.wav"),
-	"heal": preload("res://audio/heal.wav")
-}
+signal sound_requested(key: String)
+const Sounds := preload("res://world/contact_sounds.gd")
 const COLORS := {
 	"hit": Color("#ffbf77"), "break": Color("#ffdf63"), "block": Color("#84d7ff"),
 	"heal": Color("#75f6b4"), "enemy": Color("#ff8268"), "assist": Color("#9cddff")
@@ -21,11 +18,22 @@ var _active: Array[Dictionary] = []
 var _nameplates: Array[Rect2] = []
 var _reactions: Dictionary = {}
 var _voices: Array[int] = []
+var _sounds := Sounds.new()
 var _font := WuxiaTheme.create_cjk_font()
 
 
 func _ready() -> void:
 	set_process(false)
+
+
+func _exit_tree() -> void:
+	_stop_voices()
+
+
+func _stop_voices() -> void:
+	for voice in _voices:
+		BattleAudio.stop_cue(voice)
+	_voices.clear()
 
 
 func clear() -> void:
@@ -34,9 +42,8 @@ func clear() -> void:
 	_reactions.clear()
 	_active.clear()
 	_nameplates.clear()
-	for voice in _voices:
-		BattleAudio.stop_cue(voice)
-	_voices.clear()
+	_stop_voices()
+	_sounds.reset()
 	set_process(false)
 	queue_redraw()
 
@@ -69,7 +76,7 @@ func readout(unit: Dictionary) -> Dictionary:
 
 
 func play_hit(from: Vector2, to: Vector2, kind: String, caption: String, target: Sprite3D, earliest: float = 0.0,
-		style: String = "blade", contact: float = PAUSE, before: Dictionary = {}, message: String = "") -> float:
+		style: String = "blade", contact: float = PAUSE, before: Dictionary = {}, message: String = "", sound: String = "") -> float:
 	# 同一次集气中多人出手时，错开落点和数字，最多同时保留八次演出。
 	var delay := 0.0
 	var lane := 0
@@ -87,7 +94,7 @@ func play_hit(from: Vector2, to: Vector2, kind: String, caption: String, target:
 	var ascent := ceilf(_font.get_ascent(font_size))
 	text.y = maxf(text.y, ascent + ceilf(_font.get_descent(font_size)))
 	_active.append({"from": from, "to": to, "kind": kind, "caption": caption,
-		"before": before, "message": message,
+		"before": before, "message": message, "sound": sound,
 		"style": style, "contact": contact, "age": -maxf(earliest,minf(delay, maxf(0.36,earliest+0.32))), "lane": lane % 3, "target": weakref(target),
 		"font_size": font_size, "baseline": Vector2(TEXT_PAD, TEXT_PAD + ascent),
 		"extent": text + Vector2(TEXT_PAD * 2, TEXT_PAD * 2 + RISE), "track": Rect2()})
@@ -95,12 +102,18 @@ func play_hit(from: Vector2, to: Vector2, kind: String, caption: String, target:
 	return -float(_active.back().age)
 
 
-func _sound(key: String, pitch: float, db: float) -> void:
+func cue(key: String) -> void:
+	if key.is_empty():
+		return
+	var sample: Array = Sounds.BANK[key]
 	if _voices.size() == 8:
 		BattleAudio.stop_cue(_voices.pop_front())
 	var before := Time.get_ticks_usec()
-	_voices.append(BattleAudio.cue(AUDIO[key], pitch, db))
+	var voice := BattleAudio.cue(sample[0], 1.0, sample[1])
 	var elapsed := Time.get_ticks_usec() - before
+	if voice >= 0:
+		_voices.append(voice)
+	sound_requested.emit(key)
 	if elapsed > 5000 and "--perf-probe" in OS.get_cmdline_user_args():
 		print("PERF_AUDIO key=%s start_ms=%.2f" % [key, elapsed / 1000.0])
 
@@ -120,13 +133,9 @@ func _pose(r: Dictionary, u: float) -> void:
 func _contact(fx: Dictionary) -> void:
 	if not fx.before.is_empty() and fx.target.get_ref():
 		landed.emit(fx.message)
-	var key: String = fx.kind if AUDIO.has(fx.kind) else "hit"
+	cue(_sounds.impact(fx.style, fx.kind, fx.sound))
 	if fx.style == "pin":
-		_sound("block", 1.38, -9.0)
 		pin_struck.emit()
-	else:
-		var pitch := 1.21 if fx.style == "needle" else (0.87 if fx.kind in ["break", "enemy"] else 1.0)
-		_sound(key, pitch, -9.0 if key == "heal" else -4.5)
 	var sprite := fx.target.get_ref() as Sprite3D
 	if not sprite or not sprite.is_visible_in_tree():
 		return
@@ -154,11 +163,11 @@ func _process(delta: float) -> void:
 	for fx: Dictionary in _active:
 		var t: float = fx.age
 		fx.age += delta
-		if t <= 0.0 and fx.age > 0.0 and fx.kind != "heal" and fx.style != "pin":
-			var light: bool = fx.style in ["shot", "needle"]
-			_sound("swing", 1.56 if light else (0.83 if fx.style == "hook" else 1.0), -11.0)
+		# 一帧跨过出手和命中时，优先保留落点，避免重叠的尖峰。
 		if t < fx.contact and fx.age >= fx.contact:
 			_contact(fx)
+		elif t <= 0.0 and fx.age > 0.0:
+			cue(_sounds.windup(fx.style, fx.kind, fx.sound))
 	# 不同武器飞行时间不同，后发的刀可能先退场。
 	for i: int in range(_active.size()-1, -1, -1):
 		if _active[i].age >= LIFE + _active[i].contact - PAUSE:

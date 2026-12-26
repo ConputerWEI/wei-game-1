@@ -208,11 +208,16 @@ func _read(required: Array, label: String) -> bool:
 		if not (await _wait(func() -> bool: return main._lead_time <= 0.0,360,"lead "+cue.key)):
 			return false
 		if cue.key in required and cue.index == 0:
+			if cue.key in ["e09_report_rescue","e09_report_ledger"]:
+				if not _check(not main._current_scene._props.bowl_broken.visible,"shards swept after crossing"):
+					return false
 			if cue.key == "e09_report_rescue":
 				if not _check(main._current_scene._stage._boy.is_visible_in_tree(),"Ajiu is present when he orders noodles"):
 					return false
 			seen.append(cue.key)
 			await _shot(label+"_"+cue.key)
+		if cue.key == "e09_report_ledger" and cue.index in [1,2]:
+			await _shot(label+"_rubbing_%d"%cue.index)
 		if watch and cue.key.begins_with("e09"):
 			await _frames(49 + main._dlg_lines[i].length()*5)
 		_tap(KEY_E)
@@ -412,15 +417,31 @@ func _chapter() -> bool:
 	await _shot("13_door")
 	if not (await _settle()) or not _check(gs.chapter.stage == "hall","enter investigation"):
 		return false
-	for clue: String in ["tables","child","kitchen"]:
-		if not (await _choose(clue,"hall")) or not _check(gs.chapter.clues.count(clue) == 1,"one clue "+clue):
+	# 走后门时不用碰桌牌。第一次选择战术后回到驿馆也无需重解本案。
+	var shortcut := "--trail" in OS.get_cmdline_user_args()
+	var path: Array[String] = ["follow","coffin"]
+	if shortcut:
+		for clue: String in ["child","kitchen"]:
+			if not (await _choose(clue,"hall")):
+				return false
+		await _shot("14_clues")
+		if not (await _choose("shavings","shavings")) or not _check(gs.chapter.clues == ["child","kitchen"],"no table visit"):
 			return false
-	await _shot("14_clues")
-	if not (await _choose("guess","guess")) or not (await _choose("goose","wrong")):
-		return false
-	await _shot("15_wrong")
-	for id: String in ["guess","egret","follow","coffin"]:
+		await _shot("15_shavings")
+	else:
+		for clue: String in ["tables","child","kitchen"]:
+			if not (await _choose(clue,"hall")) or not _check(gs.chapter.clues.count(clue) == 1,"one clue "+clue):
+				return false
+		await _shot("14_clues")
+		if not (await _choose("guess","guess")) or not (await _choose("goose","wrong")):
+			return false
+		await _shot("15_wrong")
+		path = ["guess","egret","follow","coffin"]
+	for id: String in path:
 		if not (await _choose(id,"plan" if id == "coffin" else id)):
+			return false
+	if shortcut:
+		if not (await _choose("hall","hall")) or not (await _choose("plan","plan")):
 			return false
 	await _shot("16_plan")
 	var tactic := "rope" if route == "rescue" else "whistle"
@@ -433,6 +454,9 @@ func _chapter() -> bool:
 	if not (await _choose(identity,"end")):
 		return false
 	await _shot("20_end")
+	var state: Dictionary = gs.chapter.duplicate(true)
+	if not (await _choose("registry","end")) or not _check(gs.chapter == state,"clerk cannot rewrite the ledger"):
+		return false
 	return _check(gs.chapter.finished and gs.chapter.tactic == tactic and gs.chapter.identity == identity
 			and "item_seal1" in gs.inventory and "item_seal2" in gs.inventory and "skill_zheyan" in gs.learned_skills,"ending rewards")
 

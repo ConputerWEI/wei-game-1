@@ -174,29 +174,96 @@ static func get_prop_texture(kind: String) -> ImageTexture:
 			_fill_rect(img, 8, 13, 3, 2, Color(0.08, 0.12, 0.14, 1.0))
 			_fill_rect(img, 13, 15, 3, 2, Color(0.10, 0.15, 0.17, 1.0))
 		"herb_basket":
-			var wicker := [Color("#70452e"),Color("#a96839"),Color("#d5964d"),Color("#f2c37e")]
-			for y in range(11,21):
-				var inset := 4 + int((y - 11)/4.0)
-				for x in range(inset,24-inset):
-					var strand := (x + (y % 4)) % 4
-					var tone := 0 if x <= inset or y == 20 else (2 if y%2 == 0 else 1)
-					img.set_pixel(x, y, wicker[tone + int(strand == 2 and y < 20)])
-			for stem in [5,8,12,15,17]:
-				var h: int = 4 + stem%4
-				_fill_rect(img, stem, h+1, 2, 10-h, Color("#255735"))
-				_fill_rect(img, stem-1, h, 2, 3, Color("#9fbb47"))
-				_fill_rect(img, stem+1, h+2, 2, 2, Color("#4f8732"))
-			_fill_rect(img, 3, 11, 18, 1, wicker[3])
-			_fill_rect(img, 3, 12, 18, 1, wicker[0])
-			_fill_rect(img, 16, 9, 4, 5, Color("#b61121"))
-			_fill_rect(img, 17, 9, 4, 2, Color("#ff5531"))
-			_fill_rect(img, 18, 14, 2, 3, Color("#d8321b"))
+			var basket_tex: ImageTexture = ImageTexture.create_from_image(_apply_outline(_build_herb_basket(), Color("#1e1612")))
+			_cache[key] = basket_tex
+			return basket_tex
 		_:
 			_fill_rect(img, 8, 8, 8, 8, Color(0.82, 0.66, 0.32, 1.0))
 
 	var tex: ImageTexture = ImageTexture.create_from_image(_apply_outline(img, Color(0.12, 0.10, 0.08, 1.0)))
 	_cache[key] = tex
 	return tex
+
+
+static func _build_herb_basket() -> Image:
+	# 40x36 精细像素药篓：弯竹提手、斜编竹筐、深浅药草与右沿褪色红布条。
+	var out: Image = Image.create(40, 36, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	var bamboo := [Color("#543b24"), Color("#7c5833"), Color("#ad824c"), Color("#d2b073")]
+	var wicker := [Color("#4a301e"), Color("#734a2d"), Color("#9e6b40"), Color("#c7965d")]
+	var herb := [Color("#204029"), Color("#335d34"), Color("#56813e"), Color("#88a656")]
+	var cloth := [Color("#7a211e"), Color("#a8342b"), Color("#cc5342")]
+
+	# 1) 后排竹提手（两侧弧起，顶部留暗竹节）
+	for i: int in range(37):
+		var t: float = float(i) / 36.0
+		var hx: int = roundi(lerpf(7.0, 31.0, t))
+		var arch: float = sin(t * PI)
+		var hy: int = roundi(16.0 - arch * 12.5)
+		var is_joint: bool = i in [9, 18, 27]
+		out.set_pixel(hx, hy, bamboo[0] if is_joint else bamboo[2])
+		out.set_pixel(hx, hy + 1, bamboo[0] if is_joint else bamboo[1])
+		if arch > 0.35:
+			out.set_pixel(hx, hy - 1, bamboo[3] if not is_joint and t > 0.2 and t < 0.72 else bamboo[1])
+
+	# 2) 筐内药草与花蕾（分层压暗，避免荧光绿）
+	var tufts: Array[Vector3i] = [
+		Vector3i(10, 14, 0), Vector3i(14, 12, 1), Vector3i(19, 10, 2),
+		Vector3i(24, 12, 1), Vector3i(28, 14, 0), Vector3i(16, 15, 2), Vector3i(22, 15, 0)
+	]
+	for tvec: Vector3i in tufts:
+		var cx: int = tvec.x
+		var cy: int = tvec.y
+		var kind: int = tvec.z
+		_fill_rect(out, cx - 1, cy + 1, 2, maxi(2, 18 - cy), herb[0])
+		_fill_rect(out, cx - 2, cy, 4, 3, herb[1])
+		out.set_pixel(cx - 1, cy - 1, herb[2])
+		out.set_pixel(cx, cy - 1, herb[3] if kind != 0 else herb[2])
+		out.set_pixel(cx + 2, cy + 1, herb[0])
+		if kind == 2:
+			out.set_pixel(cx, cy - 2, Color("#dfd99a"))
+			out.set_pixel(cx + 1, cy - 1, Color("#b9bf77"))
+	_fill_rect(out, 7, 17, 25, 2, herb[0])
+
+	# 3) 竹编筐体（左亮右暗 + 底部接触压暗）
+	for y: int in range(18, 33):
+		var v: float = float(y - 18) / 14.0
+		var inset: int = 5 + roundi(v * 3.5)
+		var right_edge: int = 34 - inset
+		for x: int in range(inset, right_edge):
+			var u: float = float(x - inset) / maxf(1.0, float(right_edge - inset - 1))
+			var weave: int = (x + (y >> 1) * 2) % 4
+			var tone: int = 2 if weave in [1, 2] else 1
+			if y % 3 == 0:
+				tone -= 1
+			if u < 0.22:
+				tone += 1
+			elif u > 0.78 or v > 0.78:
+				tone -= 1
+			if y >= 31:
+				tone = 0
+			out.set_pixel(x, y, wicker[clampi(tone, 0, 3)])
+
+	# 4) 筐口双股收边与腰部加强竹箍
+	_fill_rect(out, 4, 17, 31, 1, wicker[3])
+	_fill_rect(out, 4, 18, 31, 1, wicker[1])
+	_fill_rect(out, 5, 19, 29, 1, wicker[0])
+	_fill_rect(out, 6, 25, 27, 1, bamboo[2])
+	_fill_rect(out, 6, 26, 27, 1, bamboo[0])
+
+	# 5) 底部自带压暗接边（配合 3D 接触影）
+	_fill_rect(out, 9, 32, 21, 1, Color("#241913"))
+
+	# 6) 右沿系着的褪色红布条（垂尾两段微飘）
+	_fill_rect(out, 27, 16, 4, 3, cloth[1])
+	out.set_pixel(28, 16, cloth[2])
+	_fill_rect(out, 29, 19, 3, 4, cloth[1])
+	out.set_pixel(30, 19, cloth[2])
+	_fill_rect(out, 31, 22, 3, 4, cloth[0])
+	out.set_pixel(32, 22, cloth[1])
+	out.set_pixel(33, 25, cloth[1])
+	out.set_pixel(34, 26, cloth[0])
+	return out
 
 
 static func _role_palette(role: String) -> Dictionary:

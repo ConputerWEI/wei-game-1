@@ -156,6 +156,7 @@ func _chapter() -> void:
 	await _frames(180)
 	if not _check(gs.chapter.stage == "hall" and not main._place_title.is_visible_in_tree(), "hall reached"):
 		return
+	_check(root.get_camera_3d() == null, "idle workshop does not claim the camera")
 	chapter = gs.chapter.duplicate(true)
 	for how: String in ["G", "back", "Esc"]:
 		feet = room._feet
@@ -175,11 +176,71 @@ func _chapter() -> void:
 	if not _check(gs.current_map == "qixi_town" and _atlas() == null and gs.chapter == chapter,
 			"posthouse to town keeps chapter"):
 		return
+	_check(root.get_camera_3d() == main._current_scene.camera, "town owns the camera after leaving the inn")
 	if not (await _open()) or not _choose(_atlas(), "三汊驿"):
 		return
 	await _frames(6)
-	_check(gs.current_map == "posthouse" and _atlas() == null and gs.chapter == chapter,
-		"town to posthouse keeps chapter")
+	if _check(gs.current_map == "posthouse" and _atlas() == null and gs.chapter == chapter,
+			"town to posthouse keeps chapter"):
+		await _workshop_return()
+
+
+func _workshop_return() -> void:
+	# 复用本次回到驿馆的存档。调查按实际规则走完，不伪造战术或奖励。
+	for id: String in "tables hall child hall kitchen hall guess egret follow coffin plan".split(" "):
+		if not _check(gs.chapter_action(id), "investigation " + id):
+			return
+	var plan: Dictionary = gs.chapter.duplicate(true)
+	var room: Node = main._current_scene
+	# 刚从舆图回来就进战，覆盖尚未提前搭好院子的路径。
+	if not _check(gs.chapter_action("rope") and gs.in_combat(), "immediate workshop entry"):
+		return
+	var battle: Node = main._current_scene
+	_check(root.get_camera_3d() == battle.camera and not room.is_visible_in_tree(), "only battle is active")
+	# 压低车架耐久，真实结算失败，然后点重选战术读战前自动档。
+	var cart: Dictionary = battle._get_unit("cart")
+	cart.hp = 0
+	cart.alive = false
+	battle._check_battle_end()
+	await _frames(4)
+	if not _click(battle._btn_reload_auto):
+		return
+	await _frames(42)
+	if not _check(not is_instance_valid(room) and not is_instance_valid(battle) and gs.chapter == plan,
+			"tactical reload discarded old scene and restored plan"):
+		return
+	room = main._current_scene
+	var prepared: Camera3D
+	for cam: Camera3D in main.find_children("*", "Camera3D", true, false):
+		if cam.get_viewport() == root:
+			prepared = cam
+	_check(prepared != null and root.get_camera_3d() == null, "prepared camera remains inactive")
+	var elapsed: float = room._elapsed
+	if not _check(gs.chapter_action("whistle") and gs.in_combat(), "reselect tactic"):
+		return
+	battle = main._current_scene
+	_check(battle.camera == prepared and root.get_camera_3d() == prepared, "reuse prepared camera")
+	_tap(KEY_R)
+	for frame in 550:
+		if battle._end_modal.is_visible_in_tree():
+			break
+		await process_frame
+	if not _check(is_instance_valid(room) and not room.is_visible_in_tree() and room._elapsed == elapsed,
+			"inn remains frozen in combat"):
+		return
+	if not _click(battle._btn_return_town):
+		return
+	await _frames(6)
+	if not _check(is_instance_valid(room) and main._current_scene == room and room.is_visible_in_tree()
+			and gs.chapter.stage == "sign" and room._page == "sign" and not room._locked,
+			"victory resumes original inn at signature"):
+		return
+	_check(not is_instance_valid(battle) and root.get_camera_3d() == null, "battle removed on return")
+	_tap(KEY_F5)
+	_tap(KEY_F9)
+	await _frames(5)
+	_check(not is_instance_valid(room) and gs.chapter.stage == "sign" and gs.chapter.identity == ""
+		and main._current_scene._page == "sign", "F9 restores saved signature in a fresh scene")
 
 
 func _run() -> void:

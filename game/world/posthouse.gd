@@ -6,18 +6,22 @@ const Relic := preload("res://world/board_relic.gd")
 const Parts := preload("res://world/workshop_props.gd")
 const Scroll := preload("res://ui/scroll.gd")
 const CAST := preload("res://world/travellers.png")
+const INN_CAST := preload("res://world/inn_cast.png")
+const GUEST_X := [64,580,1116,1663]
 const DESIGN := Vector2(1920, 1080)
 const GOLD := Color("#ebc47d")
 const PAPER := Color("#fff2d5")
 const INK := Color("#39281c")
 const SHADE := Color("#16202f93")
-const PLACES := {
-	"驿馆": [1, 0, 2], "后厨": [2, 1, 0], "棺材铺": [3, 2, 1],
-	"纸扎铺": [2, 1, 0], "车马棚": [1, 3, 2]
-}
+const Stable := preload("res://world/stable_scene.gd")
+const GOODS := preload("res://world/inn_street_props.png")
+var _lane := preload("res://world/paper_lane.gd").new()
+const ROOMS := preload("res://world/inn_rooms.png")
+const ROOM_AT := {"棺材铺":Vector2(26,26), "后厨":Vector2(862,26),
+	"纸扎铺":Vector2(26,497), "车马棚":Vector2(862,497)}
 const PEOPLE := {
-	"礼房先生": 7, "老船工": 47, "账房": 5, "端菜的孩子": 9,
-	"厨娘": -1, "桑禾": -2, "燕师傅": 44, "赶车姑娘": 7, "老镖师": 44
+	"礼房先生": 7, "老船工": -5, "账房": -6, "端菜的孩子": 9,
+	"厨娘": -1, "桑禾": -2, "燕师傅": -4, "赶车姑娘": -3, "老镖师": 44
 }
 const HOSTS := {"驿馆":"礼房先生","后厨":"厨娘","车马棚":"老镖师","棺材铺":"桑禾","纸扎铺":"燕师傅"}
 const DECK := Vector2(852,657)
@@ -27,11 +31,11 @@ const CHILD := Vector2(1466,591)
 const BOWL_SEAT := Vector2(715,633)
 const REAR_TABLES := [311,650,1270,1609]
 const FRONT_TABLES := [Vector3(510,688,1.09),Vector3(1327,683,1.05),Vector3(1640,712,1.02)]
-const TRAIL := [Vector2(540,702),Vector2(692,724),Vector2(803,693),Vector2(903,607),Vector2(951,527),Vector2(965,434)]
+const TRAIL := [Vector2(540,702),Vector2(692,724),Vector2(838,732),Vector2(985,683),Vector2(1111,610),Vector2(1261,547),Vector2(1465,556),Vector2(1662,564),Vector2(1780,493),Vector2(1802,396)]
 const REGISTER_PAGES := ["sign","hidden","guarantor"]
 const Ink := preload("res://ui/ink.gd")
 # 物件、落脚处与交互半径分开，站在桌边或台阶下便可交互。
-const FIELD_PAGES := ["hall","sides","end","guess","review","wrong","egret","follow","s01","s03"]
+const FIELD_PAGES := ["hall","sides","end","guess","review","wrong","egret","shavings","follow","s01","s02","s03","hoof","cart_one","cart_two","cart_three"]
 const SPOTS := {
 	"tables": ["桌牌与碗",Vector2(508,510),Vector2(575,716),160],
 	"child": ["端菜的孩子",Vector2(1466,428),Vector2(1466,682),164],
@@ -42,13 +46,16 @@ const SPOTS := {
 	"goose": ["灰雁席",Vector2(1327,510),Vector2(1302,714),156],
 	"egret": ["白鹭席",Vector2(508,510),Vector2(575,716),160],
 	"cormorant": ["青鸬席",Vector2(1640,535),Vector2(1640,723),159],
-	"follow": ["巷尾 · 棺材铺",Vector2(954,329),Vector2(957,502),106],
+	"plan": ["角门",Vector2(1796,307),Vector2(1694,658),177],
+	"shavings": ["角门",Vector2(1796,420),Vector2(1694,658),177],
+	"follow": ["角门 · 棺材铺",Vector2(1796,307),Vector2(1694,658),177],
+	"registry": ["礼房先生",Vector2(1145,355),Vector2(1090,635),150],
 	"coffin": ["棺盖",Vector2(588,426),Vector2(795,628),130],
 	"s01": ["礼房",Vector2(1084,359),Vector2(1090,628),146],
 	"s02": ["纸扎铺",Vector2(1694,324),Vector2(1680,639),173],
 	"s03": ["车马棚",Vector2(250,319),Vector2(237,584),165],
 	"compare": ["礼簿",Vector2(1097,362),Vector2(1090,628),146],
-	"hoof": ["马蹄",Vector2(505,396),Vector2(752,632),142],
+	"hoof": ["马蹄",Vector2(573,560),Vector2(729,633),155],
 	"back": ["回驿馆",Vector2(915,320),Vector2(894,518),116],
 	"hall": ["回堂里",Vector2(915,320),Vector2(894,518),116]
 }
@@ -63,7 +70,6 @@ var _flip := false
 var _field := false
 var _read_fields := {}
 var _has_walked := false
-var _fish_table := ""
 var _nearest := -1
 var _hint := Label.new()
 var _world_font := WuxiaTheme.create_cjk_font()
@@ -225,7 +231,7 @@ func _draw_marker(i: int) -> void:
 	var lit := _nearest == i or mark.is_hovered()
 	var id: String = _actions[i].id
 	var p := Vector2(mark.size.x*0.5,54)
-	if id == "child" or (id == "guess" and _page != "wrong"):
+	if id in ["child","guess"]:
 		p.y = 16
 	elif id == "coffin":
 		p.y = 105
@@ -243,18 +249,36 @@ func _draw_marker(i: int) -> void:
 		mark.draw_string(_serif,base+Vector2(-31,-10),_actions[i].label,
 				HORIZONTAL_ALIGNMENT_CENTER,62,24,INK)
 		return
-	# 远处只留一点落墨。靠近后动作及名称由下方同一个交互提示显示。
-	mark.draw_circle(p,10 if lit else 8,Color("#1e160fd1"))
-	mark.draw_circle(p,6 if lit else 4,Color("#ffe2a7") if lit else Color("#e7bf7b"))
+	# 金箔菱记附在物件旁，靠近时才露出动作。留出整张桌子的点击面积。
+	var corners := PackedVector2Array([Vector2(0,-1),Vector2(0.82,0),Vector2(0,1),Vector2(-0.82,0)])
+	var size_px := 18.0 if lit else 14.0
+	for layer: int in 3:
+		var shape := PackedVector2Array()
+		for tip: Vector2 in corners:
+			shape.append(p+tip*(size_px-4*layer))
+		var ink := [Color("#23160de8"),Color("#fff1b9") if lit else GOLD,Scroll.SEAL if lit else INK]
+		mark.draw_colored_polygon(shape,ink[layer])
 	if lit:
-		mark.draw_arc(p,13,0,TAU,24,GOLD,1.5,true)
+		mark.draw_circle(p,4,PAPER)
 
 
 func _spot(id: String) -> Array:
+	if _page == "s02":
+		return _lane.station(id)
+	if _page == "hoof":
+		if id == "lure":
+			return ["湿草",Stable.GRASS-Vector2(0,100),Vector2(1232,655),119]
+		return ["马缰",Stable.REINS-Vector2(0,97),Vector2(870,640),117]
+	if _page in Stable.CHASE:
+		return Stable.station(id)
 	if id == "sides" and _page in ["s01","s03"]:
 		return ["回街口",Vector2(915,320),Vector2(894,518),116]
+	if id == "guess" and _page == "hall" and (_lead == "端菜的孩子" or "child" not in GameState.chapter.clues):
+		return ["借空碗",Vector2(HOST.x,411),Vector2(1088,632),135]
 	if id == "guess" and _page == "wrong":
-		return ["换一桌",Vector2(1097,362),Vector2(1088,632),135]
+		var rejected: Array = GameState.chapter.get("ruled_out",[])
+		var x := 1480.0 if not rejected.is_empty() and rejected.back() == "cormorant" else 1190.0
+		return ["换一桌",Vector2(x,451),Vector2(x,709),145]
 	if id == "review" and _page == "wrong":
 		return ["核对证词",Vector2(508,510),Vector2(575,716),160]
 	return SPOTS[id]
@@ -310,6 +334,9 @@ func refresh_from_state() -> void:
 	_story.present_posthouse(_voice, view.get("body", ""))
 	_actions = view.get("actions", [])
 	_field = _page in FIELD_PAGES
+	if _scene == "纸扎铺":
+		# 第二段在对岸开局，须先确定过巷进度再摆四处物件和触区。
+		_duration = _lane.begin(_page,GameState.chapter.moves)
 	var count := mini(_actions.size(), _buttons.size())
 	var width := minf(611, (1320.0 - (count - 1) * 16.0) / maxi(1, count))
 	for i: int in range(_buttons.size()):
@@ -325,9 +352,16 @@ func refresh_from_state() -> void:
 			# 触区覆盖实物及原引导位置。门与礼房相邻，不能挡住另一处入口。
 			var table: bool = action.id in ["tables","goose","egret","cormorant"] or (_page == "wrong" and action.id == "review")
 			mark.size = Vector2(238,226) if table else Vector2(158,232)
+			if _page == "s02":
+				mark.size = Vector2(139,112)
+			if _page in Stable.CHASE:
+				mark.size = Vector2(246,178)
 			if action.id == "coffin":
 				mark.size = Vector2(470,278)
 			mark.position = spot[1]-Vector2(mark.size.x*0.5,26)
+			if OS.is_debug_build():
+				for earlier: int in i:
+					assert(mark.get_rect().get_center().distance_to(_markers[earlier].get_rect().get_center()) > 40.0, "overlapping marks at "+_page)
 			continue
 		choice.text = action.label
 		var points := 28
@@ -417,7 +451,8 @@ func _stage_positions(arrival: bool) -> void:
 	_guest_end = HOST
 	_from = Vector2(918,523) if arrival else _feet
 	_to = DECK
-	_duration = 0.72
+	if _scene != "纸扎铺":
+		_duration = 0.72
 	match _page:
 		"door":
 			_from = Vector2(708,719)
@@ -438,9 +473,17 @@ func _stage_positions(arrival: bool) -> void:
 		"child","guess","wrong":
 			if old != _lead:
 				_guest_start = CHILD
-			_guest_end = CHILD if _page == "wrong" else Vector2(1128,594)
+			_guest_end = Vector2(1128,594)
 			_to = Vector2(995,652)
 			_duration = 1.16
+			if _page == "wrong":
+				var excluded: Array = GameState.chapter.get("ruled_out",[])
+				_guest_end = Vector2(1480,637) if not excluded.is_empty() and excluded.back() == "cormorant" else Vector2(1190,634)
+		"shavings":
+			_guest_start = CHILD
+			_guest_end = Vector2(1748,522)
+			_to = Vector2(1596,568)
+			_duration = 2.06
 		"kitchen":
 			_to = Vector2(945,652)
 			_duration = 1.39
@@ -481,18 +524,41 @@ func _stage_positions(arrival: bool) -> void:
 			_guest_end = Vector2(735,166)
 			_duration = 3.05
 			_read_time += 1.27
+		"registry":
+			_guest_start = Vector2(1145,582)
+			_guest_end = Vector2(1090,605)
+			_to = Vector2(946,641)
+			_duration = 1.05
 		"end":
-			_duration = 2.0
-			_to = Vector2(842,641)
+			var revisit := _read_fields.has(_body.text) and not arrival
+			_duration = 0.51 if revisit else 2.0
+			_to = _from if revisit else Vector2(842,641)
 			_guest_end = Vector2(1145,582)
 		"hall","sides":
 			if not arrival:
 				_to = _from
 			_duration = 1.24 if _returning in ["老船工","端菜的孩子"] else 0.62
-		"compare","hoof","pole","wall","cart_two":
+		"compare":
 			_to = Vector2(796,605)
-		"lure","umbrella","cart_three","debt":
-			_to = Vector2(959,609)
+			_duration = 1.75
+		"chase":
+			_duration = 2.15
+		"hoof":
+			_to = Vector2(717,640)
+			_duration = 1.88
+		"cart_one","cart_two","cart_three":
+			_to = _from
+			_duration = 1.78
+			_guest_start = Vector2(1420,539) if _page != "cart_two" else Vector2(388,545)
+			_guest_end = Vector2(1001,500) if _page != "cart_two" else Vector2(823,505)
+		"lure":
+			_to = Vector2(1176,626)
+			_guest_end = Vector2(830,596)
+			_duration = 3.0
+		"horses","saddle","pass":
+			_to = Vector2(958,681)
+			_guest_end = Vector2(1136,628)
+			_duration = 1.39
 	if _lead == "厨娘":
 		_guest_start = _guest_end
 	if not _field:
@@ -507,6 +573,9 @@ func _stage_positions(arrival: bool) -> void:
 				if _room_walkable(place):
 					_to = place
 					break
+	if _scene == "纸扎铺":
+		_from = _lane.feet(0.0)
+		_to = _lane.feet(1.0)
 	_begin_motion()
 
 
@@ -539,7 +608,7 @@ func _controls() -> void:
 
 
 func _close_narration() -> void:
-	if _page in ["hall","guess"] or (_page == "sides" and _actions.size() > 1):
+	if _page in ["hall","guess","end"] or (_page == "sides" and _actions.size() > 1):
 		_read_fields[_body.text] = true
 	_automatic = false
 	_next_press = Time.get_ticks_msec()+300
@@ -569,8 +638,6 @@ func _choose(index: int) -> void:
 	var id: String = _actions[index].id
 	if _field:
 		_has_walked = true # 直接点选也算掌握操作，后续回到堂中不再重复提示。
-	if _page == "guess":
-		_fish_table = id
 	if id in ["rope","whistle"]:
 		# 交给状态层前先收好队形。若战前档写入失败，停留在原来的战术页。
 		_pending = id
@@ -583,6 +650,8 @@ func _choose(index: int) -> void:
 		_next_press = Time.get_ticks_msec() + 180
 		_begin_motion()
 		return
+	if _scene == "纸扎铺":
+		_lane.choose(id,_feet)
 	_dispatch(id)
 
 
@@ -680,6 +749,11 @@ func _sound_cues(last: float) -> void:
 		for beat: float in [0.51,0.88]:
 			if last < beat and _elapsed >= beat:
 				BattleAudio.cue(preload("res://audio/block.wav"),1.35 if _page == "welcome" else 0.72,-15)
+	elif _page in Stable.CHASE:
+		if last < 1.33 and _elapsed >= 1.33:
+			BattleAudio.cue(preload("res://audio/block.wav"),0.68,-12)
+	elif _page == "swallow" and last < _duration*0.65 and _elapsed >= _duration*0.65:
+		BattleAudio.cue(preload("res://audio/block.wav"),0.81,-12)
 	elif _page == "hidden" and last < 1.47 and _elapsed >= 1.47:
 		BattleAudio.cue(preload("res://audio/break.wav"),1.18,-18)
 	elif _page == "end" and GameState.chapter.identity == "hidden":
@@ -706,6 +780,9 @@ func _sample_motion() -> void:
 		guest_walk = smoothstep(0.0,0.50,t)
 	elif _page == "plan":
 		guest_walk = smoothstep(0.01,0.59,t)
+	elif _page == "shavings":
+		guest_walk = smoothstep(0.0,0.68,t)
+		walk = smoothstep(0.20,0.80,t)
 	elif _page == "sign":
 		guest_walk = smoothstep(0.08,0.67,t)
 		walk = smoothstep(0.03,0.62,t)
@@ -734,6 +811,8 @@ func _sample_motion() -> void:
 		_guest.y -= 95*sin(perch*PI)+28*sin(leap*PI)
 	elif _page in ["child","guess","wrong"] or (_page == "plan" and _pending.is_empty()):
 		_guest.y -= (103 if _page == "plan" else 36)*sin(guest_walk*PI)
+	elif _page == "shavings":
+		_guest.y += 23*sin(guest_walk*PI)+29*sin(PI*smoothstep(0.52,0.82,t))
 	elif _page == "hidden":
 		_guest.x += 48*sin(guest_walk*PI)
 	if walk < 1.0 and walk > 0.0 and direction.length() > 5:
@@ -751,6 +830,8 @@ func _sample_motion() -> void:
 			_frame = 3
 		elif _page == "trace":
 			_frame = 38
+	if _scene == "纸扎铺":
+		_feet = _lane.feet(t)
 	_walker.queue_redraw()
 
 
@@ -764,6 +845,11 @@ func _wind() -> void:
 			var age := fmod(_time*0.49+i*0.32,1.0)
 			var steam := Vector2(469+107*(i%2)+19*(i%3)+sin(age*7+i)*8,415+26*(i%2)-age*86)
 			_breeze.draw_circle(steam,4+10*age,Color(1,0.96,0.87,0.28*sin(PI*age)))
+		for i: int in 9:
+			var age := fmod(_time*0.42+i*0.43,1.0)
+			var start := Vector2(287,209) if i%2 else Vector2(471,267)
+			var steam := start + Vector2(21*(i%3-1)+sin(6*age+i)*12,-age*89)
+			_breeze.draw_circle(steam,7+12*age,Color(1.0,0.95,0.87,0.19*sin(PI*age)))
 	if _automatic and GameState.auto_read:
 		_breeze.draw_line(Vector2(514,1061),Vector2(514+1307*minf(_elapsed/_read_time,1),1061),GOLD,2)
 	for i: int in range(14):
@@ -781,23 +867,18 @@ func _paint() -> void:
 		"棺材铺":
 			_workshop()
 		"纸扎铺":
-			_paper_shop()
+			_lane.paint(_stage)
 		"车马棚":
 			_yard()
 		_:
 			_banquet()
-			if _page == "egret":
-				_wood_trail()
-			elif _page == "wrong" and _fish_table in ["goose","cormorant"]:
-				# 鱼骨只留在刚才查过的那只碟子里。
-				var bone := Vector2(1327,603) if _fish_table == "goose" else Vector2(1640,635)
-				_oval(bone,34,14,Color("#594a3a"))
-				_stage.draw_line(bone-Vector2(29,0),bone+Vector2(23,0),PAPER,3,true)
-				for x: int in range(-24,18,8):
-					for side: int in [-1,1]:
-						_stage.draw_line(bone+Vector2(x,0),bone+Vector2(x+6,side*9),PAPER,2,true)
-				_oval(bone+Vector2(23,0),7,6,PAPER)
-				_oval(bone+Vector2(24,-1),2,2,INK)
+			if _page in ["egret","shavings"]:
+				_wood_trail(7 if _page == "shavings" else 1)
+			elif _page == "hall" and _actions.any(func(act: Dictionary) -> bool: return act.id == "shavings"):
+				_wood_trail(8)
+			if _page in ["wrong","review","guess","hall"]:
+				for id: String in GameState.chapter.get("ruled_out",[]):
+					_fish_bones(Vector2(1327,603) if id == "goose" else Vector2(1640,635))
 	# 廊下遮阴，街心受光，边角与中景之间用半透明的色阶衔接。
 	for edge: int in [0,1]:
 		var x := 1920.0*edge
@@ -903,7 +984,12 @@ func _terrace() -> void:
 
 
 func _backdrop() -> void:
-	var shops: Array = PLACES.get(_scene, PLACES["驿馆"])
+	if ROOM_AT.has(_scene):
+		# 四间屋子同用一张图集。中景以地脚为基线，人物、证物和遮挡留在动作层。
+		_stage.draw_texture_rect_region(ROOMS,Rect2(Vector2.ZERO,DESIGN),Rect2(ROOM_AT[_scene],Vector2(784,441)))
+		_wash(Rect2(0,0,1920,218),Color("#0a121ac2"),Color("#111b2400"))
+		_wash(Rect2(0,441,1920,455),Color("#161c2800"),Color("#0a132071"))
+		return
 	_wash(Rect2(0, 0, 1920, 495), Color("#496776"), Color("#c5ae82"))
 	_paving()
 	_wash(Rect2(0, 362, 1920, 390), Color("#1629339b"), Color("#d4a57522"))
@@ -913,35 +999,15 @@ func _backdrop() -> void:
 		_prop(Street.WALL, i * 385, 397, 391, Color("#96969b"))
 	_prop(Street.MAPLE, 532, 410, 486, Color("#c89373"))
 	_prop(Street.BAMBOO, 1400, 413, 481, Color("#8c9e9c"))
-	_wing(shops[1], false)
-	_wing(shops[2], true)
+	_wing(0,false)
+	_wing(2,true)
 	_terrace()
-	_shop(shops[0], 960, 461, 802 if shops[0] == 1 else 675, Color("#f2dfca"))
-	if _scene == "棺材铺":
-		# 封住原铺的炉膛，改为开间、木架与码好的杉料。
-		_stage.draw_texture_rect_region(Street.SHOPS,Rect2(742,226,442,199),
-			Rect2(1043,290,230,162),Color("#806952"))
-		_wash(Rect2(742,226,442,199), Color("#211612bc"), Color("#20171645"))
-		for side: int in [-1, 1]:
-			var x := 960 + side * 169
-			_box(x-16,225,32,202,Color("#301c13"))
-			_box(x-13,230,6,194,Color("#a26938"))
-			_box(x+8,232,4,193,Color("#65371d"))
-			_box(x-20,404,40,21,Color("#635443"))
-			for j: int in 5:
-				var y := 402 - j * 16
-				var start := x - 70 + (j%2) * 8
-				_box(start,y,150,16,Color("#30190e"))
-				_stage.draw_texture_rect_region(Relic.grain(),Rect2(start+2,y+2,145,11),
-					Rect2(12,10+j*6,98,10),Color("#ba956c"))
-				_box(start+2,y+2,145,3,Color("#c48a4c"))
-				_box(start+118,y+2,28,11,Color("#b87a41"))
-				_box(start+122,y+5,16,2,Color("#6c411f"))
-		_shadow(Vector2(962,423),82,12)
+	_shop(1,960,461,802,Color("#f2dfca"))
+	_prop(Street.GATE, 1788,407,274,Color("#baa995"))
 	_prop(Street.ROCK, 128, 591, 270, Color("#bcc4b9"))
 	_prop(Street.FENCE, 1790, 659, 309, Color("#aab8b0"))
 	# 檐下两盏纸灯。地点名由 HUD 在抵达时短暂显示。
-	var eave := 214 if shops[0] == 1 else 166
+	var eave := 214
 	for x: int in [701, 1219]:
 		_lantern(Vector2(x, eave + 105))
 	_wash(Rect2(0, 0, 1920, 212), Color("#0c222ce8"), Color("#14282e00"))
@@ -1029,8 +1095,16 @@ func _banquet() -> void:
 	# 一张门口讣帖。
 	_box(770, 304, 58, 115, Color("#e1d4b9"))
 	_stage.draw_rect(Rect2(775, 309, 48, 105), Color("#675546"), false, 2)
-	for i: int in range(2):
-		_stage.draw_string(_serif, Vector2(778, 350 + 38 * i), "讣帖"[i], HORIZONTAL_ALIGNMENT_CENTER, 42, 28, INK)
+	var identity: String = GameState.chapter.get("identity","")
+	var posted := "沈清尘" if identity == "guarantor" else "桑禾" if identity == "hidden" else "讣帖"
+	for i: int in posted.length():
+		var y := 337+31*i if posted.length() == 3 else 350+38*i
+		_stage.draw_string(_serif, Vector2(778,y),posted[i],HORIZONTAL_ALIGNMENT_CENTER,42,28,INK)
+	if identity == "hidden":
+		_stage.draw_polyline(PackedVector2Array([Vector2(776,369),Vector2(793,394),Vector2(824,324)]),Color("#281811ef"),6,true)
+	elif identity == "guarantor":
+		_stage.draw_line(Vector2(785,399),Vector2(815,398),Scroll.SEAL,3,true)
+		_box(813,400,8,8,Scroll.SEAL)
 
 
 # 七桌共用两张小图。第一次摆席时绘制一次，换页、走动与飘纸均不重建。
@@ -1057,10 +1131,11 @@ func _draw_diners() -> void:
 		_seated(54,Vector2(1266,429),1.38,true,Color("#d2b5ac"),5.3,pause)
 		_seated(5,Vector2(1588,435),1.40,false,Color("#b1a496"),2.1,pause)
 	_seated(10,Vector2(353,431),1.30,true,Color("#dabeb0"),4.6,pause)
-	_seated(44,Vector2(613,438),1.45,false,Color("#d2bba0"),1.9,pause)
+	_seated(44 if GameState.chapter.s03.is_empty() else 8,Vector2(613,438),1.45,false,Color("#d2bba0"),1.9,pause)
 	_seated(13,Vector2(1657,435),1.33,true,Color("#bdb4a9"),0.6,pause)
 	for x: int in REAR_TABLES:
 		_feast(Vector2(x,520),0.86,false,_diners)
+	preload("res://world/inn_life.gd").draw(_diners,_page,_time,_elapsed,_feet,GameState.chapter)
 
 
 func _seated(pose: int, seat: Vector2, zoom: float, left: bool, tint: Color,
@@ -1176,6 +1251,12 @@ static func _set_table(img: Image) -> void:
 	_dish(img,74,34,18,6,Color("#846039"))
 
 
+static func prepare_tables() -> void:
+	if _tables.is_empty():
+		_make_tables()
+	Relic.grain()
+
+
 static func _make_tables() -> void:
 	var img := Image.create(148,98,false,Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
@@ -1278,7 +1359,6 @@ static func _kitchen_host() -> ImageTexture:
 
 func _kitchen() -> void:
 	# 取走六份鱼菜后，案板和热笼留在后院，未用的木签在厨娘手里。
-	_prop(Street.CART, 274, 592, 267)
 	_feast(Vector2(1372,594),1.27)
 	_shadow(Vector2(586,658),207,35)
 	for x: int in [426,714]:
@@ -1321,7 +1401,6 @@ func _kitchen() -> void:
 
 
 func _workshop() -> void:
-	_prop(Street.ROCK, 237, 698, 260)
 	# 后架吊两口，地上另放薄板一口。绳头都绕到架右的木栓。
 	for x: int in [154,650]:
 		_shadow(Vector2(x,492),47,13)
@@ -1341,6 +1420,7 @@ func _workshop() -> void:
 		_box(409,y,343,2,Color("#421b19"))
 		_box(409,y+2,343,2,Color("#bf88545c"))
 	_box(391,501,378,47,Color("#ad7541"))
+	_stage.draw_texture_rect_region(Relic.grain(),Rect2(392,502,376,41),Rect2(5,11,118,24),Color("#d79e6f"))
 	_box(405,508,350,31,Color("#1c1516"))
 	_box(391,537,378,5,Color("#da9957"))
 	_box(391,544,378,6,Color("#472315"))
@@ -1353,51 +1433,44 @@ func _workshop() -> void:
 		_box(453 + (i*41)%270, 647 + (i*13)%36, 13, 4, Color("#cdad75"))
 
 
-func _paper_shop() -> void:
-	_prop(Street.STALL, 406, 637, 417, Color("#cdbd9b"))
-	_prop(Street.ROCK, 1498, 679, 312)
-	# 纸判官悬在竹竿上，双脚不沾泥。
-	_box(1220, 337, 447, 10, Color("#745535"))
-	_box(1445, 345, 3, 66, GOLD)
-	_box(1417, 559, 20, 50, INK)
-	_box(1463, 559, 20, 50, INK)
-	_stage.draw_colored_polygon(PackedVector2Array([Vector2(1396,462), Vector2(1498,462), Vector2(1536,577), Vector2(1368,577)]), Color("#aa4733"))
-	_box(1372, 519, 153, 9, GOLD)
-	_box(1411, 395, 74, 78, Color("#f4dab4"))
-	_box(1392, 390, 112, 18, INK)
-	_box(1416, 363, 64, 34, INK)
-	for x: int in [1421, 1461]:
-		_box(x, 426, 14, 7, INK)
-	_box(1432, 451, 32, 5, Color("#ad4b31"))
-
-
 func _yard() -> void:
-	_prop(Street.CART, 299, 626, 370)
-	_prop(Street.CART, 1608, 604, 369, Color("#ada095"))
-	for i: int in range(2):
-		var p := Vector2(509 + i * 900, 555 + i * 33)
-		var chestnut := Color("#81462b") if i == 0 else Color("#5a3828")
-		_shadow(p + Vector2(0, 91), 115, 23)
-		_stage.draw_line(p - Vector2(87, 18), p + Vector2(-124, 64), INK, 19)
-		for x: int in [-78,-56,45,65]:
-			_box(p.x+x, p.y+15, 14, 76, chestnut)
-			_box(p.x+x, p.y+83, 14, 10, INK)
-		_oval(p, 100, 45, chestnut)
-		_box(p.x - 38, p.y - 41, 64, 50, Color("#973e31"))
-		_box(p.x - 38, p.y + 8, 64, 6, GOLD)
-		_stage.draw_line(p + Vector2(46, -9), p + Vector2(68, -81), INK, 47)
-		_stage.draw_line(p + Vector2(62, -5), p + Vector2(84, -86), chestnut, 54)
-		_oval(p + Vector2(104, -76), 43, 23, chestnut)
-		_box(p.x + 71, p.y - 117, 11, 28, chestnut)
-		_box(p.x + 97, p.y - 83, 7, 7, INK)
-		_box(p.x + 124, p.y - 98, 6, 45, GOLD)
-	_prop(Street.FENCE, 466, 726, 275)
-	_prop(Street.FENCE, 1398, 741, 287)
+	if _page in Stable.CHASE or _page == "lure":
+		# 夜色从山外压到桥面。石栏留在桥的两侧，桥下是滩水和芦花。
+		_wash(Rect2(0,0,1920,1080),Color("#07112bec"),Color("#0e203f45"))
+		_wash(Rect2(0,364,1920,152),Color("#182b41bb"),Color("#29526999"))
+		for i: int in 46:
+			var p := Vector2(30+(i*243)%1890,390+(i*17)%102)
+			_stage.draw_line(p,p+Vector2(12+(i%7)*4,0),Color("#9bb9b765"),2)
+		for edge: int in [165,1640]:
+			for i: int in 19:
+				var p := Vector2(edge+i*9,500+13*sin(i))
+				var tip := p+Vector2(-21+13*cos(i),-65-32*sin(i))
+				_stage.draw_line(p,tip,Color("#746f45"),3)
+				_stage.draw_line(tip,tip-Vector2(7,16),Color("#e0d7b5"),6)
+		_prop(Street.FENCE,450,533,321,Color("#aba297"))
+		_prop(Street.FENCE,1425,533,321,Color("#aba297"))
+	else:
+		_prop(Street.CART,225,598,279,Color("#b7ae98"))
+		if _page not in ["saddle","pass"]:
+			_prop(Street.CART,1611,571,347,Color("#c7b8a0"))
+		_prop(Street.FENCE,266,733,301)
+		_prop(Street.FENCE,1687,741,292)
 
 
-func _wood_trail() -> void:
-	# 足下的刨花从白鹭席一直延伸到后门门槛，门里就是巷尾。
-	for i: int in range(1,TRAIL.size()):
+func _fish_bones(bone: Vector2) -> void:
+	_oval(bone,37,16,Color("#463023"))
+	_oval(bone,34,14,Color("#735b42"))
+	_stage.draw_line(bone-Vector2(29,0),bone+Vector2(23,0),PAPER,3,true)
+	for x: int in range(-24,18,8):
+		for side: int in [-1,1]:
+			_stage.draw_line(bone+Vector2(x,0),bone+Vector2(x+6,side*9),PAPER,2,true)
+	_oval(bone+Vector2(23,0),7,6,PAPER)
+	_oval(bone+Vector2(24,-1),2,2,INK)
+
+
+func _wood_trail(first: int = 1) -> void:
+	# 足下的刨花从白鹭席绕到东侧角门，门里就是巷尾。
+	for i: int in range(first,TRAIL.size()):
 		var a: Vector2 = TRAIL[i-1]
 		var b: Vector2 = TRAIL[i]
 		for j: int in 9:
@@ -1410,6 +1483,8 @@ func _wood_trail() -> void:
 
 # 调查提示由脚底位置决定。移动和换向只重画人物，席面与卷轴不跟着重绘。
 func _room_walkable(p: Vector2) -> bool:
+	if _page == "s02":
+		return _lane.walkable(p)
 	if not Rect2(180,516,1560,303 if _field else 213).has_point(p):
 		return false
 	if _lead != "" and p.distance_to(_guest) < 77.0:
@@ -1428,6 +1503,11 @@ func _room_walkable(p: Vector2) -> bool:
 		return p.x >= 797 and p.x <= 1275
 	elif _scene == "后厨":
 		return p.x >= 789 and p.x <= 1196
+	elif _page in Stable.CHASE:
+		var at: Vector2 = Stable.FEET[Stable.CHASE.find(_page)]
+		return p.x >= 340 and p.x <= 1560 and not Rect2(at-Vector2(103,112),Vector2(206,126)).has_point(p)
+	elif _scene == "车马棚":
+		return p.x >= 657 and p.x <= 1375
 	else:
 		return p.x >= 748 and p.x <= 1290
 	return true
@@ -1490,6 +1570,22 @@ func _person(index: int, foot: Vector2, zoom: float, flip: bool, stride: Vector2
 			Rect2(pose*128,0,128,height),tint)
 	elif index == PEOPLE["厨娘"]:
 		_walker.draw_texture_rect(_kitchen_host(),Rect2(-24,-72,48,72),false,tint)
+	elif index <= -3:
+		# 当桌沿挡住脚时同步裁去贴图下端。落脚只跟随真实位移，站定后不再换步。
+		var moving := stride.length_squared() > 1.0
+		var step := posmod(floori(stride.length()/15.5),6)
+		var lift := float([0,2,1,0,2,1][step]) if moving else 0.0
+		var base := 704.0*0.096+lift
+		var height := minf(720.0*0.096,base+(clip-pos.y)/zoom)
+		if moving and height > base-10:
+			if not _short_steps:
+				_short_steps = ImageTexture.create_from_image(Actor._boot_strip())
+			var boots := minf(15.0, height-base+11)
+			_walker.draw_texture_rect_region(_short_steps,Rect2(-16,-11,32,boots),Rect2(step*128+48,65,32,boots),tint)
+			height = minf(height,base-8-lift)
+		if height > 0:
+			_walker.draw_texture_rect_region(INN_CAST,Rect2(-23,-base,46,height),
+					Rect2(GUEST_X[-3-index],0,480,height/0.096),tint)
 	else:
 		var texture: Texture2D = CAST
 		var region := Rect2((index%8)*128,(index>>3)*80,128,minf(80,76+(clip-pos.y)/zoom))
@@ -1501,7 +1597,7 @@ func _person(index: int, foot: Vector2, zoom: float, flip: bool, stride: Vector2
 				texture = gait
 				region.position = Vector2(step*128,row)
 			elif index in [7,9]:
-				# 礼房、孩子、赶车姑娘的衣摆各异，保留原画衣襟，只补原图下十像素。
+				# 礼房和孩子的衣摆各异，保留原画衣襟，只补原图下十像素。
 				if not _short_steps:
 					_short_steps = ImageTexture.create_from_image(Actor._boot_strip())
 				var mid := 62 if index == 9 else 64
@@ -1529,7 +1625,7 @@ func _bystanders(t: float) -> void:
 		var old := BOATMAN.lerp(BOWL_SEAT,approach)
 		old.y += 92*sin(approach*PI)
 		var step := old-BOATMAN if approach > 0 and approach < 1 else Vector2.ZERO
-		_person(47,old,1.58,_returning == "老船工" and approach > 0,step)
+		_person(PEOPLE["老船工"],old,1.58,_returning == "老船工" and approach > 0,step)
 	if _lead != "端菜的孩子" and _page not in REGISTER_PAGES:
 		var home := smoothstep(0.0,0.88,t) if _returning == "端菜的孩子" else 1.0
 		var child := _return_from.lerp(CHILD,home)
@@ -1574,7 +1670,7 @@ func _draw_guest(t: float) -> void:
 	elif _page == "hidden" and t > 0.7:
 		tag = ""
 		alpha = 1.0-smoothstep(0.9,0.99,t)
-	var left := stride.x < 0 if absf(stride.x) > 4 else _feet.x < _guest.x
+	var left := false if _page == "shavings" else stride.x < 0 if absf(stride.x) > 4 else _feet.x < _guest.x
 	var flip := not left if _lead in ["厨娘","端菜的孩子"] else left
 	_person(PEOPLE[_lead],_guest,1.62 if _lead == "端菜的孩子" else 2.0,
 		flip,stride,tag,clip,grounded,alpha)
@@ -1582,6 +1678,12 @@ func _draw_guest(t: float) -> void:
 
 func _draw_walker() -> void:
 	var t := clampf(_elapsed/_duration,0.0,1.0)
+	if _scene == "纸扎铺":
+		_lane.draw(_walker,t,_person)
+		if _page == "s02":
+			_person(_frame,_feet,2,_flip)
+			_lane.carry(_walker,_feet)
+		return
 	if _scene == "驿馆":
 		_bystanders(t)
 		if _page in REGISTER_PAGES:
@@ -1591,12 +1693,14 @@ func _draw_walker() -> void:
 		_cart(t)
 		_lid(t)
 	elif _scene == "车马棚":
-		var elder := _lead != "老镖师"
-		_person(44 if elder else 7,Vector2(1202,568),1.75,elder)
+		Stable.draw(_walker,_page,t,_person)
+		if _page not in Stable.CHASE and _page != "lure":
+			var elder := _lead != "老镖师"
+			_person(PEOPLE["老镖师"] if elder else PEOPLE["赶车姑娘"],Vector2(1424,593) if _page == "hoof" else Vector2(1291,578),1.75,elder)
 	var hero_first := _feet.y < _guest.y
 	if hero_first:
 		_person(_frame,_feet,2,_flip)
-	if _lead != "":
+	if _lead != "" and _page != "cart_three":
 		_draw_guest(t)
 	if not hero_first:
 		_person(_frame,_feet,2,_flip)
@@ -1605,6 +1709,8 @@ func _draw_walker() -> void:
 
 func _draw_evidence(t: float) -> void:
 	match _page:
+		"chase","recipe":
+			preload("res://world/inn_life.gd").kitchen(_walker,_page,t,_guest)
 		"welcome":
 			if GameState.ferry_choice == "rescue":
 				var pass_bowl := smoothstep(0.62,0.95,t)
@@ -1617,6 +1723,14 @@ func _draw_evidence(t: float) -> void:
 				_bowl(BOWL_SEAT+Vector2(38,-60),1)
 		"tables","review","egret","kitchen":
 			_clue(t)
+		"shavings":
+			var scoop := smoothstep(0.61,0.76,t)-smoothstep(0.78,1.0,t)
+			# 孩子原画已端着一只青边碗。只在碗沿挑出刨花，不再另画一只盘子。
+			if t > 0.54:
+				var curl := Vector2(1792,504).lerp(_guest+Vector2(32,-67),smoothstep(0.54,0.78,t))
+				curl.y -= 9.0*scoop
+				_walker.draw_arc(curl,6,-1,3.6,12,Color("#864425"),5)
+				_walker.draw_arc(curl-Vector2(0,2),5,-1,3.6,12,Color("#ffdf9b"),3)
 		"follow","coffin":
 			_nail(t)
 		"plan":
@@ -1759,16 +1873,7 @@ func _hanging(t: float) -> void:
 		for d: int in [-1,1]:
 			var end := Vector2(x+67*d,y)
 			_walker.draw_line(Vector2(x+sway,y-26 if fallen else y-66),end,Color("#d69859"),4)
-		_walker.draw_set_transform(Vector2(x,y))
-		_walker.draw_rect(Rect2(-104,-20,208,56),Color("#2f1e1a"))
-		_walker.draw_rect(Rect2(-101,-14,202,43),Color("#734126"))
-		_walker.draw_texture_rect_region(Relic.grain(),Rect2(-101,-14,202,43),Rect2(6,10+i*4,118,26),Color("#965e49"))
-		_walker.draw_rect(Rect2(-107,-26,214,12),Color("#4a2819"))
-		_walker.draw_rect(Rect2(-105,-25,210,4),Color("#b2773d"))
-		for d: int in [-1,1]:
-			_walker.draw_rect(Rect2(d*67-4,-25,8,60),Color("#3c2016"))
-			_walker.draw_rect(Rect2(d*67-3,-25,4,60),Color("#af7441"))
-		_walker.draw_set_transform(Vector2.ZERO)
+		_walker.draw_texture_rect_region(GOODS,Rect2(x-110,y-32,220,66),Rect2(640,841,598,180),Color("#cbac94"))
 		if _pending == "rope":
 			var knot := Vector2(x+sway,y-64)
 			var pulse := clampf((t-i*0.25)*1.4,0.0,1.0)
@@ -1845,14 +1950,16 @@ func _manifest(t: float) -> void:
 	var gather := smoothstep(0.0,0.29,t) if not _pending.is_empty() else 0.0
 	var hide := smoothstep(0.29,0.58,t) if not _pending.is_empty() else 0.0
 	if unfurl > 0 and hide < 1:
-		var fan := unfurl*(1.0-gather)
-		var hand := (_guest+Vector2(-80,-63)).lerp(Vector2(1329,569),hide)
+		# 从车身侧面拉出暗屉，七张纸平排在同一块夹板上。
+		var openness := unfurl*(1.0-hide)
+		var at := Vector2(1380-72*openness,501+21*openness)
+		_walker.draw_rect(Rect2(at+Vector2(-79,-14),Vector2(164,38)),Color(INK,openness))
+		_walker.draw_texture_rect_region(Relic.grain(),Rect2(at-Vector2(76,16),Vector2(158,32)),
+				Rect2(6,12,118,29),Color("#c2946b",openness))
 		for i: int in 7:
-			var offset := (i-3)*fan
-			var tip := hand+Vector2(offset*13,1.3*offset*offset)
-			_document(tip,offset*0.13,true,1.0-hide,0.64)
-		if gather > 0.72:
-			_walker.draw_line(hand-Vector2(21,0),hand+Vector2(21,0),Color(Scroll.SEAL,1-hide),5)
+			var slip := at+Vector2(22*(i-3)*(1.0-gather),0)
+			_document(slip,0.0,true,openness,0.46)
+		_walker.draw_line(at+Vector2(-78,16),at+Vector2(83,16),Color("#61311a",openness),5)
 	if _pending == "whistle":
 		var rush := smoothstep(0.04,0.53,t)
 		var sentry := Vector2(1148,446).lerp(Vector2(1118,603),rush)

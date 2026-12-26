@@ -57,7 +57,7 @@ func _run() -> void:
 		DirAccess.remove_absolute(scratch.path_join(file))
 	DirAccess.remove_absolute(scratch)
 	if not failed:
-		print("CHAPTER_DEMO_PASS checks=",checks)
+		print("CHAPTER_DEMO_PASS checks=",checks," frames=",Engine.get_process_frames())
 	root.get_node("BattleAudio").finish(1 if failed else 0)
 
 
@@ -78,7 +78,7 @@ func _shot(label: String, frames: int = 60) -> void:
 		print("CHAPTER_TIMING %s window=%s fps=%.2f p99_ms=%.2f max_ms=%.2f worst_frame=%d over33=%d" % [label,root.size,1000.0*n/ms.reduce(func(a,b): return a+b,0.0),ms[ceili(0.99*n)-1],ms.back(),worst,long_frames])
 	for frame in (frames if movie else 3):
 		await process_frame
-		if highlights and label not in ["00_title","journal","cue_coffin","cue_trace","cue_board","cue_end","cue_hidden","cue_guarantor","08_turn2","09_win","10_choice","11_end","step_coffin","end_book","cue_child"]:
+		if highlights and label not in ["00_title","journal","cue_coffin","cue_trace","cue_board","cue_end","cue_hidden","cue_guarantor","08_turn2","09_win","10_choice","11_end","step_coffin","end_book","cue_child","cue_compare","step_s01","step_s02","step_sides","cue_s01","step_guess","step_goose","cue_shavings","step_kitchen","step_child","cue_kitchen","cue_s02","cue_hoof","cue_lure","cue_pole","cue_debt","cue_plan","cue_cart_one","cue_cart_three","step_cart_two","cue_horses","cue_wall","cue_wet","step_hoof","cue_chase"]:
 			continue
 		if visual and frame == (frames/2 if movie else 2):
 			if movie:
@@ -148,6 +148,8 @@ func _settle() -> void:
 		if visual or movie:
 			var label: String = "cue_"+(tactic if tactic != "" else page)
 			var shot_at: float = room._duration*(0.49 if page in ["welcome","coffin","follow","door"] else 0.73)
+			if page in ["pole", "wet", "wall", "debt"]:
+				shot_at = room._duration * (0.38 if page == "debt" else 0.45)
 			for frame in 400:
 				if room._elapsed >= shot_at:
 					break
@@ -171,12 +173,20 @@ func _settle() -> void:
 func _approach(scene: Node, index: int, id: String) -> void:
 	var directions := [KEY_A]
 	if id == "follow":
-		directions = [KEY_RIGHT,KEY_UP]
+		directions = [KEY_DOWN,KEY_RIGHT]
+	elif id == "wall":
+		directions = [KEY_UP]
+	elif id == "wet" or id == "cart_one":
+		directions = [KEY_RIGHT]
+	elif id == "umbrella":
+		directions = [KEY_LEFT,KEY_DOWN]
 	for direction: Key in directions:
 		_key(direction,true)
 		for tick in 200:
 			await process_frame
-			if scene._nearest == index or (direction == KEY_RIGHT and scene._feet.x >= 940):
+			if id == "umbrella" and direction == KEY_LEFT and tick == 6:
+				break
+			if scene._nearest == index or (direction == KEY_DOWN and scene._feet.y >= 799):
 				break
 		_key(direction,false)
 		await process_frame
@@ -199,7 +209,7 @@ func _path(ids: String) -> void:
 			scene._next_press = 0
 			if scene._markers[i].visible:
 				check(not scene._buttons[i].visible and scene._markers[i].text.is_empty() and scene._markers[i].tooltip_text.is_empty(),"no floating sign for "+id)
-				if id in ["tables","egret","follow","coffin"]:
+				if id in ["tables","egret","follow","coffin","wall","pole","wet","umbrella","cart_one"]:
 					await _approach(scene,i,id)
 				else:
 					scene._markers[i].pressed.emit()
@@ -218,7 +228,7 @@ func _path(ids: String) -> void:
 			check((scene._guest_end.y < 500) == (id == "hidden"), "Sang exits only when hidden")
 		if id in ["tables","child","kitchen"]:
 			check(id in gs.chapter.clues and scene._automatic, "one clue and no return prompt "+id)
-		if id in ["egret","follow"]:
+		if id in ["egret","follow","s02","hoof"]:
 			check(scene._automatic and scene._body.visible and scene._pause.visible and not scene._markers[0].visible, "read before exploring "+id)
 			if id == "egret" and prefix == "rescue_" and not visual and not movie:
 				_tap(KEY_C)
@@ -325,7 +335,10 @@ func _play(route: String) -> void:
 		check(not main._save_modal.visible and id in gs.party and gs.current_map == "posthouse", "book reopens inn")
 		await _settle()
 	if not movie:
-		await _path("sides s01 compare token s02 pole umbrella swallow s03 hoof lure saddle back")
+		await _path("sides s01 compare token s02")
+		await _path("pole umbrella swallow" if rescue else "wet wall pole swallow")
+		await _path("s03 hoof")
+		await _path("lure saddle back" if rescue else "cart_one cart_two cart_three horses saddle back")
 		if failed:
 			return
 		check(gs.equip_gear("item_saddle"),"saddle ready")

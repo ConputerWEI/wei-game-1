@@ -13,10 +13,20 @@ func _init() -> void:
 			return
 	for asset: String in ["world/travellers.png", "world/sang_he.png", "world/portraits.png", "world/posthouse_portraits.png", "world/reactions.png",
 			"world/blink.png", "world/shops.png", "world/garden.png", "world/stone.png",
-			"world/bank.png", "ui/landscape.png", "audio/qingxi.ogg", "audio/break.wav", "audio/hit.wav",
+			"world/bank.png", "world/inn_cast.png", "world/inn_rooms.png", "world/inn_street_props.png", "ui/landscape.png", "audio/qingxi.ogg", "audio/break.wav", "audio/hit.wav",
 			"audio/swing.wav", "audio/block.wav", "audio/heal.wav"]:
 		if not FileAccess.file_exists("res://" + asset + ".import"):
 			printerr("Missing demo asset: " + asset)
+			quit(1)
+			return
+	for cue: String in [
+			"blade_draw_a", "blade_draw_b", "blade_hit_a", "blade_hit_b", "bolt_aim", "bolt_hit",
+			"bolt_loose", "bolt_wood", "canvas", "follow_blade", "guard", "guard_break",
+			"heal", "hook_cast", "hook_hit", "needle_cast", "needle_hit", "palm_cast",
+			"palm_hit", "rope_cut", "rope_hit", "thrust", "thrust_hit_a", "thrust_hit_b",
+			"ui_auto", "ui_manual", "ui_mode", "wheel_pin"]:
+		if not FileAccess.file_exists("res://audio/combat/"+cue+".wav.import"):
+			printerr("Missing combat sample: "+cue)
 			quit(1)
 			return
 	var index: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://generated/data/index.json"))

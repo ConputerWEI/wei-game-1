@@ -83,7 +83,8 @@ func refresh_from_state() -> void:
 
 	(_props["bowl_inverted"] as Node3D).visible = bowl_state == "inverted"
 	# 白碗状态（空 -> 倒扣/破碎 -> 守渡线缺口白碗归还）
-	(_props["bowl_broken"] as Node3D).visible = (bowl_state == "broken")
+	# 战后客栈已扫净门前碎片，伤者可以走到窗前。保留存档里查碗的证词。
+	(_props["bowl_broken"] as Node3D).visible = bowl_state == "broken" and GameState.quest_stage not in ["battle_won","reported"]
 	(_props["bowl_chipped"] as Node3D).visible = (bowl_state == "returned_chipped")
 	(_props["rubbing"] as Node3D).visible = rubbing_visible
 

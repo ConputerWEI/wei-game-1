@@ -43,6 +43,7 @@ func _main_route(route: String, tactic: String, identity: String) -> Dictionary:
 	state = _go(state, "hall")
 	_reject(state, "guess")
 	_reject(state, "won")
+	_reject(state, "registry")
 	state = _go(state, EVIDENCE)
 	_reject(state, "tables")
 	state = _go(state, "guess goose review guess cormorant guess egret follow coffin")
@@ -54,13 +55,16 @@ func _main_route(route: String, tactic: String, identity: String) -> Dictionary:
 	state = _go(state, "plan")
 	check(state.clues.size() == 3, "wrong bird keeps testimony")
 	_reject(state, "hidden")
-	state = _go(state, "hall guess egret follow coffin plan")
+	state = _go(state, "hall")
+	_reject(state, "guess")
+	state = _go(state, "plan")
 	state = _go(state, tactic)
 	check(state.stage == "battle" and state.tactic == tactic, "battle " + tactic)
 	check(Chapter.view(state, content).actions.is_empty(), "no skip button")
 	_reject(state, tactic)
 	state = _go(state, "won " + identity)
 	_reject(state, "won")
+	_reject(state, "registry")
 	check(state.identity == identity, "signed " + identity)
 	check(Chapter.journal(state,content)[-1] == content[identity].record,"journal follows signature")
 	state = _go(state, "board trace finish", "chapter")
@@ -71,7 +75,22 @@ func _main_route(route: String, tactic: String, identity: String) -> Dictionary:
 	check(content[identity].echo in page.body and "{echo}" not in page.body and page.body.length() <= 90, "signature returns on " + route)
 	check(state.stage == "end" and ("武当" in page.goal) == (route == "rescue"), "Wudang")
 	check(("洛阳" in page.goal) == (route == "ledger"), "Luoyang")
+	_registry(state)
 	return state
+
+
+func _registry(end: Dictionary) -> void:
+	# 只从结案页进入，名册内容随落款，不随选船或支线完成情况改变。
+	var visit := _go(end, "registry")
+	var page := Chapter.view(visit, content)
+	check(page.speaker == "礼房先生" and page.body == content["registry_" + end.identity].body,
+		"clerk reads " + end.identity)
+	check(("官木" in page.body) == (end.identity == "hidden") and ("一横" in page.body) == (end.identity == "guarantor"),
+		"one visible consequence per signature")
+	check(Chapter.journal(visit, content) == Chapter.journal(end, content), "registry preserves notes")
+	for action: String in ["hidden", "guarantor", "finish", "registry", "hall"]:
+		_reject(visit, action)
+	check(_go(visit, "back") == end, "registry returns without rewards or progress changes")
 
 
 func _sides(hub: Dictionary, split: bool) -> void:
@@ -110,9 +129,60 @@ func _sides(hub: Dictionary, split: bool) -> void:
 	_reject(revisit, "s01")
 	_reject(revisit, "finish")
 	check(_go(revisit, "back") == state and state.finished, "letter returns to the same completed save")
+	_registry(state)
 	_reject(state, "finish")
 	_reject(state, "won")
 	_reject(state, "hall")
+
+
+func _investigate(route: String) -> void:
+	for first: String in Chapter.CLUES:
+		var one := _go(Chapter.initial(route), "enter sit hall %s hall" % first)
+		for id: String in ["guess","shavings","plan","follow"]:
+			_reject(one,id)
+		for next: String in Chapter.CLUES:
+			if next == first:
+				continue
+			var pair := _go(one,next+" hall")
+			var picked := _go(pair,"guess goose guess")
+			if "child" not in pair.clues:
+				check("凉盘" not in Chapter.view(picked, content).body, "no testimony from an unasked child")
+			_reject(picked,"goose")
+			picked = _go(picked,"cormorant review")
+			var review := Chapter.view(picked,content)
+			check(review.body.length() <= 90 and not review.body.is_empty(), "pair fits")
+			for clue: String in Chapter.CLUES:
+				check((content[clue].record.get_slice("　",1) in review.body) == (clue in pair.clues), "no unearned clue "+clue)
+			picked = _go(picked,"guess")
+			_reject(picked,"cormorant")
+			_reject(picked,"goose")
+			var ready := _go(picked, "egret follow coffin plan hall")
+			check(ready.prepared and Chapter.view(ready, content).actions.size() == 2, "ready for battle or errands")
+			for clue: String in Chapter.CLUES:
+				_reject(ready, clue)
+			_reject(ready, "guess")
+			_reject(ready, "shavings")
+			check(_go(ready, "sides back") == ready, "errands do not reopen investigation")
+			var plan := _go(ready, "plan")
+			check("一声哨" not in Chapter.view(plan, content).body and "哨声一应" not in Chapter.view(plan, content).body,
+				"pursuit waits for chosen tactic")
+			var done := _go(plan, "whistle won hidden board trace finish", "chapter")
+			check(done.clues == [first,next] and Chapter.journal(done,content).size() == 4,"finish with two clues")
+			if first != "tables" and next != "tables":
+				var board := _go(pair,"shavings follow coffin plan rope won guarantor board")
+				var text: String = Chapter.view(board, content).body
+				check("直嘴" in text and "白鹭号" in text, "recognize the boat without table lore")
+				var trail := _go(board,"trace finish","chapter")
+				check(trail.finished and "tables" not in trail.clues, "follow the shavings")
+			else:
+				_reject(pair,"shavings")
+			for invalid: Variant in [["goose","goose"],["egret"],[42],"none"]:
+				check(not Chapter.valid(pair.merged({"ruled_out":invalid}),route),"invalid table list")
+			var old := pair.duplicate(true)
+			old.erase("ruled_out")
+			old.erase("prepared")
+			check(Chapter.valid(old,route),"old save")
+			check(_go(old, "guess egret follow coffin plan hall").prepared, "legacy investigation can reach preparation")
 
 
 func _init() -> void:
@@ -124,6 +194,7 @@ func _init() -> void:
 			check(action.label.length() <= 16, action.id)
 	check(Chapter.initial("unknown").is_empty() and not Chapter.valid({}, "rescue"), "invalid entry")
 	for route: String in ["rescue", "ledger"]:
+		_investigate(route)
 		for tactic: String in ["rope", "whistle"]:
 			for identity: String in ["hidden", "guarantor"]:
 				var end := _main_route(route, tactic, identity)
@@ -138,7 +209,7 @@ func _init() -> void:
 				check(pair.stage == "debt", "two methods")
 	check(not Chapter.valid(hall, "ledger"), "cannot change origin")
 	for patch: Dictionary in [{"clues": ["child", "child"]}, {"clues": ["fake"]}, {"stage": "battle"}, {"finished": true},
-			{"stage": "end"}, {"s01": "pass"}, {"s02": 2}, {"identity": "hidden"}, {"moves": ["wall"]}]:
+			{"stage": "end"}, {"stage": "registry"}, {"s01": "pass"}, {"s02": 2}, {"identity": "hidden"}, {"moves": ["wall"]}]:
 		var invalid := hall.merged(patch, true)
 		check(not Chapter.valid(invalid, "rescue"), "invalid state " + str(patch))
 		_reject(invalid, "kitchen")

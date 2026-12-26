@@ -9,6 +9,8 @@ const HAND := Vector3(0,0.98,0.08)
 const WAIT := Vector3(-11.2,0,0.4)
 const WINDOW := Vector3(-3.12,0,-1.33)
 const BOWL := Vector3(-1.65,1.04,-2.15)
+const Papers := preload("res://world/town_papers.gd")
+const RUBBING_DESK := Vector3(-1.65,0.789,-2.15)
 const CUP_HANDS := 43 # 低头合掌。GIVE 的手上已画着一封红印白帖。
 const WAIST := Vector3(0,0.83,0)
 var running := false
@@ -26,13 +28,14 @@ var hook := Hd2dActor.new()
 var _speaker: Hd2dActor
 var _left_gate := false
 var _returning := false
-var _papers := Node3D.new()
+var _papers := Sprite3D.new()
 var _jade := Sprite3D.new()
 var _china: Array[Sprite3D] = []
 var _sash := Sprite3D.new()
 var _litter := Node3D.new()
 var _bearers: Array[Hd2dActor] = []
-var _case := Node3D.new()
+# 第 16 帧的金锁匣和双手在同一层。跑动时跟踪整张持匣图，不再另挂背匣。
+var _case: Sprite3D
 var _trail := Node3D.new()
 var _shard := Node3D.new()
 var _dust := Node3D.new()
@@ -85,15 +88,18 @@ func setup(town: Node3D) -> void:
 		porter.hide()
 		_bearers.append(porter)
 	_piece(_litter,Vector3(0,0.69,0),Vector3(1.88,0.12,0.48),Color("#a23923"))
-	_vendor.add_child(_case)
-	_case.hide()
-	_case.position = Vector3(-0.61,1.19,-0.24)
-	_case.rotation.z = -0.26
-	props.attach(_case,"case")
-	_piece(_papers,Vector3.ZERO,Vector3(0.44,0.52,0.035),Color("#efdbad"))
-	_piece(_papers,Vector3(0.102,-0.12,0.024),Vector3(0.115,0.11,0.018),Color("#9d3424"))
-	for i in 2:
-		_piece(_papers,Vector3(-0.112+i*0.08,0.01,0.024),Vector3(0.026,0.32,0.018),Color("#382214"))
+	_case = _vendor.sprite
+	_papers.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_papers.pixel_size = 0.020
+	_papers.no_depth_test = true
+	_papers.rotation.x = -0.56
+	# 只替换原图集的拓印节点，守渡的白碗和碎瓷仍沿用各自的帧。
+	var rubbing := _props.rubbing as Sprite3D
+	rubbing.frame = 0
+	rubbing.hframes = 1
+	rubbing.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	rubbing.pixel_size = 0.021
+	_rest_rubbing()
 	for i in 7:
 		_piece(_dust,Vector3.ZERO,Vector3.ONE*(0.036+0.018*(i%3)),Color("#524637"))
 	# 同一双鞋的印子一深一浅。敲痕和步幅在对白出现前就能看见。
@@ -299,9 +305,8 @@ func finish() -> void:
 	_boy.sprite.rotation = Vector3.ZERO
 	_sash.hide()
 	_props.bowl_chipped.position = BOWL
-	_props.rubbing.position = Vector3(0.8,0.65,-2)
+	_rest_rubbing()
 	_papers.hide()
-	_case.hide()
 	hook.hide()
 	_speaker = null
 	_scene = ""
@@ -328,7 +333,28 @@ func beat(key: String, index: int) -> float:
 	return _street(key,index)
 
 
-func _pass_paper(a: Vector3,b: Vector3) -> void:
+func _rest_rubbing() -> void:
+	var sheet := _props.rubbing as Sprite3D
+	sheet.texture = Papers.texture(Papers.Kind.RUBBING)
+	sheet.position = RUBBING_DESK
+	sheet.rotation = Vector3(-PI*0.5,0.09,0)
+	sheet.scale = Vector3.ONE
+	sheet.no_depth_test = false
+
+
+func _turn_rubbing(t: float) -> void:
+	var sheet := _props.rubbing as Sprite3D
+	var side := Papers.texture(Papers.Kind.REVERSE if t > 0.5 else Papers.Kind.RUBBING)
+	if sheet.texture != side:
+		sheet.texture = side
+	sheet.scale.x = maxf(0.055,absf(cos(t*PI)))
+	sheet.rotation = Vector3(lerpf(-0.59,-PI*0.5,t),0.09*t,0.08*(1.0-t))
+	# 递到近处才压在手上，向后送回案面时从人物身后经过。
+	sheet.no_depth_test = t <= 0.02
+
+
+func _pass_paper(a: Vector3,b: Vector3, kind: Papers.Kind = Papers.Kind.NOTICE) -> void:
+	_papers.texture = Papers.texture(kind)
 	_papers.position = a+HAND
 	_papers.rotation.z = -0.41
 	_papers.show()
@@ -393,6 +419,13 @@ func _street(key: String,index: int) -> float:
 	return 0.0
 
 
+func _run_with_case(path: Array[Vector3], pace: float) -> void:
+	_vendor.set_stance(Hd2dActor.FRAMES.enemy_bearer)
+	_case.flip_h = false
+	_vendor.show()
+	_vendor.march(path,pace)
+
+
 func _inn(key: String,index: int) -> float:
 	match key:
 		"e02_inn_delivery":
@@ -435,10 +468,9 @@ func _inn(key: String,index: int) -> float:
 		"e02_fold":
 			_tao.inn_gesture(false)
 			_tao.march([Vector3(1.24,0,-1.25)],0.67)
-			_case.show()
 			_umbrella.hide()
 			_props.umbrella_scales.show()
-			_vendor.march([Vector3(-3.1,0,1.8),Vector3(0.2,0,2.23),Vector3(3.5,0,1.47),Vector3(6.6,0,-0.1),Vector3(14.4,0,-1.1)],0.48)
+			_run_with_case([Vector3(-3.1,0,1.8),Vector3(0.2,0,2.23),Vector3(3.5,0,1.47),Vector3(6.6,0,-0.1),Vector3(14.4,0,-1.1)],0.48)
 			_chen.march([Vector3(2.9,0,-1.87),Vector3(-0.88,0,-1.61)],0.89)
 			_boy.march([Vector3(-3.2,0,-0.6),Vector3(-1.92,0,0.51),Vector3(1.91,0,0.18)],0.94)
 			_cut = create_tween()
@@ -547,11 +579,9 @@ func _tie_sash() -> void:
 func _attack(key: String,index: int) -> float:
 	match key:
 		"e04_door":
-			# 同一把长匣从驿门带出。钩手迎着陆铮截路，让扛匣人先走。
+			# 红巾人抱着同一只金锁匣冲出驿门，钩手迎着陆铮截路。
 			_vendor.position = Vector3(8.13,0,-2.92)
-			_vendor.show()
-			_case.show()
-			_vendor.march([Vector3(9.69,0,-0.54),Vector3(12.31,0,0.55),
+			_run_with_case([Vector3(9.69,0,-0.54),Vector3(12.31,0,0.55),
 				Vector3(15.12,0,0.36),Vector3(18.84,0,-0.63)],0.53)
 			_chen.march([Vector3(4.47,0,-1.59)],0.43)
 			_lu.march([Vector3(7.49,0,-1.82)],0.63)
@@ -567,7 +597,6 @@ func _attack(key: String,index: int) -> float:
 				_chen.set_stance(Hd2dActor.INJURED)
 				_vendor.finish_march()
 				_vendor.hide()
-				_case.hide()
 			return 0.74
 		"e04_shout":
 			_lu.sprite.flip_h = true
@@ -661,17 +690,22 @@ func _report(key: String,index: int) -> float:
 			_hero.face_partner(side < 0)
 			# 白碗/拓印先放回案边，给掌柜递来的新帖留出位置。快进也要落位。
 			var keepsake := (_props.bowl_chipped if companion == _boy else _props.rubbing) as Sprite3D
-			var spot := BOWL if companion == _boy else Vector3(0.8,0.65,-2)
+			var spot := BOWL if companion == _boy else RUBBING_DESK
 			_cut = create_tween()
 			_cut.tween_property(keepsake,"position",spot,0.36).set_trans(Tween.TRANS_SINE)
-			_after = func() -> void: keepsake.position = spot
+			if companion == _lu:
+				_cut.parallel().tween_method(_turn_rubbing,0.0,1.0,0.36)
+			_after = func() -> void:
+				keepsake.position = spot
+				if keepsake == _props.rubbing:
+					_turn_rubbing(1.0)
 			return 0.39
 		companion.sprite.flip_h = companion.position.x > _tao.position.x
 		_tao.inn_gesture(true)
 		return 0.25
 	if key == "e09_road_bill":
 		_hero.face_partner(_tao.position.x < _home.x)
-		_pass_paper(_tao.position,_home+Vector3(-0.68 if _hero.sprite.flip_h else 0.68,0.1,0))
+		_pass_paper(_tao.position,_home+Vector3(-0.68 if _hero.sprite.flip_h else 0.68,0.1,0),Papers.Kind.INVITATION)
 		BattleAudio.cue(SLASH,1.44,-20)
 		return 0.48
 	if key == "e09_road_depart":
@@ -702,6 +736,8 @@ func _report(key: String,index: int) -> float:
 		witness.march([_home+Vector3(-1.45 if rescue else 1.45,0,-1.12)],0.72)
 		return 0.62
 	if index == 1:
+		if not rescue:
+			_turn_rubbing(0.0)
 		item.position = witness.position + HAND
 		item.show()
 		_cut = create_tween()

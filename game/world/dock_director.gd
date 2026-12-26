@@ -3,6 +3,7 @@ extends Node3D
 const Boat := preload("res://world/ferry_boat.gd")
 const PIN := Vector3(2.21, 0.88, 0.87)
 const HAND := Vector3(0.36, -0.03, 0.09)
+const CUP_HANDS := 43
 const BANK := Vector3(1.76, 0.10, 0.74)
 const PILOT := Vector3(0.18, 0, -1.44)
 const BOARD_SECONDS := 0.86
@@ -21,6 +22,10 @@ var _oar: Node3D
 var _arrow: Node3D
 var _litter: Node3D
 var _basin: Node3D
+var _bob: Tween
+static var _tub_tex: ImageTexture
+static var _ripple_tex: ImageTexture
+static var _foam: ImmediateMesh
 var _seen := {}
 var _cue: Tween
 var _departure: Tween
@@ -32,6 +37,7 @@ func _ready() -> void:
 	_boat.position = Vector3(3.14, 0.04, 0.12)
 	_boat.rotation.y = -0.39
 	add_child(_boat)
+	_waterline(_boat)
 	_hero = _person("mc_shen", GameState.player_name, Vector3(-4.1, 0, 1.4))
 	_su = _person("ally_su", "苏晚晴", Vector3(-1.45, 0, -0.4))
 	_ajiu = _person("npc_ajiu", "阿九（伤）", Vector3(-3.4, 0, -1.85))
@@ -68,6 +74,36 @@ func _piece(parent: Node3D, at: Vector3, size: Vector3, tint: Color) -> MeshInst
 	return node
 
 
+func _waterline(boat: Boat) -> void:
+	# 两船共用一层断续的碎浪。沿船影外侧收窄到首尾，跟船转向，无逐帧重绘。
+	if not _foam:
+		_foam = ImmediateMesh.new()
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.vertex_color_use_as_albedo = true
+		mat.vertex_color_is_srgb = true
+		_foam.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+		for side: int in [-1,1]:
+			for i in range(Boat.SECTIONS.size()-1):
+				var a: Vector3 = Boat.SECTIONS[i]
+				var b: Vector3 = Boat.SECTIONS[i+1]
+				var edge := Vector3(0.12 + 0.08*side, 0.014, 0.065)
+				var start := edge + Vector3(a.x*side,0,a.z)
+				var end := edge + Vector3(b.x*side,0,b.z)
+				var froth := Vector3(0.046*side,0,0)
+				var p := start.lerp(end,0.03 if i%2 else 0.25)
+				var q := start.lerp(end,0.82 if i%3 else 0.57)
+				_foam.surface_set_color(Color("#a4dfd6") if (i+side)%3 != 0 else Color("#69b9b8"))
+				for v: Vector3 in [p,q,p+froth,p+froth,q,q+froth*0.55]:
+					_foam.surface_add_vertex(v)
+		_foam.surface_end()
+	var crest := MeshInstance3D.new()
+	crest.mesh = _foam
+	crest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	boat.add_child(crest)
+
+
 func _begin() -> void:
 	for actor: Hd2dActor in [_hero, _su, _ajiu, _qin, _lu]:
 		actor.name_label.hide()
@@ -75,6 +111,7 @@ func _begin() -> void:
 	_black.position = Vector3(5.33, 0.04, -3.12)
 	_black.scale = Vector3.ONE * 0.83
 	add_child(_black)
+	_waterline(_black)
 	var hull := _black.get_child(0) as MeshInstance3D
 	var lacquer := hull.mesh.surface_get_material(0).duplicate() as StandardMaterial3D
 	lacquer.albedo_color = Color("#554963")
@@ -118,25 +155,106 @@ func _gather() -> void:
 	_walk(_hero, Vector3(-1.29, 0, -1.34), 0.62)
 
 
+static func _ensure_tub_textures() -> void:
+	if _tub_tex != null and _ripple_tex != null:
+		return
+	# 木盆外壁像素贴图（48x24）：竖拼木板纹、两道深竹箍与底部浸水暗线。
+	var wall := Image.create(48, 24, false, Image.FORMAT_RGBA8)
+	var planks := [Color("#8c5630"), Color("#a4683b"), Color("#7c4a28"), Color("#995f35")]
+	for y: int in range(24):
+		var wet: float = smoothstep(13.0, 23.0, float(y))
+		var hoop: bool = y in [5, 6, 17, 18]
+		for x: int in range(48):
+			var seam: bool = x % 6 == 0
+			var c: Color = planks[(x / 6) % planks.size()]
+			if seam:
+				c = c.darkened(0.45)
+			elif (x + y * 3) % 11 == 0:
+				c = c.lightened(0.08)
+			if hoop:
+				c = Color("#4a3324") if y in [5, 17] else Color("#2f2018")
+			if wet > 0.0:
+				c = c.lerp(Color("#2a2621"), wet * 0.62)
+			if y == 14 and (x % 5 != 0):
+				c = c.lightened(0.14)
+			wall.set_pixel(x, y, c)
+	_tub_tex = ImageTexture.create_from_image(wall)
+
+	# 水面接触波纹贴图（64x64）：盆底沉影、碎白水花与外扩涟漪环。
+	var ripple := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	ripple.fill(Color(0, 0, 0, 0))
+	var center := Vector2(31.5, 31.5)
+	for y: int in range(64):
+		for x: int in range(64):
+			var p := Vector2(x, y) - center
+			var r: float = p.length()
+			var ang: float = atan2(p.y, p.x)
+			if r >= 13.5 and r < 19.5:
+				var depth: float = 1.0 - smoothstep(14.0, 19.5, r)
+				ripple.set_pixel(x, y, Color(Color("#0d2630"), 0.54 * depth))
+			if r >= 15.8 and r <= 18.2:
+				var wave: float = sin(ang * 7.0 + r * 1.4)
+				if wave > -0.25:
+					ripple.set_pixel(x, y, Color(Color("#dff5f0"), 0.78 if wave > 0.35 else 0.42))
+			if r >= 22.8 and r <= 24.4:
+				var ring_cut: float = sin(ang * 5.0 - 0.8)
+				if ring_cut > 0.05:
+					ripple.set_pixel(x, y, Color(Color("#93dbd7"), 0.48))
+			if r >= 27.6 and r <= 29.0 and p.y < 10.0:
+				var trail: float = sin(ang * 4.0 + 1.1)
+				if trail > 0.25:
+					ripple.set_pixel(x, y, Color(Color("#c6eee8"), 0.32))
+	_ripple_tex = ImageTexture.create_from_image(ripple)
+
+
 func _children() -> void:
-	# 查过碎碗才看见木盆。沿北岸划近，给两条船让出河道。
+	# 查过碎碗才看见木盆。沿北岸划近，给两条船让出河道，略吃水并附水波接触影。
+	_ensure_tub_textures()
 	_basin = Node3D.new()
 	add_child(_basin)
-	_basin.position = Vector3(3.72, 0.04, -6.71)
+	_basin.position = Vector3(3.72, -0.02, -6.71)
 	for i in 3:
 		var tub := CylinderMesh.new()
-		tub.radial_segments = 12
-		tub.top_radius = [0.76, 0.78, 0.70][i]
-		tub.bottom_radius = [0.59, 0.76, 0.70][i]
-		tub.height = [0.43, 0.08, 0.02][i]
+		tub.radial_segments = 16
+		tub.top_radius = [0.76, 0.79, 0.69][i]
+		tub.bottom_radius = [0.58, 0.75, 0.67][i]
+		tub.height = [0.44, 0.07, 0.03][i]
 		var wood := StandardMaterial3D.new()
-		wood.albedo_color = [Color("#a56837"), Color("#e1aa63"), Color("#55321a")][i]
 		wood.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		wood.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		if i == 0:
+			wood.albedo_texture = _tub_tex
+			wood.albedo_color = Color.WHITE
+		else:
+			wood.albedo_color = Color("#c89354") if i == 1 else Color("#352014")
 		tub.material = wood
 		var ring := MeshInstance3D.new()
 		ring.mesh = tub
-		ring.position.y = [0.20, 0.41, 0.45][i]
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.position.y = [0.20, 0.41, 0.43][i]
 		_basin.add_child(ring)
+
+	# 河面高 0.03；盆在 y=-0.02 时，局部 0.055 贴合水面且不穿插。
+	for w: int in 2:
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(2.45, 2.45) if w == 0 else Vector2(2.95, 2.95)
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_texture = _ripple_tex
+		rmat.albedo_color = Color(1, 1, 1, 0.92 if w == 0 else 0.42)
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		plane.material = rmat
+		var ripple_node := MeshInstance3D.new()
+		ripple_node.mesh = plane
+		ripple_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ripple_node.position = Vector3(0.0, 0.056 if w == 0 else 0.053, 0.0 if w == 0 else -0.14)
+		_basin.add_child(ripple_node)
+		if w == 1:
+			var pulse := ripple_node.create_tween().set_loops()
+			pulse.tween_property(ripple_node, "scale", Vector3(1.07, 1.0, 1.07), 0.95).set_trans(Tween.TRANS_SINE)
+			pulse.tween_property(ripple_node, "scale", Vector3(0.97, 1.0, 0.97), 0.95).set_trans(Tween.TRANS_SINE)
+
 	for side: float in [-1.0, 1.0]:
 		var child := Sprite3D.new()
 		child.texture = Hd2dActor.SHEET
@@ -145,11 +263,14 @@ func _children() -> void:
 		child.region_rect = Rect2(3*128+30, 2*80, 68, 53)
 		child.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		child.flip_h = side > 0
-		child.pixel_size = 0.014 if side > 0 else 0.012
-		child.position = Vector3(0.30*side, 0.74, 0.11*side)
+		child.pixel_size = 0.015 if side > 0 else 0.014
+		child.position = Vector3(0.28*side, 0.785, 0.09*side)
 		_basin.add_child(child)
 	var float_in := _basin.create_tween()
-	float_in.tween_property(_basin, "position", Vector3(2.44, 0.04, -3.54), 1.73).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	float_in.tween_property(_basin, "position", Vector3(2.44, -0.02, -3.54), 1.73).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_bob = _basin.create_tween().set_loops()
+	_bob.tween_property(_basin, "position:y", 0.004, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_bob.tween_property(_basin, "position:y", -0.022, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
 func story_beat(id: String) -> void:
@@ -160,7 +281,7 @@ func story_beat(id: String) -> void:
 	_seen[id] = true
 	match id:
 		"e05_recognize":
-			_hero.set_stance(Hd2dActor.GIVE)
+			_hero.face_partner(false)
 		"e05_pole", "e05_wrist":
 			_bow.show()
 			_qin.sprite.flip_h = false
@@ -224,12 +345,14 @@ func _pass_oar() -> void:
 	_cue.tween_callback(_arrow.hide)
 	_cue.tween_interval(0.19)
 	_cue.tween_callback(func() -> void:
-		_hero.set_stance(Hd2dActor.GIVE)
+		# 递桨时收手接住。GIVE 帧里已有一张白帖。
+		_hero.set_stance(CUP_HANDS)
 		_qin.sprite.flip_h = true
 		_oar.position = _qin.position + Vector3(-0.39, 0.92, 0.06)
 		_oar.show()
 	)
-	_cue.tween_property(_oar, "position", PILOT + Hd2dActor.REST + HAND, 0.33)
+	_cue.tween_property(_oar, "position", PILOT + Hd2dActor.REST + Vector3(0.13,0.07,0.09), 0.33)
+	_cue.parallel().tween_property(_oar, "rotation:z", -0.33, 0.33)
 
 
 func depart(choice: String, done: Callable) -> void:
@@ -241,6 +364,9 @@ func depart(choice: String, done: Callable) -> void:
 	if _cue:
 		_cue.kill()
 	_arrow.hide()
+	if _bob:
+		_bob.kill()
+		_bob = null
 	if _basin:
 		_basin.hide()
 	for actor: Hd2dActor in [_hero, _su, _ajiu, _lu, _qin]:
@@ -255,6 +381,7 @@ func depart(choice: String, done: Callable) -> void:
 	_lu.set_stance(Hd2dActor.SABER)
 	_oar.reparent(_hero, false)
 	_oar.position = Hd2dActor.REST + HAND
+	_oar.rotation.z = 0.68
 	_oar.show()
 	_done = done
 	var rescue := choice == "rescue"

@@ -45,18 +45,20 @@ def run():
             invoke(['--script', str(ROOT / f'tests/{name}.gd')], name.upper() + '_PASS')
         invoke(['--fixed-fps', '60', '--quit-after', '16000', '--script', str(ROOT / 'tests/auto_battle.gd')],
                'AUTO_BATTLE_PASS')
-        invoke(['--fixed-fps', '60', '--quit-after', '1700', '--script', str(ROOT / 'tests/chapter_demo.gd')],
+        invoke(['--fixed-fps', '60', '--quit-after', '6000', '--script', str(ROOT / 'tests/cart_guard.gd')],
+               'CART_GUARD_PASS')
+        invoke(['--fixed-fps', '60', '--quit-after', '3600', '--script', str(ROOT / 'tests/chapter_demo.gd')],
                'CHAPTER_DEMO_PASS')
         invoke(['--fixed-fps', '60', '--quit-after', '1600', '--script', str(ROOT / 'tests/strike_presentation.gd')],
                'STRIKE_PRESENTATION_PASS')
         invoke(['--fixed-fps', '60', '--quit-after', '1000', '--script', str(ROOT / 'tests/place_title.gd')],
                'PLACE_TITLE_PASS')
-        for name in ('map_return', 'combat_review'):
+        for name in ('map_return', 'combat_review', 'extra_path'):
             invoke(['--fixed-fps', '60', '--quit-after', '1800', '--script', str(ROOT / f'tests/{name}.gd')],
                    name.upper() + '_PASS')
         for route in ('rescue', 'ledger'):
             invoke(['--fixed-fps', '60', '--quit-after', '9000', '--script', str(ROOT / 'tests/chapter_journey.gd'),
-                    '--', '--' + route], 'CHAPTER_JOURNEY_PASS route=' + route)
+                    '--', '--' + route, *(['--trail'] if route == 'ledger' else [])], 'CHAPTER_JOURNEY_PASS route=' + route)
         invoke(['--script', str(ROOT / 'tests/godot_smoke_slice1a.gd')], 'SMOKE_SLICE1A_PASS')
         invoke(['--script', str(ROOT / 'tests/town_visibility.gd')], 'TOWN_VISIBILITY_PASS')
         invoke(['--script', str(ROOT / 'tests/ferry_integration.gd')], 'FERRY_INTEGRATION_PASS')

@@ -177,9 +177,12 @@ func story(branch: int) -> void:
 	check(town.player_body.position == start and town.player_actor.global_position == start and not town._actors.npc_ajiu.visible and not town._input_locked,"restore control")
 	m._switch_scene("world_map_mini","")
 	check("客栈" not in m._current_scene._goal.text and m._current_scene._sites.size()==3,"regional map")
+	var prepared_dock: Node = m._ferry_stage._dock_cast
+	var spear: bool = gs.flags.get("q_spear_done",false)
 	m._switch_scene("qixi_bamboo","")
 	await process_frame
 	var dock: Node = m._current_scene
+	check(dock._dock_cast == prepared_dock and dock._dock_cast._lu._stand == (Hd2dActor.FRAMES.ally_lu if spear else Hd2dActor.SABER), "prepared dock follows actual story equipment")
 	var hero_start: Vector3 = dock._dock_cast._hero.position
 	Input.action_press("move_right")
 	for tick in 60:
