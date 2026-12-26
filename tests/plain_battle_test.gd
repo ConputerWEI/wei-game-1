@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_setups()
 	_movement()
 	_splash()
+	_change_up()
 	_turns()
 	_automatic()
 	if failures == 0:
@@ -133,8 +134,46 @@ func _splash() -> void:
 	_check(wait.cell == Vector2i(0, 4) and wait.index == -1 and wait.target == -1, "stranded after moving")
 
 
+func _change_up() -> void:
+	var b := Battle.new()
+	b.begin("ally_lu", _kit([SWORD, FIST]))
+	b.move(Vector2i(8,4))
+	_check(b.change_bonus(1)==0 and b.act(0,1).hits[0].damage==25,"no opener bonus")
+	_check(b.change_bonus(0)==0, "no teacher bonus")
+	b.act(-1,-1)
+	var preview := b.preview(1,1)
+	_check(preview.hits[0].damage==35 and b.preview(0,1).hits[0].damage==25, "switch preview vs repeat")
+	_check(b.act(1,0).is_empty() and b.preview(1,1)==preview and b.choose().index==1, "bad target does not spend bonus")
+	_check(b.act(1,1)==preview,"awards exactly once")
+	b.act(-1,-1)
+	_check(b.change_bonus(0)==3 and b.change_bonus(1)==0, "opposite art next")
+	b.act(-1,-1)
+	b.act(-1,-1)
+	_check(b.change_bonus(0)==0,"waiting clears change")
+	b.act(0,1)
+	b.begin("cart",_kit([SWORD,WIDE]))
+	_check(b.last_move==-1, "replay clears change")
+	b.move(Vector2i(7,4))
+	b.act(0,2)
+	while b.current != 0:
+		b.act(-1,-1)
+	var turn := b.preview(1,2)
+	_check(turn.hits[1].damage==24 and turn==b.act(1,2), "splash halves adjusted power")
+
+
 func _turns() -> void:
 	var b := Battle.new()
+	b.begin("ally_su", _kit([SWORD, FIST], 100, 3))
+	b.move(Vector2i(7, 4))
+	b.act(0, 1)
+	var reply := b.choose()
+	_check(reply.cell == Vector2i(11, 4) and reply.target == 0 and reply.index == 0, "Su opens four tiles")
+	_check(b.move(reply.cell).size() == 2 and b.choose() == reply, "no second walk after retreat")
+	_check(b.act(reply.index, reply.target).heal == 5, "retreat still permits needle and healing")
+	_check(b.paths.has(Vector2i(10, 4)), "a three-step fighter can catch up")
+	b.move(Vector2i(10, 4))
+	b.act(1, 1)
+	_check(b.choose().cell == Vector2i(14, 4), "second retreat stays on the board")
 	b.begin("ally_lu", _kit([FIST], 1))
 	for i in 24:
 		b.act(-1, -1)

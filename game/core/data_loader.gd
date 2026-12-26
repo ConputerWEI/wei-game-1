@@ -8,7 +8,7 @@ const WUDANG_LINES := [
 	"accuse", "gu", "empty", "rope", "oil", "sleeve", "lights", "reveal",
 	"raid", "held", "chased", "dilemma", "publish", "conceal", "seal",
 	"teach", "hook", "stay", "leave", "noodle", "scholar", "truth", "copy",
-	"cost", "escort_west", "escort_east", "oath", "public_reward", "secret_reward"
+	"cost", "escort_west", "escort_east", "oath", "public_reward", "secret_reward", "gu_return", "monk_offer", "monk_return"
 ]
 const ASSEMBLY_LINES := ["publish", "conceal", "rule", "win", "loss", "send"]
 const BRIDGE_LINES := ["held", "chased", "publish", "conceal", "pattern", "extra", "rescue", "ledger"]

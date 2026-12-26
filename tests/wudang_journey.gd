@@ -467,6 +467,28 @@ func _extras(ledger: bool) -> bool:
 		old.lineage.wins[id] = mini(3,old.lineage.wins.get(id,0)+1)
 	_check(not gs.tower_active and stage.spar == null and old == _progress(),"practice changes only records and active arts")
 	_check(Arts.valid(["skill_boyu","skill_koumen","skill_yijin","skill_caoshangfei"],Arts.snapshot(gs)), "sect victory unlocks inner art")
+	phase = "apprentice"
+	var equipped: Array = Arts.build(gs).loadout.duplicate()
+	for visit in [["gu","skill_taiji_quan","gu_return"],["monk","skill_luohan","monk_return"]]:
+		await _visit(visit[0])
+		if not _check(stage._offer() == visit[1], "offer "+visit[0]):
+			return false
+		_shot("18_offer_"+visit[0])
+		if visit[0]=="gu":
+			_tap(KEY_1)
+		else:
+			_click(stage._scene,stage.STUDY_BUTTON.get_center())
+		await _frames(22)
+		if not _check(stage.line=="accepted" and visit[1] in gs.lineage.learned, "learn "+visit[0]):
+			return false
+		_shot("18_master_"+visit[0])
+		await _talk()
+		await _visit(visit[0])
+		_check(stage.line==visit[2] and stage._offer().is_empty(), "mentor returns "+visit[0])
+		await _talk()
+	_check(gs.lineage.schools==["武当","少林"] and Arts.build(gs).loadout==equipped, "no forced equip")
+	_check(gs._valid_snapshot(gs.serialize_state()),"court save valid")
+	old = _progress()
 	phase = "bridge"
 	await _visit("bridge")
 	if not _check(stage.film != null,"bridge live"):

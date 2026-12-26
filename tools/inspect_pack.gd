@@ -12,7 +12,7 @@ func _init() -> void:
 			quit(1)
 			return
 	for asset: String in ["world/travellers.png", "world/arena_cart.png", "world/arena_ferry.png",
-			"audio/plain/sword.wav","audio/plain/palm.wav","audio/plain/finger.wav", "world/sang_he.png", "world/portraits.png", "world/posthouse_portraits.png", "world/reactions.png",
+			"audio/plain/spear.wav","audio/plain/needle.wav","audio/plain/sword.wav","audio/plain/palm.wav","audio/plain/finger.wav", "world/sang_he.png", "world/portraits.png", "world/posthouse_portraits.png", "world/reactions.png",
 			"world/blink.png", "world/shops.png", "world/garden.png", "world/stone.png",
 			"world/night_ferry.png", "world/riverlands.png", "world/river_props.png", "world/road_scenes.png",
 			"world/prologue/beacons.png", "world/prologue/obituary.png", "world/prologue/rescue.png",

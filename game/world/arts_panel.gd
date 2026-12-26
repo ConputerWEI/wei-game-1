@@ -23,6 +23,8 @@ var _art_buttons: Array[Button] = []
 var _close_button: Button
 var _records: Button
 var _reset: Button
+var _weapon: Button
+var _pairs: Array[Button] = []
 var _prev_button: Button
 var _next_button: Button
 var _slot := 0
@@ -67,6 +69,10 @@ func _ready() -> void:
 		row.mouse_entered.connect(_hover_row.bind(i))
 		row.draw.connect(_draw_entry.bind(row,i))
 		_art_buttons.append(row)
+	_weapon = _button(Rect2(48,374,181,47),_cycle_weapon)
+	_weapon.draw.connect(_weapon_label)
+	for i in 2:
+		_pairs.append(_command(Rect2(49+i*204,742,190,54),"",_pair.bind(i)))
 	_prev_button = _command(Rect2(680,35,92,58),"上页",_turn_page.bind(-1))
 	_next_button = _command(Rect2(862,35,92,58),"下页",_turn_page.bind(1))
 	_reset = _command(Rect2(969,35,183,58),"R   随行配招",_automatic)
@@ -192,7 +198,63 @@ func _show_rows() -> void:
 		if b.visible:
 			b.text = _rows[_offset+i].name
 			b.queue_redraw()
+	var carried := Arts.carried_weapons(GameState.inventory)
+	_weapon.visible = not _history and (carried.size()>1 or (not carried.is_empty() and GameState.equipment.weapon not in carried))
+	_weapon.queue_redraw()
+	var choices := Arts.pair_slots(_state)
+	for i in _pairs.size():
+		var b := _pairs[i]
+		b.visible = not _history and i < choices.size() and not choices[i].is_empty()
+		if b.visible:
+			b.text = ("Z  " if i == 0 else "X  ")+str(choices[i].name)
+			b.queue_redraw()
+	_page.queue_redraw()
 	_paper.queue_redraw()
+
+
+func _weapon_label() -> void:
+	if _build.is_empty():
+		return
+	var box := Rect2(Vector2.ZERO,_weapon.size).grow(-2)
+	if _weapon.is_hovered():
+		Ink.wash(_weapon,box,RED)
+	else:
+		_weapon.draw_rect(box,LINE,false,2)
+	Ink.write(_weapon,Vector2(0,32),"B  "+str(_build.weapon)+"  ›",24,Scroll.CREAM if _weapon.is_hovered() else RED,181,true)
+
+
+func _cycle_weapon() -> void:
+	if not visible or _history or GameState.in_combat() or not _weapon.visible:
+		return
+	var carried := Arts.carried_weapons(GameState.inventory)
+	if carried.is_empty():
+		return
+	var current: String = GameState.equipment.weapon
+	var next := carried[(carried.find(current)+1)%carried.size()]
+	var old := _index
+	var before: Array = _build.arts
+	if next != current and GameState.equip_gear(next):
+		_hover(old)
+		var a: Dictionary = _build.arts[0]
+		var b: Dictionary = _build.arts[1]
+		_message("%s    %s %d → %d     %s %d → %d"%[_build.weapon,a.name,before[0].power,a.power,b.name,before[1].power,b.power])
+
+
+func _pair(i: int) -> void:
+	if _history or not visible or GameState.in_combat():
+		return
+	var state := Arts.snapshot(GameState)
+	var choices := Arts.pair_slots(state)
+	if i<0 or i>=choices.size() or choices[i].is_empty():
+		return
+	var slots: Array = Arts.resolve(state,GameState.loadout).loadout
+	slots[0] = choices[i].action
+	slots[1] = choices[i].partner
+	if Arts.valid(slots,state):
+		GameState.loadout.assign(slots)
+		_slot = 0
+		EventBus.state_changed.emit()
+		_message(_build.pair_note)
 
 
 func _candidate(id: String) -> Array[String]:
@@ -300,12 +362,16 @@ func _input(event: InputEvent) -> void:
 		_switch()
 	elif code >= KEY_1 and code <= KEY_4:
 		_select(code-KEY_1)
-	elif code in [KEY_PAGEUP,KEY_PAGEDOWN] or (code in [KEY_LEFT,KEY_RIGHT] and _rows.size()>PER_PAGE):
+	elif code in [KEY_PAGEUP,KEY_PAGEDOWN,KEY_LEFT,KEY_RIGHT]:
 		_turn_page(-1 if code in [KEY_LEFT,KEY_PAGEUP] else 1)
-	elif code in [KEY_LEFT,KEY_A,KEY_RIGHT,KEY_D]:
-		_select(posmod(_slot+(-1 if code in [KEY_LEFT,KEY_A] else 1),4))
+	elif code in [KEY_A,KEY_D]:
+		_select(posmod(_slot+(-1 if code == KEY_A else 1),4))
 	elif _history:
 		return
+	elif code == KEY_B:
+		_cycle_weapon()
+	elif code in [KEY_Z,KEY_X]:
+		_pair(0 if code == KEY_Z else 1)
 	elif code == KEY_R:
 		_automatic()
 	elif code in [KEY_UP,KEY_W,KEY_DOWN,KEY_S]:
@@ -321,6 +387,9 @@ func _frame() -> void:
 	_page.draw_line(Vector2(51,92),Vector2(433,92),LINE,2)
 	_page.draw_line(Vector2(524,105),Vector2(1559,105),LINE,2)
 	_page.draw_line(Vector2(51,732),Vector2(1561,732),LINE,2)
+	if _pairs[0].visible or _pairs[1].visible:
+		Ink.write(_page,Vector2(63,817),"1–4 选位   ↑↓ 选招   E 装入   ←→ 翻页",21,BROWN,-1,true)
+		return
 	Ink.write(_page,Vector2(61,778),"1–4  选位    ↑ ↓  选招",24,DARK,-1,true)
 	Ink.write(_page,Vector2(61,817),"E  习得或装入    ← →  翻页",24,BROWN,-1,true)
 
@@ -332,7 +401,8 @@ func _contents() -> void:
 	Ink.wash(c,Rect2(37,327,418,98),Color("#f9edcfe2"))
 	Ink.write(c,Vector2(63,365),"气血 %d" % _build.hp,26,RED,-1,true)
 	Ink.write(c,Vector2(242,365),"移动 %d 格" % _build.steps,26,PINE,-1,true)
-	Ink.write(c,Vector2(63,406),"兵器  "+str(_build.weapon),23,BROWN,-1,true)
+	if not _weapon.visible:
+		Ink.write(c,Vector2(63,406),"兵器  "+str(_build.weapon),23,BROWN,-1,true)
 	Ink.write(c,Vector2(242,406),"心法  "+str(_build.school),23,BROWN,-1,true)
 	if _history:
 		_results()

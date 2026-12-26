@@ -6,7 +6,7 @@
     {
       "action": "skill_banxiangzhong",
       "partner": "skill_guifan",
-      "heal": 4,
+      "heal": 3,
       "name": "武当剑掌"
     },
     {
@@ -71,7 +71,7 @@
       "unlock": "learned",
       "source": "初入青溪",
       "kind": "palm",
-      "power": 32,
+      "power": 33,
       "reach": 1,
       "area": 0,
       "heal": 0,

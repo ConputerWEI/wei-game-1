@@ -69,7 +69,7 @@ func _progress(gs: Traveller) -> void:
 	var kit := Arts.build(gs)
 	_check(kit.loadout == START and gs.loadout.is_empty(),"default does not write")
 	_check(kit.hp == 132 and kit.steps == 4,"gear and meridians, no legacy movement")
-	_check(kit.arts[0].power == 29 and kit.arts[1].power == 35 and kit.arts[0].heal == 1,"initial")
+	_check(kit.arts[0].power == 29 and kit.arts[1].power == 36 and kit.arts[0].heal == 1,"initial")
 	gs.learned_skills.append("skill_guifan")
 	_check(Arts.build(gs).arts[1].name == "武当绵掌","inn")
 	gs.quest_stage = "reported"
@@ -138,7 +138,7 @@ func _links(state: Dictionary) -> void:
 		var swapped := Arts.resolve(state,reverse)
 		_check(first == swapped.arts[1] and kit.arts[1] == swapped.arts[0],"pair both orders")
 		_check(kit.pair_note != "" and kit.pair_note == swapped.pair_note,"same hint")
-		_check(first.heal == (4 if sword else 3),"directed healing bonus")
+		_check(first.heal == 3,"directed healing bonus")
 		_check(kit.arts[1].heal == (4 if sword else 8),"partner unchanged")
 		_check(first.power == (39 if sword else 37),"same school and weapon vs long arm")
 		_check(kit.hp == (132 if sword else 148) and kit.steps == 5,"passives")

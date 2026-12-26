@@ -42,6 +42,7 @@ func _run() -> void:
 	main._title_overlay.hide()
 	for id in ["e01_letter_pickup","e02_inn_delivery","e04_ambush_jade","q_spear_collect","q_spear_turnin"]:
 		assert(gs.submit_scene_event(id).ok)
+	var street_disabled := root.disable_3d
 	var town: Node = main._current_scene
 	var su := "su" in OS.get_cmdline_user_args()
 	var id := "ally_su" if su else "ally_lu"
@@ -78,6 +79,7 @@ func _run() -> void:
 	await process_frame
 	for i in 3:
 		_tap(KEY_RIGHT)
+	assert(root.disable_3d)
 	assert(d._can_reach_from_cursor(1))
 	_tap(KEY_2)
 	assert(not d._can_reach_from_cursor(1))
@@ -91,6 +93,7 @@ func _run() -> void:
 	_tap(KEY_R)
 	assert(d.auto)
 	var shown := false
+	var teacher_hit := false
 	var last := Time.get_ticks_usec()
 	for i in 2200:
 		await process_frame
@@ -101,9 +104,14 @@ func _run() -> void:
 		if not shown and d.phase=="attack" and d._time>=0.24 and d._plan.index>=0:
 			_shot(id+"_strike")
 			shown = true
+		if not teacher_hit and d.phase=="attack" and d._actor!=0 and d._time>=0.23 and d._plan.index>=0:
+			var art: Dictionary = d.battle.units[d._actor].arts[d._plan.index]
+			assert(d.style(art)==("needle" if su else "spear"))
+			_shot(id+"_teacher")
+			teacher_hit = true
 		if d.phase=="end" and d._time>0.45:
 			break
-	assert(shown and d.phase=="end" and d.battle.result=="win")
+	assert(shown and teacher_hit and d.phase=="end" and d.battle.result=="win")
 	assert(gs.record_book[id].wins==1 and d._growth.contains("二重"))
 	_shot(id+"_victory")
 	if timed and not samples.is_empty():
@@ -116,11 +124,29 @@ func _run() -> void:
 	var skill := "skill_xudengzhen" if su else "skill_hengjianglan"
 	var item := "item_needle_set" if su else "item_wax_spear"
 	assert(not d.visible and skill in gs.learned_skills and gs.inventory.count(item)==1)
+	assert(root.disable_3d == street_disabled)
 	assert(gs.equip_gear(item))
+	assert(d.style({"id":skill,"kind":"finger" if su else "sword"})==("needle" if su else "spear"))
+	assert(d.style({"id":"skill_yiyangzhi","kind":"finger"})=="finger")
 	_shot(id+"_award")
 	assert(gs.save_slot("duel").ok)
 	gs.reset_new_game()
 	assert(gs.load_slot("duel").ok and gs.equipment.weapon==item and gs.record_book[id].wins==1)
+	# 退场、重来和中途切出场景都要归还渲染状态，不能替别的窗口开启三维。
+	var fresh: Control = load("res://world/plain_board.gd").new()
+	root.add_child(fresh)
+	for disabled in [false,true]:
+		root.disable_3d = disabled
+		fresh.begin(id)
+		fresh.begin(id)
+		assert(root.disable_3d)
+		fresh.handle(KEY_ESCAPE,false,Vector2.ZERO)
+		fresh.handle(KEY_E,false,Vector2.ZERO)
+		assert(not fresh.visible and root.disable_3d==disabled)
+	root.disable_3d = street_disabled
+	fresh.begin(id)
+	fresh.free()
+	assert(root.disable_3d==street_disabled)
 	for file in DirAccess.get_files_at(scratch):
 		DirAccess.remove_absolute(scratch.path_join(file))
 	DirAccess.remove_absolute(scratch)

@@ -1,5 +1,6 @@
 extends RefCounted
 ## 六场共用一张正交棋盘。单位下标终局前后不变，气血为零即让出格子。
+const CHANGE_BONUS := 3
 const BOARD := Rect2i(0, 0, 15, 9)
 const DIRECTIONS := [Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT]
 const TABLE_PATH := "res://generated/data/battles.json"
@@ -11,10 +12,12 @@ var round_no := 1
 var result := ""
 var paths: Dictionary = {}
 var moved := false
+var last_move := -1
 
 
 func begin(kind: String, loadout: Dictionary, companion: String = "ally_lu") -> void:
 	units.clear()
+	last_move = -1
 	paths.clear()
 	current = 0
 	round_no = 1
@@ -102,16 +105,24 @@ func preview(index: int, target: int) -> Dictionary:
 	var art: Dictionary = actor.arts[index]
 	if distance(actor.cell, foe.cell) > art.reach:
 		return {}
-	return _impact(art, target)
+	return _impact(index, target)
 
 
-# 主目标排首位。溅射按招式原威力的一半向上取整，无友伤，回复每招只算一次。
-func _impact(art: Dictionary, target: int) -> Dictionary:
+func change_bonus(index: int) -> int:
+	if current != 0 or index < 0 or last_move < 0 or last_move == index:
+		return 0
+	return CHANGE_BONUS if index < units[0].arts.size() else 0
+
+
+# 主目标排首位。邻敌承受变招后威力的一半，向上取整。无友伤，回复每招只算一次。
+func _impact(index: int, target: int) -> Dictionary:
 	var actor := units[current]
+	var art: Dictionary = actor.arts[index]
+	var power: int = art.power + change_bonus(index)
 	var foe := units[target]
-	var hits: Array[Dictionary] = [{"index": target, "damage": mini(art.power, foe.hp)}]
+	var hits: Array[Dictionary] = [{"index": target, "damage": mini(power, foe.hp)}]
 	if art.area > 0:
-		var splash := ceili(art.power * 0.5)
+		var splash := ceili(power * 0.5)
 		for i in units.size():
 			var other := units[i]
 			if other.hp > 0 and other.side != actor.side and distance(foe.cell, other.cell) == 1:
@@ -130,6 +141,9 @@ func act(index: int, target: int) -> Dictionary:
 		for hit: Dictionary in turn.hits:
 			units[hit.index].hp -= hit.damage
 		units[current].hp += turn.heal
+	# 只记主角实际完成的一手。待机中断连招，悬停、非法出招、同伴行动均不改。
+	if current == 0:
+		last_move = index
 	_advance()
 	return turn
 
@@ -176,7 +190,7 @@ func choose() -> Dictionary:
 					plan.cell = tile
 				if gap > art.reach:
 					continue
-				var strike := _impact(art, i)
+				var strike := _impact(index, i)
 				var score: int = strike.heal
 				for hit: Dictionary in strike.hits:
 					score += hit.damage
@@ -187,4 +201,17 @@ func choose() -> Dictionary:
 					plan = {"cell": tile, "index": index, "target": i}
 				# paths 按步数递增。同一目标与招式换落点不会改变伤害。
 				break
+	# 苏晚晴在请教场用金针保持距离。只在合法步数内退到射程边缘，
+	# 同样远取最短路径，保留队友苏晚晴的跟队走法。
+	if actor.side == 1 and actor.id == "ally_su" and plan.index >= 0:
+		var aim: Vector2i = units[plan.target].cell
+		var reach: int = actor.arts[plan.index].reach
+		var farthest := distance(plan.cell, aim)
+		for tile: Vector2i in paths:
+			var gap := distance(tile, aim)
+			if gap > farthest and gap <= reach:
+				farthest = gap
+				plan.cell = tile
+				if gap == reach:
+					break
 	return plan

@@ -5,6 +5,7 @@ const Battle := preload("res://systems/plain_battle.gd")
 const Arts := preload("res://systems/plain_arts.gd")
 const Paint := preload("res://world/wudang_paint.gd")
 const Ink := preload("res://ui/ink.gd")
+const Weapon := preload("res://world/weapon_ink.gd")
 const Stroke := preload("res://world/martial_ink.gd")
 const STAGES := {"ferry":preload("res://world/arena_ferry.png"),"cart":preload("res://world/arena_cart.png")}
 const STREET := preload("res://world/qixi_street.gd")
@@ -12,8 +13,11 @@ const COURT := preload("res://world/wudang_gate.png")
 const NAMES := {"ally_lu":"问枪 · 陆铮","ally_su":"问针 · 苏晚晴","ferry":"雁回渡","cart":"驿路护车","tower":"不许鸣的钟","sect":"山门会武"}
 const IDENTITIES := {"mc_shen":"hero","left_monk":"staff_monk","right_monk":"staff_monk",
 	"enemy_hook":"pole","enemy_bearer":"scholar","enemy_crossbow":"courier"}
-const SEALS := {"sword":"basic","palm":"skill_koumen","finger":"skill_xudengzhen"}
-const SOUNDS := {"sword":[preload("res://audio/plain/sword.wav"),-6.5],
+# 保持功法分类与心法加成不变，仅将枪针从剑、指的表现中分开。
+const STYLES := {"skill_hengjianglan":"spear","lu_spear":"spear","skill_xudengzhen":"needle","su_needle":"needle"}
+const SEALS := {"spear":"skill_hengjianglan","needle":"skill_xudengzhen","sword":"basic","palm":"skill_koumen","finger":"skill_xudengzhen"}
+const SOUNDS := {"spear":[preload("res://audio/plain/spear.wav"),-6.0],
+	"needle":[preload("res://audio/plain/needle.wav"),-6.0],"sword":[preload("res://audio/plain/sword.wav"),-6.5],
 	"palm":[preload("res://audio/plain/palm.wav"),-6.0],
 	"finger":[preload("res://audio/plain/finger.wav"),-5.5]}
 const SIZE := Vector2(1920,1080)
@@ -49,6 +53,7 @@ var _hint := ""
 var _facing: Array[bool] = []
 var _view := Control.new()
 var _voice := -1
+var _paused_view: Viewport
 
 
 func _ready() -> void:
@@ -64,13 +69,43 @@ func _ready() -> void:
 	_resize()
 
 
+# 请教战的街景与棋盘都是全屏 2D。保留镇内角色和镜头，暂停被盖住的 3D 景深。
+func _suspend_street() -> void:
+	if kind in ["ally_lu","ally_su"] and not get_viewport().disable_3d:
+		_paused_view = get_viewport()
+		_paused_view.disable_3d = true
+
+
+func _restore_street() -> void:
+	if is_instance_valid(_paused_view):
+		_paused_view.disable_3d = false
+	_paused_view = null
+
+
+func _exit_tree() -> void:
+	_restore_street()
+
+
+func _draw() -> void:
+	# 非 16:9 窗口也遮住边缘，避免露出镇口的提示层。
+	draw_rect(Rect2(Vector2.ZERO,size),Color("#111014"))
+
+
 func _resize() -> void:
 	_view.scale = Vector2.ONE * minf(size.x/SIZE.x,size.y/SIZE.y)
 	_view.position = (size-SIZE*_view.scale)*0.5
 
 
+static func style(art: Dictionary) -> String:
+	return STYLES.get(art.get("id",""),art.kind)
+
+
 func begin(encounter: String, friend := "ally_lu", first := false) -> void:
+	if kind != encounter:
+		_restore_street()
 	kind = encounter
+	_suspend_street()
+	selected = 0
 	companion = friend
 	_lesson = first
 	_ask = false
@@ -125,7 +160,6 @@ func _turn() -> void:
 	_hit = {}
 	_time = 0
 	_hint = ""
-	selected = 0
 	phase = "ready"
 	_view.queue_redraw()
 
@@ -134,6 +168,7 @@ func _finish(outcome: String) -> void:
 	if phase == "off":
 		return
 	phase = "off"
+	_restore_street()
 	set_process(false)
 	hide()
 	if _voice >= 0:
@@ -209,7 +244,7 @@ func _process(delta: float) -> void:
 		if _time >= HIT and _hit.is_empty():
 			_hit = battle.act(_plan.index,_plan.target)
 			if _plan.index >= 0:
-				var audio: Array = SOUNDS[battle.units[_actor].arts[_plan.index].kind]
+				var audio: Array = SOUNDS[style(battle.units[_actor].arts[_plan.index])]
 				_voice = BattleAudio.cue(audio[0],1.0,audio[1])
 		if _time >= (0.77 if _plan.index >= 0 else 0.38):
 			if battle.result.is_empty():
@@ -407,6 +442,14 @@ func _yard(c: Control) -> void:
 	c.draw_texture_rect_region(STREET.GARDEN,Rect2(262,135,237,150),STREET.GARDEN_RECTS[STREET.FENCE])
 
 
+# 光标落在可直接出手的敌人时才标出这次的受击者，含射程外的邻敌。
+func _forecast() -> Dictionary:
+	var damage := {}
+	for hit: Dictionary in battle.preview(selected,battle.at(cursor)).get("hits",[]):
+		damage[hit.index] = hit.damage
+	return damage
+
+
 func _paint() -> void:
 	if phase == "off":
 		return
@@ -423,6 +466,7 @@ func _paint() -> void:
 	c.draw_rect(Rect2(0,0,1920,205),Color("#140f1925"))
 	var manual := phase=="ready" and _actor==0 and not auto and not _ask
 	var active := _position(_actor)
+	var forecast := _forecast() if manual else {}
 	if phase != "end":
 		c.draw_rect(FIELD.grow(7),Color("#191b2440"))
 		c.draw_rect(FIELD.grow(5),Color("#eed9a688"),false,2)
@@ -435,9 +479,13 @@ func _paint() -> void:
 					var point := FIELD.position+(Vector2(step)+Vector2(0.5,0.5))*TILE
 					c.draw_circle(point,5,Paint.SILK)
 			for i in battle.units.size():
-				if not battle.preview(selected,i).is_empty():
-					var box := Rect2(FIELD.position+Vector2(battle.units[i].cell)*TILE,TILE)
-					c.draw_rect(box,Color("#d6473094"))
+				var box := Rect2(FIELD.position+Vector2(battle.units[i].cell)*TILE,TILE)
+				if forecast.has(i) and battle.units[i].cell != cursor:
+					c.draw_rect(box.grow(-3),Color("#e79b3199"))
+					c.draw_rect(box.grow(-5),Paint.GOLD,false,3)
+				elif not battle.preview(selected,i).is_empty():
+					if forecast.is_empty() or forecast.has(i):
+						c.draw_rect(box,Color("#d6473094"))
 					c.draw_rect(box.grow(-3),Paint.RED,false,3)
 				elif _can_reach_from_cursor(i):
 					var tile := FIELD.position+Vector2(battle.units[i].cell)*TILE
@@ -467,11 +515,23 @@ func _paint() -> void:
 			var foot := _position(i)
 			var tint := Paint.JADE if u.side==0 else Paint.RED
 			c.draw_rect(Rect2(foot+Vector2(-39,6),Vector2(78,10)),Paint.DARK)
-			c.draw_rect(Rect2(foot+Vector2(-37,8),Vector2(74.0*u.hp/u.max_hp,6)),tint)
+			var hp_width: float = 74.0*u.hp/u.max_hp
+			c.draw_rect(Rect2(foot+Vector2(-37,8),Vector2(hp_width,6)),tint)
+			if forecast.has(i):
+				var loss: float = 74.0*forecast[i]/u.max_hp
+				c.draw_rect(Rect2(foot+Vector2(hp_width-loss-37,8),Vector2(loss,6)),Paint.GOLD)
+				if u.cell != cursor:
+					var tag := foot + Vector2(13,-46)
+					c.draw_rect(Rect2(tag,Vector2(44,29)),Paint.DARK)
+					Ink.write(c,tag+Vector2(0,23),"−"+str(forecast[i]),21,Paint.GOLD,44,true)
 	if phase=="attack" and _plan.index >= 0:
 		var a := active-Vector2(0,48)
 		var b := _position(_plan.target)-Vector2(0,48)
-		Stroke.cast(c,battle.units[_actor].arts[_plan.index].kind,a,b,_time-HIT)
+		var fx := style(battle.units[_actor].arts[_plan.index])
+		if fx in ["spear","needle"]:
+			Weapon.cast(c,fx,a,b,_time-HIT)
+		else:
+			Stroke.cast(c,fx,a,b,_time-HIT)
 		for hit: Dictionary in _hit.get("hits",[]):
 			_float(c,_position(hit.index),"-"+str(hit.damage),Paint.RED)
 		if _hit.get("heal",0)>0:
@@ -538,11 +598,16 @@ func _hud(c: Control, manual: bool) -> void:
 	c.draw_line(Vector2(0,934),Vector2(1920,934),Paint.GOLD,2)
 	for i in 2:
 		var art: Dictionary = hero.arts[i]
-		var seal: String = SEALS[art.kind]
-		Paint.action(c,_slot(i),"%d   %s   ·   %d 格"%[i+1,art.name,art.reach],selected==i,28,seal,not manual)
+		var seal: String = SEALS[style(art)]
+		var label := "%d   %s   ·   %d 格"%[i+1,art.name,art.reach]
+		var bonus := battle.change_bonus(i) if manual else 0
+		if bonus:
+			label = "%d  %s  %d 格  变招 +%d"%[i+1,art.name,art.reach,bonus]
+		Paint.action(c,_slot(i),label,selected==i,24 if bonus else 28,seal,not manual)
 	Paint.action(c,WAIT,"待机  空格",false,24,"",not manual)
 	var choice: Dictionary = hero.arts[selected]
-	Ink.write(c,Vector2(1220,987),"气血 %d / %d     威力 %d    %s"%[hero.hp,hero.max_hp,choice.power,"群攻" if choice.area else "单体"],27,Paint.SILK,-1,true)
+	var power: int = choice.power + (battle.change_bonus(selected) if manual else 0)
+	Ink.write(c,Vector2(1220,987),"气血 %d / %d     威力 %d    %s"%[hero.hp,hero.max_hp,power,"群攻" if choice.area else "单体"],27,Paint.SILK,-1,true)
 	Ink.write(c,Vector2(1220,1030),choice.note,21,Paint.JADE,-1,true)
 	Ink.write(c,Vector2(89,1071),"方向键移动光标      E 确认      Tab 切换目标",20,Paint.SILK,-1,true)
 
@@ -561,7 +626,7 @@ func _result(c: Control) -> void:
 		Ink.diamond(c,Vector2(960,195),7,Paint.GOLD,Paint.DARK)
 	Ink.wash(c,Rect2(0,929,1920,151),Paint.DARK)
 	if _ask or not win:
-		Paint.action(c,AGAIN,"继续交手" if _ask else "R    重来")
+		Paint.action(c,AGAIN,"Esc   继续交手" if _ask else "R    重来")
 	if not _ask and not win and _compulsory():
 		Paint.action(c,CONTINUE,"Esc    回到战前",false,25)
 	elif _ask or win or not _compulsory():

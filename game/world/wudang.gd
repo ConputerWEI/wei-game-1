@@ -1,5 +1,8 @@
 extends Control
 ## 不许鸣的钟。院中走访、灯谜、战棋和裁决共用一份案卷。
+const Lineage := preload("res://systems/lineage.gd")
+const STUDY_BUTTON := Rect2(425,960,374,65)
+var _accepted := PackedStringArray()
 const Case := preload("res://systems/wudang_case.gd")
 const Paint := preload("res://world/wudang_paint.gd")
 const Board := preload("res://world/plain_board.gd")
@@ -15,10 +18,10 @@ const SOUNDS := {
 	"judge":[preload("res://audio/wudang32/judge.wav"),-7.0],
 	"oar":[preload("res://audio/prologue/oar_stroke.wav"),-10.0],
 	"sword":[preload("res://audio/prologue/sheathe.wav"),-9.0]}
-const POINTS := {"assembly":Vector2(1006,604),"bridge":Vector2(835,892),"sleeve":Vector2(591,642),"oil":Vector2(1006,604),"rope":Vector2(1658,604),
+const POINTS := {"monk":Vector2(1260,597),"assembly":Vector2(1006,604),"bridge":Vector2(835,892),"sleeve":Vector2(591,642),"oil":Vector2(1006,604),"rope":Vector2(1658,604),
 	"noodle":Vector2(261,614),"scholar":Vector2(1371,778),"west":Vector2(261,614),
 	"east":Vector2(1371,778),"return_sword":Vector2(591,642),"tower":Vector2(1658,604),"gu":Vector2(591,642)}
-const TITLES := {"assembly":"山门会武","bridge":"下山 · 石桥","sleeve":"顾守拙","oil":"知客 · 油账","rope":"西壁暗绳","noodle":"灶台","scholar":"落第书生",
+const TITLES := {"monk":"少林来使","assembly":"山门会武","bridge":"下山 · 石桥","sleeve":"顾守拙","oil":"知客 · 油账","rope":"西壁暗绳","noodle":"灶台","scholar":"落第书生",
 	"west":"送走西巷人家","east":"送走东巷人家","return_sword":"解剑亭 · 交剑","tower":"登钟楼","gu":"顾守拙"}
 const SPEAKERS := {"顾守拙":"gu","武当知客":"host","沈清尘":"hero","挑灯老汉":"elder",
 	"少林来使":"monk","掌勺师兄":"cook","落第书生":"scholar"}
@@ -114,6 +117,8 @@ func _talk(ids: Array, next := "") -> void:
 
 
 func _words() -> Array:
+	if line == "accepted":
+		return Array(_accepted)
 	if line.begins_with("team_"):
 		return DataLoader.wudang.assembly[line.trim_prefix("team_")]
 	return DataLoader.wudang.lines[line]
@@ -181,7 +186,10 @@ func _update_spots() -> void:
 					_spots.append(key)
 		"sword": _spots.append("return_sword")
 		"ready": _spots.append("tower")
-		"end": _spots = ["gu","tower","assembly","bridge"]
+		"end":
+			_spots = ["gu","tower","assembly","bridge"]
+			if GameState.record_book.get("sect",{}).get("wins",0)>0:
+				_spots.append("monk")
 	if state.stage in ["court","ready","end"]:
 		if state.noodle == "":
 			_spots.append("noodle")
@@ -210,7 +218,10 @@ func _visit(key: String) -> void:
 	elif key == "tower":
 		_begin_battle()
 	elif key == "gu":
-		_talk(["stay" if GameState.wudang.verdict == "publish" else "leave"])
+		var farewell := "stay" if GameState.wudang.verdict == "publish" else "leave"
+		_talk(["gu_return" if Lineage.WUDANG in GameState.lineage.learned else farewell])
+	elif key == "monk":
+		_talk(["monk_return" if Lineage.SHAOLIN in GameState.lineage.learned else "monk_offer"])
 	elif key == "scholar":
 		_talk(["scholar"],"scholar")
 	elif GameState.wudang_step(key):
@@ -228,6 +239,25 @@ func _finish_film() -> void:
 	film = null
 	_scene.queue_redraw()
 	EventBus.state_changed.emit()
+
+
+# 拜师只认当面点选或数字键。自动翻页、跳过和普通交谈不会替玩家学功。
+func _offer() -> String:
+	if GameState.wudang.stage != "end":
+		return ""
+	if line in ["stay","leave"] and Lineage.WUDANG not in GameState.lineage.learned:
+		return Lineage.WUDANG
+	if line=="monk_offer" and Lineage.SHAOLIN not in GameState.lineage.learned:
+		return Lineage.SHAOLIN
+	return ""
+
+
+func _apprentice(id: String) -> void:
+	var reply := GameState.study_art(id)
+	if reply.is_empty():
+		return
+	_accepted = reply.split("　",true,1)
+	_talk(["accepted"])
 
 
 func _begin_spar() -> void:
@@ -384,7 +414,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif code in [KEY_ENTER,KEY_E,KEY_SPACE]:
 			_choose(choice)
 	elif line != "":
-		if code == KEY_C:
+		var offer := _offer()
+		if not offer.is_empty() and (code==KEY_1 or (click and STUDY_BUTTON.has_point(pos))):
+			_apprentice(offer)
+		elif code == KEY_C:
 			GameState.auto_read = not GameState.auto_read
 		elif click or code in [KEY_ENTER,KEY_E,KEY_SPACE,KEY_F]:
 			_next()
@@ -530,6 +563,8 @@ func _court() -> void:
 		host = host.lerp(hero+Vector2(-133 if hero.x > 900 else 133,-69),cover)
 	var moving: bool = offset > 0 or (standing and cover < 1.0)
 	Paint.actor(_scene,"host",host,t,not standing or host.x < hero.x,"walk" if moving else ("attack" if line == "accuse" else "idle"))
+	if "monk" in _spots:
+		Paint.actor(_scene,"chief_monk",POINTS.monk,t,hero.x<POINTS.monk.x,"block" if line in ["monk_return","monk_offer"] or (line=="accepted" and _accepted[0]=="少林来使") else "idle",2.38)
 	if audience or line in ["dilemma","seal"]:
 		var travel := 278*(1-beat) if line == "empty" else (0.0 if line == "seal" else 278.0)
 		Paint.actor(_scene,"monk",Vector2(1221+travel,633),t,true,"walk" if line == "empty" and travel > 0 else "block")
@@ -544,9 +579,9 @@ func _court() -> void:
 		_scene.draw_line(Vector2(1660,365),Vector2(1650,577),Color("#cea36a"),3)
 		_scene.draw_circle(Vector2(1650,578),10,Color("#8c4931"))
 	var gu := POINTS.sleeve as Vector2
-	if line in ["teach","hook","leave"]:
+	if line in ["teach","hook","leave"] and s.stage != "end":
 		gu = gu.lerp(Vector2(764,631),beat if line == "teach" else 1.0)
-	var showing := line in ["sleeve","gu","teach","leave"]
+	var showing := line in ["sleeve","gu","teach","leave","gu_return"] or (line=="accepted" and _accepted[0]=="顾守拙")
 	Paint.actor(_scene,_gu(),gu,t,false,"block" if showing else "idle")
 	if (student and s.stage != "move") or (s.stage == "move" and "east" not in s.houses) or line == "escort_east":
 		var leaving := line == "escort_east"
@@ -562,6 +597,9 @@ func _court() -> void:
 		if line in ["rescue","ledger","hidden","guarantor"]:
 			p = a.lerp(b,beat) if line == GameState.ferry_choice else b.lerp(hero,beat)
 			pose = "walk" if beat < 1 else "idle"
+	elif line == "accepted":
+		pose = "block"
+		p.y += 8.0*sin(PI*beat)
 	elif line in ["teach","conceal","rope","oil"]:
 		pose = "block"
 	Paint.actor(_scene,"hero",p,t,(p.x > 950 if audience else left) if speaking() else left,pose,2.53)
@@ -636,5 +674,10 @@ func _dialogue() -> void:
 	Paint.actor(_scene,id,Vector2(271,y+205),elapsed,false,"block" if line in ["teach","sleeve"] else "idle",3.65)
 	Ink.write(_scene,Vector2(424,y+64),speaker,37,Ink.GOLD)
 	Ink.write(_scene,Vector2(424,y+128),words[1],34,Ink.SILK,-1,true)
+	var offer := _offer()
+	if not offer.is_empty():
+		Paint.action(_scene,STUDY_BUTTON,"1　拜师 · "+("太极拳" if offer==Lineage.WUDANG else "罗汉拳"),true,27)
+	elif line=="accepted":
+		Ink.write(_scene,Vector2(425,y+192),"习得"+("太极拳" if id in ["gu","gu_plain"] else "罗汉拳")+"　·　可在武学页装入",25,Ink.GOLD,-1,true)
 	var command := "C  停止连读" if GameState.auto_read else "C  连读"
 	Ink.write(_scene,Vector2(1258,y+193),command+"      E  继续     ◆",24,Ink.GOLD,465,true)

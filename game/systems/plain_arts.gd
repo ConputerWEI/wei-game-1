@@ -19,6 +19,25 @@ static func _read() -> void:
 			_index[row.id] = row
 
 
+# 快捷配招保留配表顺序，即使一组尚未习得，另一组的按键也不变。
+static func pair_slots(state: Dictionary) -> Array[Dictionary]:
+	_read()
+	var options: Array[Dictionary] = []
+	for pair: Dictionary in _table.pairs:
+		var ready := _known(_index[pair.action],state) and _known(_index[pair.partner],state)
+		options.append(pair.duplicate() if ready else {})
+	return options
+
+
+static func carried_weapons(inventory: Array) -> Array[String]:
+	_read()
+	var carried: Array[String] = []
+	for id: String in _table.weapons:
+		if id in inventory:
+			carried.append(id)
+	return carried
+
+
 static func record_names() -> Dictionary:
 	_read()
 	return _table.records.duplicate()

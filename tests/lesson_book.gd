@@ -173,6 +173,8 @@ func _loadout() -> void:
 	_check(gs.loadout == MANUAL and Arts.build(gs) == trial and arts._build == trial, "preview matches equip")
 	await _shot("02_inner")
 	_tap(KEY_RIGHT)
+	_check(arts._slot == 2, "arrows never change slots on a single page")
+	_tap(KEY_D)
 	_check(arts._slot == 3 and arts._slot_buttons[3].text == "草上飞", "cycle to light art")
 	_tap(KEY_DOWN)
 	_tap(KEY_SPACE)
@@ -396,7 +398,83 @@ func _road_notes() -> void:
 		bad.record_book.sect.wins = 0
 		_check(not gs._valid_snapshot(bad), "cannot retain award without victory")
 		arts.close()
+	# 隔离档内补齐两位师父的招式与兵器，检查换兵器、两对快捷外功与战绩页输入。
+	arts.open()
+	var kit: Array = Arts.build(gs).loadout
+	var original := _snapshot()
+	_tap(KEY_X)
+	_check(not arts._pairs[1].visible and _snapshot()==original,"unknown pair cannot equip")
+	for id in ["skill_guifan","skill_banxiangzhong","skill_hengjianglan","skill_xudengzhen"]:
+		if id not in gs.learned_skills:
+			gs.learned_skills.append(id)
+	for id in ["item_huilan","item_wax_spear","item_needle_set"]:
+		if id not in gs.inventory:
+			gs.inventory.append(id)
+	gs.equipment.weapon = "item_huilan"
+	arts.open()
+	_check(arts._weapon.visible and arts._pairs[0].visible and arts._pairs[1].visible,"available shortcuts")
+	_tap(KEY_Z)
+	_check(gs.loadout.slice(0,2)==["skill_banxiangzhong","skill_guifan"], "paired sword and palm")
+	_press(arts._pairs[1])
+	_check(gs.loadout.slice(0,2)==["skill_hengjianglan","skill_xudengzhen"] and gs.loadout.slice(2)==kit.slice(2),"paired without changing passive slots")
+	var before: Dictionary = Arts.build(gs)
+	_tap(KEY_B)
+	_check(gs.equipment.weapon=="item_wax_spear" and arts._build.arts[0].power==before.arts[0].power+3, "compare spear")
+	_press(arts._weapon)
+	_check(gs.equipment.weapon=="item_needle_set" and arts._build.arts[1].power==before.arts[1].power+3 and arts._build.arts[0]==before.arts[0],"compare needle")
+	await _shot("09_pair")
+	_tap(KEY_TAB)
+	_tap(KEY_Z)
+	_tap(KEY_B)
+	_check(gs.equipment.weapon=="item_needle_set" and gs.loadout[0]=="skill_hengjianglan" and not arts._pairs[0].visible, "records read-only")
+	_tap(KEY_TAB)
+	_tap(KEY_Z)
+	_tap(KEY_B)
+	arts.close()
+	await _paired_combat()
 	arts.free()
+
+
+func _paired_combat() -> void:
+	var fight: Control = load("res://world/plain_board.gd").new()
+	root.add_child(fight)
+	for pair in ["sword","spear"]:
+		if pair == "spear":
+			arts.open()
+			_tap(KEY_X)
+			_tap(KEY_B)
+			arts.close()
+		fight.begin("sect")
+		await _frames(2)
+		var sword: bool = pair == "sword"
+		for step in (3 if sword else 2):
+			_tap(KEY_RIGHT)
+		_tap(KEY_E)
+		await _frames(30)
+		var impact: Dictionary = fight._forecast()
+		if not _check(impact.has(2) and impact.size()==(2 if sword else 1), "mark predicted recipients "+pair):
+			break
+		if sword:
+			_check(impact.has(3) and fight.battle.preview(0,3).is_empty(),"mark off-range splash")
+			await _shot("10_splash")
+		_tap(KEY_E)
+		await _frames(12)
+		if not sword:
+			await _shot("11_spear")
+		for i in 800:
+			await process_frame
+			if fight._actor==0 and fight.phase=="ready":
+				break
+		_check(fight.battle.change_bonus(1)==3 and fight.battle.change_bonus(0)==0, "next art highlighted")
+		_tap(KEY_2)
+		await _shot("12_change_"+pair)
+		_tap(KEY_E)
+		await _frames(20)
+		_check(fight.battle.last_move==1, "alternate skill resolves")
+		_tap(KEY_ESCAPE)
+		_tap(KEY_E)
+		_check(not fight.visible,"exit practice")
+	fight.free()
 
 
 func _run() -> void:

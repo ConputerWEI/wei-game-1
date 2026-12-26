@@ -12,9 +12,9 @@
         "accuse", "gu", "empty", "rope", "oil", "sleeve", "lights", "reveal",
         "raid", "held", "chased", "dilemma", "publish", "conceal", "seal",
         "teach", "hook", "stay", "leave", "noodle", "scholar", "truth", "copy",
-        "cost", "escort_west", "escort_east", "oath", "public_reward", "secret_reward"
+        "cost", "escort_west", "escort_east", "oath", "public_reward", "secret_reward", "gu_return", "monk_offer", "monk_return"
       ],
-      "maxProperties": 36,
+      "maxProperties": 39,
       "additionalProperties": {
         "type": "array",
         "minItems": 2,
