@@ -10,6 +10,9 @@ const WUDANG_LINES := [
 	"teach", "hook", "stay", "leave", "noodle", "scholar", "truth", "copy",
 	"cost", "escort_west", "escort_east", "oath", "public_reward", "secret_reward"
 ]
+const ASSEMBLY_LINES := ["publish", "conceal", "rule", "win", "loss", "send"]
+const BRIDGE_LINES := ["held", "chased", "publish", "conceal", "pattern", "extra", "rescue", "ledger"]
+const PRACTICE_STATS := ["host_hp", "host_damage", "host_break", "monk_hp", "student_hp", "monk_damage", "student_damage", "guard", "rounds"]
 const WUDANG_STATS := ["waves", "hp", "posture", "limit", "power", "hero_hp", "hero_posture"]
 
 var data_source: String = "fallback_embedded"
@@ -85,17 +88,22 @@ func _coerce_wudang(raw: Variant) -> Dictionary:
 		var callout: Variant = raw.calls.get(tag)
 		if not callout is String or callout.strip_edges().is_empty() or callout.length() > 12:
 			return {}
-	if raw.size() != 3 or lines.size() != WUDANG_LINES.size() or battle.size() != WUDANG_STATS.size():
+	if not raw.get("tactics") is Array or raw.tactics.size() != 6:
 		return {}
-	for id: String in WUDANG_LINES:
-		var pair: Variant = lines.get(id)
-		if not pair is Array or pair.size() != 2:
+	for tip: Variant in raw.tactics:
+		if not tip is String or tip.strip_edges().is_empty() or tip.length() > 34:
 			return {}
-		for word: Variant in pair:
-			if not word is String or word.strip_edges().is_empty():
-				return {}
-		if pair[0].length() > 12 or pair[1].length() > 38:
+	if raw.size() != 7 or battle.size() != WUDANG_STATS.size():
+		return {}
+	if not _pairs(lines,WUDANG_LINES) or not _pairs(raw.get("assembly"),ASSEMBLY_LINES) or not _pairs(raw.get("bridge"),BRIDGE_LINES):
+		return {}
+	if not raw.get("practice") is Dictionary or raw.practice.size() != PRACTICE_STATS.size():
+		return {}
+	for key: String in PRACTICE_STATS:
+		var stat: Variant = raw.practice.get(key)
+		if typeof(stat) not in [TYPE_INT,TYPE_FLOAT] or stat < 1 or stat > 200 or stat != floorf(stat):
 			return {}
+		raw.practice[key] = int(stat)
 	for key: String in WUDANG_STATS:
 		var n: Variant = battle.get(key)
 		if typeof(n) not in [TYPE_INT, TYPE_FLOAT] or n < 1 or n > 9999 or n != floorf(n):
@@ -105,6 +113,21 @@ func _coerce_wudang(raw: Variant) -> Dictionary:
 	if battle.waves != 3 or battle.limit < 2 or battle.limit > 99:
 		return {}
 	return raw
+
+
+func _pairs(lines: Variant, required: Array) -> bool:
+	if not lines is Dictionary or lines.size() != required.size():
+		return false
+	for id: String in required:
+		var pair: Variant = lines.get(id)
+		if not pair is Array or pair.size() != 2:
+			return false
+		for word: Variant in pair:
+			if not word is String or word.strip_edges().is_empty():
+				return false
+		if pair[0].length() > 12 or pair[1].length() > 38:
+			return false
+	return true
 
 
 func get_ferry_route(choice: String) -> Dictionary:

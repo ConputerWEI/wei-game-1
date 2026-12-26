@@ -90,5 +90,5 @@ static func goal(s: Dictionary) -> String:
 		"move": return "分头通知两户人家搬走  %d / 2" % s.houses.size()
 		"sword": return "去西侧解剑亭，归还佩剑"
 		"ending": return "听顾守拙传授半响钟"
-		"end": return "回访顾守拙，或上钟楼试招"
+		"end": return "山门会武，或下山过石桥"
 	return "到解剑亭听审"

@@ -107,7 +107,7 @@ func story(branch: int) -> void:
 	var hero: Vector3 = town.player_body.position
 	check(town._actors.npc_ajiu.marching() and not town._input_locked,"street already alive before input")
 	town._trigger_interaction({"id":"npc_ajiu"})
-	check("捞" in m._dlg_text.text and m._dlg_choices.is_empty(),"witness without minor choices")
+	check("回头" in m._dlg_text.text and "捞" in str(m._dlg_lines) and m._dlg_choices.is_empty(),"witness without minor choices")
 	key(m,KEY_C)
 	check(not gs.auto_read,"can take time to read")
 	m._process(1.0)
@@ -126,7 +126,7 @@ func story(branch: int) -> void:
 	check(town.player_body.position == hero and town.player_actor.global_position == hero and not town._stage._papers.visible,"no residual gesture")
 	town.player_body.position = Vector3(0,0,0.37)
 	town._trigger_interaction({"id":"npc_tao"})
-	check("两张" in m._dlg_text.text,"second witness")
+	check("又一张" in m._dlg_text.text and "两张" in str(m._dlg_lines),"second witness")
 	advance_to(m,"e02_fold")
 	await wait_for_motion(town._actors.clue_umbrella,"peddler crosses the street")
 	check(town._actors.npc_chen.marching() and town._stage._case.visible and not town._props.bowl_broken.visible,"witness and case move before impact")
@@ -216,6 +216,9 @@ func story(branch: int) -> void:
 	check(gs.ferry_choice == "rescue","second request ignored")
 	key(m,KEY_E)
 	check(b._in_battle and not m._departing and b._get_unit("enemy_hook").posture == (30 if prints else 40),"parried wrist")
+	check(m._drill.visible and not b.can_process(),"lesson freezes live enemies")
+	m._drill._leave(false)
+	check(b.can_process() and not b._auto_enabled,"resume by hand")
 	var bow: Dictionary = b._get_unit("enemy_crossbow")
 	for i in 4:
 		b._run_enemy_turn(bow)
@@ -232,6 +235,7 @@ func story(branch: int) -> void:
 	m._select_ferry_route("ledger")
 	var other: Node = m._current_scene
 	key(m,KEY_F)
+	check(not m._drill.visible,"retry does not repeat tutorial")
 	check(other._get_unit("enemy_bearer").posture == (50 if prints else 60) and not other._bandaged and not other._canvas_ready,"no carryover when changing routes")
 	m.free()
 	await process_frame

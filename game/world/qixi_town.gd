@@ -1,5 +1,7 @@
 extends Node3D
 
+signal mentor_requested(actor_id: String, session: Dictionary, teaching: bool)
+
 ## HD-2D 青溪镇场景（Slice 1a/1b 完整动线与热区状态联动）。
 ## 涵盖：镇口、早摊长街、伞贩摊位、陶记客栈与窗台、镇外驿站、许氏医馆、周氏铁匠铺、出镇口。
 
@@ -471,46 +473,34 @@ func _observe(actor_id: String) -> void:
 
 
 func _lesson(actor_id: String) -> void:
-	var lesson := GameState.request_lesson(actor_id)
-	if lesson.ok:
-		_training_line(actor_id, "known" if lesson.already_learned else "learn")
-	elif lesson.error_code == "SPAR_WIN_REQUIRED":
-		_training_line(actor_id, "before")
-	else:
-		_training_line(actor_id, "need")
+	var info := GameState.observe_companion(actor_id)
+	if info.ok and info.already_learned:
+		_training_line(actor_id,"known")
+		return
+	if info.ok and info.spar_won:
+		# 旧档和切磋取胜者保留证明。好感不足时允许先送礼再回来。
+		finish_mentor(actor_id,"win",true)
+		return
+	_spar(actor_id,true)
 
 
-func _spar(actor_id: String) -> void:
+func _spar(actor_id: String, teaching := false) -> void:
 	var result := GameState.begin_training(actor_id)
 	if not result.ok:
-		_training_line(actor_id, "need")
+		_training_line(actor_id,"need")
 		return
-	_training_round(result.session)
+	mentor_requested.emit(actor_id,result.session,teaching)
 
 
-func _training_round(session: Dictionary) -> void:
-	if session.finished:
-		_training_line(session.companion_id, session.outcome)
-		return
-	var actions := {"attack": "普攻", "guard": "守势", "yield": "收招"}
-	var choices: Array[Dictionary] = []
-	for action: String in session.available_actions:
-		var label: String = DataLoader.martial_arts[action].name if DataLoader.martial_arts.has(action) else actions[action]
-		choices.append({"label": label, "action": _practice_move.bind(session, action)})
-	var player: Dictionary = session.player
-	var other: Dictionary = session.opponent
-	var status := "我方气血 %d　架势 %d　　%s气血 %d　架势 %d" % [player.hp, player.posture, other.name, other.hp, other.posture]
-	var clue: String = {"front": "", "flank": "　侧身有隙", "back": "　背门大开"}[other.exposed]
-	var intent := "来招　%s%s" % [session.next_opponent_intent, clue]
-	var previous := "六招内击倒对手或余血占比更高即胜。破防可打断来招。" if session.round == 1 else str(session.log.back())
-	EventBus.dialogue_requested.emit({"speaker_name": "切磋　%d / %d" % [session.round, session.max_rounds],
-		"lines": [status + "\n" + previous + "\n" + intent], "choices": choices})
-
-
-func _practice_move(session: Dictionary, action: String) -> void:
-	var result := GameState.play_training_move(session, action)
-	if result.ok:
-		_training_round(result.session)
+func finish_mentor(actor_id: String, outcome: String, teaching: bool) -> void:
+	if outcome == "win" and teaching:
+		var lesson := GameState.request_lesson(actor_id)
+		if lesson.ok:
+			_training_line(actor_id,"known" if lesson.already_learned else "learn")
+		else:
+			_training_line(actor_id,"need")
+	elif outcome in ["win","loss"]:
+		_training_line(actor_id,outcome)
 
 
 func enter_street() -> void:

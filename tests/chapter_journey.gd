@@ -335,6 +335,32 @@ func _ferry() -> bool:
 	await _shot("09_depart")
 	if not (await _wait(func() -> bool: return dock._in_battle,240,"boat arrival")):
 		return false
+	var d: Node = main._drill
+	if not _check(d.visible and not dock.can_process(),"lesson only at first landing"):
+		return false
+	if route == "ledger":
+		_tap(KEY_R)
+		if not _check(d.visible and not dock._auto_enabled,"skip cannot silently set auto"):
+			return false
+		_tap(KEY_ESCAPE)
+	else:
+		var inputs := [KEY_D,KEY_1,KEY_4,KEY_3,KEY_1]
+		for i in inputs.size():
+			if not (await _wait(func() -> bool: return d.step == i and not d.busy and d.elapsed >= 0.3,390,"drill "+str(i))):
+				return false
+			_tap(inputs[i])
+			if i == 0:
+				_tap(KEY_RIGHT)
+				if not _check(d._marked and not d.busy,"D and right select before commit"):
+					return false
+				await _shot("09_marked")
+				_tap(KEY_E)
+			await _frames(47)
+			await _shot("09_drill"+str(i))
+		if not (await _wait(func() -> bool: return not d.visible,780,"drill finish")):
+			return false
+	if not _check(dock.can_process() and not d.visible and not dock._auto_enabled,"hand control to player"):
+		return false
 	return await _fight(false)
 
 
@@ -513,7 +539,7 @@ func _play() -> void:
 	if not _check(not main._title_overlay.visible and gs.quest_stage == "start" and gs.party == ["mc_shen"],"new game"):
 		return
 	if realtime or watch:
-		if not (await _wait(func() -> bool: return not main._intro.visible,1500,"night opening")):
+		if not (await _wait(func() -> bool: return not main._intro.visible,8200,"night opening")):
 			return
 	else:
 		_tap(KEY_F)

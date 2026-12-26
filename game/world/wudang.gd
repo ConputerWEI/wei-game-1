@@ -3,19 +3,22 @@ extends Control
 const Case := preload("res://systems/wudang_case.gd")
 const Paint := preload("res://world/wudang_paint.gd")
 const Board := preload("res://world/tower_board.gd")
+const Spar := preload("res://world/sect_board.gd")
+const Film := preload("res://world/bridge_film.gd")
 const River := preload("res://world/wudang_river.gd")
 const Cast := Paint.Cast
 const Ink := Paint.Ink
 const GATE := preload("res://world/wudang_gate.png")
 const SOUNDS := {
+	"salute":[preload("res://audio/team/salute.wav"),-10.5],
 	"wick":[preload("res://audio/wudang32/wick.wav"),-10.0],
 	"judge":[preload("res://audio/wudang32/judge.wav"),-7.0],
 	"oar":[preload("res://audio/prologue/oar_stroke.wav"),-10.0],
 	"sword":[preload("res://audio/prologue/sheathe.wav"),-9.0]}
-const POINTS := {"sleeve":Vector2(591,642),"oil":Vector2(1006,604),"rope":Vector2(1658,604),
+const POINTS := {"assembly":Vector2(1006,604),"bridge":Vector2(835,892),"sleeve":Vector2(591,642),"oil":Vector2(1006,604),"rope":Vector2(1658,604),
 	"noodle":Vector2(261,614),"scholar":Vector2(1371,778),"west":Vector2(261,614),
 	"east":Vector2(1371,778),"return_sword":Vector2(591,642),"tower":Vector2(1658,604),"gu":Vector2(591,642)}
-const TITLES := {"sleeve":"顾守拙","oil":"知客 · 油账","rope":"西壁暗绳","noodle":"灶台","scholar":"落第书生",
+const TITLES := {"assembly":"山门会武","bridge":"下山 · 石桥","sleeve":"顾守拙","oil":"知客 · 油账","rope":"西壁暗绳","noodle":"灶台","scholar":"落第书生",
 	"west":"送走西巷人家","east":"送走东巷人家","return_sword":"解剑亭 · 交剑","tower":"登钟楼","gu":"顾守拙"}
 const SPEAKERS := {"顾守拙":"gu","武当知客":"host","沈清尘":"hero","挑灯老汉":"elder",
 	"少林来使":"monk","掌勺师兄":"cook","落第书生":"scholar"}
@@ -24,6 +27,9 @@ const AREA := Rect2(97,593,1737,339)
 const GUIDE := Rect2(1710,980,177,61)
 var reading := false
 var board: Board
+var spar: Spar
+var film: Film
+var _calm := 0.0
 var locked := false
 var hero := Vector2(803,781)
 var target := hero
@@ -83,7 +89,7 @@ func set_input_locked(value: bool) -> void:
 
 
 func speaking() -> bool:
-	return line != "" or decision != ""
+	return line != "" or decision != "" or film != null
 
 
 func _exit_tree() -> void:
@@ -107,11 +113,17 @@ func _talk(ids: Array, next := "") -> void:
 	EventBus.state_changed.emit()
 
 
+func _words() -> Array:
+	if line.begins_with("team_"):
+		return DataLoader.wudang.assembly[line.trim_prefix("team_")]
+	return DataLoader.wudang.lines[line]
+
+
 func _next() -> void:
 	age = 0
 	if not lines.is_empty():
 		line = lines.pop_front()
-		_read = 1.3 + str(DataLoader.wudang.lines[line][1]).length()*0.096
+		_read = 1.3 + str(_words()[1]).length()*0.096
 		match line:
 			"reveal":
 				_read = 4.6
@@ -129,6 +141,7 @@ func _next() -> void:
 			decision = effect
 			choice = 0
 		"lights": _talk(["lights"])
+		"assembly": _begin_spar()
 		"close_side": EventBus.toast_requested.emit("第七碗素面　·　修为 +1")
 	_update_spots()
 	EventBus.state_changed.emit()
@@ -168,7 +181,7 @@ func _update_spots() -> void:
 					_spots.append(key)
 		"sword": _spots.append("return_sword")
 		"ready": _spots.append("tower")
-		"end": _spots = ["gu","tower"]
+		"end": _spots = ["gu","tower","assembly","bridge"]
 	if state.stage in ["court","ready","end"]:
 		if state.noodle == "":
 			_spots.append("noodle")
@@ -181,7 +194,20 @@ func _visit(key: String) -> void:
 	if key not in _spots:
 		return
 	left = POINTS[key].x < hero.x
-	if key == "tower":
+	if key == "assembly":
+		_talk(["team_"+str(GameState.wudang.verdict),"team_rule"],"assembly")
+	elif key == "bridge":
+		target = hero
+		walking = false
+		film = Film.new()
+		film.size = DESIGN
+		film.mouse_filter = MOUSE_FILTER_IGNORE
+		_scene.add_child(film)
+		film.finished.connect(_finish_film)
+		film.begin()
+		_scene.queue_redraw()
+		EventBus.state_changed.emit()
+	elif key == "tower":
 		_begin_battle()
 	elif key == "gu":
 		_talk(["stay" if GameState.wudang.verdict == "publish" else "leave"])
@@ -195,6 +221,37 @@ func _visit(key: String) -> void:
 			_talk(["escort_"+key])
 		else:
 			_talk([key],"lights" if GameState.wudang.stage == "lights" else "")
+
+
+func _finish_film() -> void:
+	film.queue_free()
+	film = null
+	_scene.queue_redraw()
+	EventBus.state_changed.emit()
+
+
+func _begin_spar() -> void:
+	GameState.tower_active = true
+	spar = Spar.new()
+	spar.size = DESIGN
+	spar.mouse_filter = MOUSE_FILTER_IGNORE
+	_scene.add_child(spar)
+	spar.finished.connect(_finish_spar)
+	spar.begin()
+	BattleAudio.fighting(true)
+	_scene.queue_redraw()
+
+
+func _finish_spar(outcome: String) -> void:
+	spar.hide()
+	spar.queue_free()
+	spar = null
+	GameState.tower_active = false
+	BattleAudio.fighting(false)
+	if outcome in ["win","loss"]:
+		_talk(["team_"+outcome,"team_send"])
+	_scene.queue_redraw()
+	EventBus.state_changed.emit()
 
 
 func _begin_battle() -> void:
@@ -244,16 +301,22 @@ func _lamp(index: int) -> void:
 
 
 func _process(dt: float) -> void:
-	if locked or board:
+	if locked or board or spar or film:
 		return
 	# 在入门交谈时逐帧备好后续人物，避免上楼、搬家和追信当帧才合成图集。
 	if _prepare < GUESTS.size():
 		Cast.prepare(GUESTS[_prepare])
 		_prepare += 1
 	elapsed += dt
+	if line == "team_win" and age < 0.54 and age+dt >= 0.54:
+		_sound("salute")
 	age += dt
 	_bad -= dt
-	_scene.queue_redraw()
+	_calm += dt
+	# 停步后的呼吸每秒更新三十次。走动、灯焰、转场与对白动作仍跟随显示帧。
+	if walking or hero != target or speaking() or GameState.wudang.stage == "lights" or _calm >= 1.0/30.0:
+		_calm = 0.0
+		_scene.queue_redraw()
 	if speaking():
 		if line != "" and GameState.auto_read and (get_window().has_focus() or DisplayServer.get_name() == "headless"):
 			_read -= dt
@@ -293,6 +356,10 @@ func _answer(i: int) -> Rect2:
 func _unhandled_input(event: InputEvent) -> void:
 	if locked or not event.is_pressed() or event.is_echo():
 		return
+	if spar and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		spar.handle(KEY_ESCAPE,false,Vector2.ZERO)
+		get_viewport().set_input_as_handled()
+		return
 	if board and board.aiming and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		board.handle(KEY_ESCAPE,false,Vector2.ZERO)
 		get_viewport().set_input_as_handled()
@@ -304,7 +371,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if code in [KEY_M,KEY_F11]:
 		return
 	var pos: Vector2 = _scene.get_global_transform_with_canvas().affine_inverse()*event.position if click else Vector2.ZERO
-	if board:
+	if film:
+		film.handle(code,click,pos)
+	elif spar:
+		spar.handle(code,click,pos)
+	elif board:
 		board.handle(code,click,pos)
 	elif decision != "":
 		if click:
@@ -365,9 +436,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _paint() -> void:
-	if board:
+	if board or spar or film:
 		return
-	if line == "reveal":
+	if line.begins_with("team_"):
+		_meeting()
+	elif line == "reveal":
 		River.draw(_scene,age)
 	elif line in ["raid","lights","held","chased"] or (GameState.wudang.stage == "lights" and line == ""):
 		_lamps()
@@ -404,10 +477,37 @@ func _guide() -> void:
 		"sword":
 			tips[1] = "去解剑亭还剑。"
 		"end":
-			tips = ["K 查半响钟，东边钟楼能再试身手。","山门弟子护送，再战时架势上限多 12 点。" if s.verdict == "publish" else "按 G 开舆图，循后山双灯往西去听钟岭。"]
+			tips = ["与知客会武，或沿石桥下山。","山门弟子护送，再战时架势上限多 12 点。" if s.verdict == "publish" else "按 G 开舆图，循后山双灯往西去听钟岭。"]
 	Ink.wash(_scene,Rect2(1156,820,742,146),Paint.DARK)
 	for i in tips.size():
 		Ink.write(_scene,Vector2(1201,881+i*50),tips[i],26,Ink.SILK,-1,true)
+
+
+func _meeting() -> void:
+	_scene.draw_texture_rect(GATE,Rect2(Vector2.ZERO,DESIGN),false)
+	var k := smoothstep(0.04,1.08,age)
+	var opening := line in ["team_publish","team_conceal"]
+	var loss := line == "team_loss"
+	var bow := line == "team_win"
+	var leave := line == "team_send"
+	var h := Vector2(729,719)
+	var host := Vector2(526+115*k if opening else 641,628)
+	if loss:
+		host = host.lerp(Vector2(1469,633),k)-Vector2(0,67*sin(k*PI))
+	Paint.actor(_scene,"host",host,elapsed,loss and k>0.61,"walk" if (loss or opening) and k < 1 else "block",2.5)
+	if not leave:
+		var rise := 9*sin(PI*smoothstep(0.5,1.5,age)) if bow else 0.0
+		for i in 3:
+			var foot := [Vector2(1360,600),Vector2(1204,681),Vector2(1032,738)][i] as Vector2
+			foot.y += rise
+			if bow and age < 0.54:
+				foot.y -= (1.0-smoothstep(0.34,0.54,age))*10
+			var swing := line=="team_rule" and i==2 and age>0.3 and age<0.96
+			Paint.actor(_scene,"chief_monk" if i==1 else "staff_monk",foot,elapsed,true,"attack" if swing else "block",2.38)
+	else:
+		h.x += 87*k
+		_scene.draw_rect(Rect2(h+Vector2(8,-107+22*k),Vector2(28,31-26*k)),Ink.SILK)
+	Paint.actor(_scene,"hero",h,elapsed,false,"walk" if leave and k < 1 else "block",2.53)
 
 
 func _gu() -> String:
@@ -531,7 +631,7 @@ func _lamps() -> void:
 
 
 func _dialogue() -> void:
-	var words: Array = DataLoader.wudang.lines[line]
+	var words := _words()
 	var id: String = SPEAKERS[words[0]]
 	var speaker: String = "掌勺师兄的留书" if line == "noodle" and "west" in GameState.wudang.houses else words[0]
 	if id == "gu":

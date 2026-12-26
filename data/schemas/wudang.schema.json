@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "武当 · 不许鸣的钟",
   "type": "object",
-  "required": ["lines", "calls", "battle"],
+  "required": ["lines", "calls", "battle", "assembly", "bridge", "practice", "tactics"],
   "additionalProperties": false,
   "properties": {
     "lines": {
@@ -30,6 +30,28 @@
       "required": ["first", "second", "last", "chase"],
       "maxProperties": 4,
       "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S"}
+    },
+    "tactics": {
+      "type": "array", "minItems": 6, "maxItems": 6, "uniqueItems": true,
+      "items": {"type":"string","minLength":1,"maxLength":34,"pattern":"\\S"}
+    },
+    "assembly": {
+      "type": "object",
+      "required": ["publish", "conceal", "rule", "win", "loss", "send"],
+      "maxProperties": 6,
+      "additionalProperties": {"$ref":"#/properties/lines/additionalProperties"}
+    },
+    "bridge": {
+      "type": "object",
+      "required": ["held", "chased", "publish", "conceal", "pattern", "extra", "rescue", "ledger"],
+      "maxProperties": 8,
+      "additionalProperties": {"$ref":"#/properties/lines/additionalProperties"}
+    },
+    "practice": {
+      "type": "object",
+      "required": ["host_hp", "host_damage", "host_break", "monk_hp", "student_hp", "monk_damage", "student_damage", "guard", "rounds"],
+      "maxProperties": 9,
+      "additionalProperties": {"type":"integer","minimum":1,"maximum":200}
     },
     "battle": {
       "type": "object",

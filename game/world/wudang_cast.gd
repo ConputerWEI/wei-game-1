@@ -13,6 +13,8 @@ const HIP := Vector2(45,44)
 const SHOULDER := Vector2(40,30)
 const GRIP := Vector2(54,37)
 const ROBES := {
+	"chief_monk":[0x542620,0x9d3728,0xcf5827,0xf8af53,0xd69237],
+	"staff_monk":[0x3b3435,0x76604d,0xba8444,0xe7c38a,0x603125],
 	"gu": [0x283145,0x485d78,0x728aa0,0xb2c3c7,0x754132],
 	"host": [0x173345,0x265372,0x398796,0x92d6d6,0xc89d57],
 	"monk": [0x562c2a,0x93432b,0xce6b32,0xf6b055,0x60222a],
@@ -79,6 +81,8 @@ static func draw(c: CanvasItem, who: String, foot: Vector2, zoom: float, facing_
 	var atlas: Texture2D = _people[who]
 	if who == "gu_plain":
 		who = "gu"
+	if who in ["staff_monk","chief_monk"]:
+		who = "pole"
 	var root := Transform2D(0,Vector2(-zoom if facing_left else zoom,zoom),0,foot.round())
 	c.draw_set_transform_matrix(root.scaled_local(Vector2(1,0.21)))
 	c.draw_circle(Vector2.ZERO,19,Color("#110e1a6d"))
@@ -168,6 +172,9 @@ static func _bake(who: String) -> Texture2D:
 	b.l(0x857571,[45,66,47,66,50,67])
 	b.r(0xc69c71,42,69,11,1)
 	b.stamp(0)
+	var staff := who in ["staff_monk","chief_monk"]
+	if staff:
+		who = "monk"
 	_body(b,who,colors)
 	b.stamp(1)
 	if who == "gu_plain":
@@ -189,7 +196,7 @@ static func _bake(who: String) -> Texture2D:
 	b.stamp(3)
 	_arm(b,who,colors)
 	b.stamp(4)
-	_prop(b,who)
+	_prop(b,"pole" if staff else who)
 	if who in ["gu","monk","pole","scholar","cook","elder"]:
 		b.stamp(5)
 	return ImageTexture.create_from_image(b.sheet)

@@ -33,7 +33,11 @@ func _measure() -> void:
 			phases[phase] = []
 		phases[phase].append((now-last)/1000.0)
 		if now-last > 25000:
-			print("WUDANG_PEAK %.2fms frame=%d %s %s %s" % [(now-last)*0.001,Engine.get_process_frames(),phase,gs.wudang.get("stage",""),stage.line if is_instance_valid(stage) else ""])
+			var detail: String = stage.line if is_instance_valid(stage) else ""
+			if is_instance_valid(stage) and is_instance_valid(stage.board):
+				var b: Node = stage.board
+				detail = "wave=%d left=%d elapsed=%.3f duration=%.3f fly=%s reading=%s" % [b.model.wave,b.model.left,b.elapsed,b.duration,b._flying,b.reading]
+			print("WUDANG_PEAK %.2fms frame=%d %s %s %s" % [(now-last)*0.001,Engine.get_process_frames(),phase,gs.wudang.get("stage",""),detail])
 	last = now
 
 
@@ -201,7 +205,7 @@ func _chapter(ledger: bool) -> bool:
 	await _frames(141 if not timed else 280)
 	_shot("04_river")
 	await _talk()
-	phase = "book"
+	phase = "journal"
 	_tap(KEY_J)
 	await _frames(8)
 	_shot("05_journal")
@@ -371,6 +375,7 @@ func _chapter(ledger: bool) -> bool:
 	await _frames(18)
 	_shot("13_conceal" if ledger else "09_publish")
 	await _talk()
+	phase = "save_map"
 	if not _check(gs.wudang.stage == "end" and gs.learned_skills.has(Case.ART) and gs.save_slot("final").ok,"teaching"):
 		return false
 	_tap(KEY_G)
@@ -379,10 +384,11 @@ func _chapter(ledger: bool) -> bool:
 	_shot("15_shortcut" if ledger else "15_sealed")
 	_tap(KEY_G)
 	await _frames(6)
+	phase = "gate"
 	await _visit("gu")
 	_check(stage.line == ("leave" if ledger else "stay"),"revisit Gu")
 	await _talk()
-	phase = "book"
+	phase = "arts"
 	_tap(KEY_K)
 	await _frames(5)
 	_shot("14_arts")
@@ -414,6 +420,10 @@ func _chapter(ledger: bool) -> bool:
 			break
 	_tap(KEY_E)
 	await _frames(6)
+	if not timed or "--team" in OS.get_cmdline_user_args():
+		if not await _extras(ledger):
+			return false
+	phase = "restore"
 	var before: Dictionary = gs.wudang.duplicate(true)
 	_check(gs.load_slot("wick").ok and gs.wudang.out == ["5"] and not gs.learned_skills.has(Case.ART),"rewind puzzle")
 	_check(gs.load_slot("auto_tower").ok and gs.wudang.stage == "ready","combat checkpoint")
@@ -424,8 +434,76 @@ func _chapter(ledger: bool) -> bool:
 	bad = gs.serialize_state()
 	bad.learned_skills.erase(Case.ART)
 	_check(not gs._valid_snapshot(bad),"missing teaching rejected")
+	await _frames(2)
 	phase = ""
 	return failures == 0
+
+
+func _progress() -> Dictionary:
+	var record: Dictionary = gs.serialize_state()
+	record.erase("saved_at")
+	return record
+
+
+func _extras(ledger: bool) -> bool:
+	var old := _progress()
+	phase = "assembly"
+	await _visit("assembly")
+	await _talk()
+	if not _check(stage.spar != null and gs.tower_active,"team opens from court"):
+		return false
+	var duel: Node = stage.spar
+	_tap(KEY_ESCAPE)
+	_tap(KEY_SPACE)
+	if not _check(stage.spar == duel and duel._leaving,"wait never confirms withdrawal"):
+		return false
+	_tap(KEY_ESCAPE)
+	_tap(KEY_F1)
+	_tap(KEY_R)
+	_check(duel.reading and not duel.auto,"team F1 consumes autoplay")
+	_tap(KEY_F1)
+	_shot("16_assembly")
+	_tap(KEY_R)
+	for i in 4100:
+		await process_frame
+		if i == 145:
+			_shot("17_action")
+		if duel.model.result != "" and duel.duration == 0:
+			break
+	if not _check(duel.model.result == "win","team made it"):
+		return false
+	_shot("18_result")
+	_tap(KEY_E)
+	await _frames(43)
+	_check(stage.line == "team_win","salute clear of results")
+	_shot("18_salute")
+	await _talk()
+	_check(not gs.tower_active and stage.spar == null and old == _progress(),"practice keeps ending")
+	phase = "bridge"
+	await _visit("bridge")
+	if not _check(stage.film != null,"bridge live"):
+		return false
+	await _frames(64)
+	_shot("19_river")
+	_tap(KEY_C)
+	var at: float = stage.film.elapsed
+	await _frames(7)
+	_check(stage.film.paused and stage.film.elapsed == at,"cutscene held")
+	_tap(KEY_C)
+	for i in 3200:
+		await process_frame
+		if stage.film == null:
+			break
+		if stage.film.elapsed > 10.1 and at < 10.1:
+			_check(stage.film._frame.identity == ("guarantor" if ledger else "hidden"),"identity on bridge")
+			_shot("20_corner" + ("_ledger" if ledger else "_rescue"))
+			at = 11
+		if stage.film.elapsed > 13.2 and at < 13.2:
+			_shot("20_hands" + ("_ledger" if ledger else "_rescue"))
+			at = 14
+			if ledger:
+				_tap(KEY_F)
+	return _check(at == 14 and stage.film == null and old == _progress(),"bridge done without state mutation")
 
 
 func _idle(board: Node) -> void:

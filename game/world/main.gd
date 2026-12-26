@@ -24,6 +24,9 @@ var _ui_root: Control
 
 const Scroll := preload("res://ui/scroll.gd")
 var _title_overlay: PanelContainer
+var _mentor := preload("res://world/mentor_duel.gd").new()
+var _drill := preload("res://world/first_drill.gd").new()
+var _teach_first_fight := false
 var _intro := preload("res://world/night_opening.gd").new()
 var _arts_panel := preload("res://world/arts_panel.gd").new()
 var _hero_panel := preload("res://world/hero_panel.gd").new()
@@ -187,6 +190,7 @@ func _prime_pages(c: Control) -> void:
 	Paint.Bell.draw(c,300,-1,false)
 	Paint.Cast.lamp(c,Vector2(80,159),0,false,false)
 	Props.objective(c,Vector2(172,162),0,false,false,false)
+	c.draw_set_transform(Vector2.ZERO)
 	# 首次查看卷宗时复用相同字号的字形缓存。
 	for pt in [22,23,24,25,26,27,28,32,34,40]:
 		Paint.Ink.write(c,Vector2(14,86),"武当山门 守渡截账 架势 123",pt,Paint.GOLD,-1,true)
@@ -197,6 +201,8 @@ func _prime_pages(c: Control) -> void:
 	Paint.Ink.write(c,Vector2(0,173),"守渡救人 截账夺印 驿簿藏名具保 武当钟楼 架势气血上限",25,Paint.GOLD,-1,true)
 	Paint.Ink.write(c,Vector2(0,180),"两式上阵 拨雨推离 叩门破守 缴杆 归帆侧击 半响钟 削架",22,Paint.GOLD,-1,true)
 	c.draw_string(WuxiaTheme.serif_font(),Vector2(0,131),"武学 随身招式 招式谱 其余武学",HORIZONTAL_ALIGNMENT_LEFT,-1,36)
+	_hud_bar.prime_pages(c)
+	_arts_panel.prime_pages(c)
 
 
 func _hide_initial_atlas() -> void:
@@ -246,7 +252,7 @@ func _process(delta: float) -> void:
 
 
 func _overlay_open() -> bool:
-	return (_current_scene != null and _current_scene.has_method("speaking") and _current_scene.speaking()) or _intro.visible or (_current_scene == _atlas and _atlas != null and _atlas._events.active()) or _departing or _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
+	return _mentor.visible or _drill.visible or (_current_scene != null and _current_scene.has_method("speaking") and _current_scene.speaking()) or _intro.visible or (_current_scene == _atlas and _atlas != null and _atlas._events.active()) or _departing or _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
 
 
 func _on_board() -> bool:
@@ -303,45 +309,45 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if _hud_bar.reading():
-			_hud_bar.navigate(event.keycode)
+			_hud_bar.navigate(code)
 			get_viewport().set_input_as_handled()
 			return
-		if _hud_bar.visible and event.keycode == KEY_F8 and _current_scene.has_method("toggle_depth"):
+		if _hud_bar.visible and code == KEY_F8 and _current_scene.has_method("toggle_depth"):
 			_show_toast("景深开启" if _current_scene.toggle_depth() else "景深关闭")
 			get_viewport().set_input_as_handled()
 			return
-		if _hud_bar.visible and event.keycode in [KEY_J,KEY_P,KEY_G,KEY_ESCAPE]:
-			_shortcut({KEY_J:3,KEY_P:2,KEY_G:4,KEY_ESCAPE:5}[event.keycode])
+		if _hud_bar.visible and code in [KEY_J,KEY_P,KEY_G,KEY_ESCAPE]:
+			_shortcut({KEY_J:3,KEY_P:2,KEY_G:4,KEY_ESCAPE:5}[code])
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode == KEY_ESCAPE and (_party_modal.visible or _save_modal.visible):
+		if code == KEY_ESCAPE and (_party_modal.visible or _save_modal.visible):
 			_close_book()
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode == KEY_T and _arts_panel.visible:
+		if code == KEY_T and _arts_panel.visible:
 			_arts_panel.practice()
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode == KEY_K and _arts_panel.visible and _arts_panel._lesson.visible:
+		if code == KEY_K and _arts_panel.visible and _arts_panel._lesson.visible:
 			_arts_panel._return_to_book()
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode in [KEY_ESCAPE, KEY_K, KEY_I] and (_arts_panel.visible or _hero_panel.visible):
+		if code in [KEY_ESCAPE, KEY_K, KEY_I] and (_arts_panel.visible or _hero_panel.visible):
 			if _arts_panel.visible:
 				_arts_panel.close()
 			else:
 				_hero_panel.close()
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode in [KEY_K, KEY_I] and not _title_overlay.visible:
-			_open_sheet(_arts_panel if event.keycode == KEY_K else _hero_panel)
+		if code in [KEY_K, KEY_I] and not _title_overlay.visible:
+			_open_sheet(_arts_panel if code == KEY_K else _hero_panel)
 			get_viewport().set_input_as_handled()
 			return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
+	if event is InputEventKey and event.pressed and not event.echo and code == KEY_M:
 		_show_toast("配乐开启" if BattleAudio.toggle_music() else "配乐关闭")
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
+	if event is InputEventKey and event.pressed and not event.echo and code == KEY_F11:
 		var win := get_window()
 		win.mode = Window.MODE_WINDOWED if win.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 		get_viewport().set_input_as_handled()
@@ -480,6 +486,8 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 		_prepare_in = 0.45
 	GameState.current_map = "posthouse" if scene_id == "post_battle" else scene_id
 	_world_container.add_child(_current_scene)
+	if scene_id == "qixi_town":
+		_current_scene.mentor_requested.connect(_begin_mentor)
 	if scene_id == "posthouse":
 		_current_scene.practice_requested.connect(_practice_in_yard)
 	if _current_scene.has_method("place_player_at"):
@@ -487,6 +495,23 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 	_refresh_hud()
 	if victory and scene_id == "qixi_town":
 		_study_toast()
+
+
+func _begin_mentor(actor_id: String, session: Dictionary, teaching: bool) -> void:
+	if _mentor.visible or GameState.current_map != "qixi_town":
+		return
+	_toast_label.hide()
+	_mentor.finished.connect(_finish_mentor.bind(_current_scene,actor_id,teaching),CONNECT_ONE_SHOT)
+	_mentor.teaching = teaching
+	_mentor.begin(session)
+	_set_active_scene_locked(true)
+
+
+func _finish_mentor(outcome: String, town: Node, actor_id: String, teaching: bool) -> void:
+	if town != _current_scene:
+		return
+	_set_active_scene_locked(false)
+	town.finish_mentor(actor_id,outcome,teaching)
 
 
 func _practice_in_yard() -> void:
@@ -658,7 +683,7 @@ func _close_dialogue() -> void:
 	if finish.is_valid():
 		finish.call()
 	if taught and "skill_guifan" in GameState.learned_skills:
-		_show_toast("习得「归帆」　K 打开武学，选一式换上或先试招")
+		_show_toast("习得「归帆」")
 		_toast_timer = 5.0
 
 
@@ -713,8 +738,14 @@ func _select_ferry_route(choice: String) -> void:
 	if GameState.flags.umbrella_clue:
 		tactic = "canvas" if choice == "rescue" else "rope"
 	# 先写渡前档。保存失败时仍在原地，不演出已经离岸的假象。
+	# 选船前的手动存档保留初学资格。战败读回的渡前档不再强制重演。
+	_teach_first_fight = GameState.flags.get("first_drill_pending",false) == true
+	GameState.flags.erase("first_drill_pending")
 	var res: Dictionary = GameState.choose_ferry_route(choice, tactic)
 	if not bool(res.get("ok", false)):
+		if _teach_first_fight:
+			GameState.flags["first_drill_pending"] = true
+		_teach_first_fight = false
 		_ferry_modal.hide()
 		_show_toast("选船失败：" + str(res.get("error_code", "")))
 		_set_active_scene_locked(false)
@@ -730,6 +761,20 @@ func _arrive(dock: Node, choice: String) -> void:
 		return
 	_departing = false
 	dock.start_ferry_battle(choice)
+	if _teach_first_fight:
+		_teach_first_fight = false
+		dock.process_mode = Node.PROCESS_MODE_DISABLED
+		_drill.finished.connect(_resume_ferry.bind(dock),CONNECT_ONE_SHOT)
+		_drill.begin()
+	_sync_hud_visibility()
+
+
+func _resume_ferry(automate: bool, dock: Node) -> void:
+	if dock != _current_scene:
+		return
+	dock.process_mode = Node.PROCESS_MODE_INHERIT
+	if automate and not dock._auto_enabled:
+		dock._toggle_auto()
 	_sync_hud_visibility()
 
 
@@ -949,6 +994,8 @@ func _build_ui_layer() -> void:
 	for sheet: Control in [_arts_panel, _hero_panel]:
 		_ui_root.add_child(sheet)
 		sheet.closed.connect(_set_active_scene_locked.bind(false))
+	_ui_root.add_child(_mentor)
+	_ui_root.add_child(_drill)
 	for sheet: Control in [_arts_panel,_hero_panel,_save_modal,_party_modal,_dlg_panel,_ferry_modal]:
 		sheet.visibility_changed.connect(_sync_hud_visibility)
 
@@ -961,6 +1008,7 @@ func _start_at(index: int) -> void:
 	match index:
 		0:
 			GameState.reset_new_game()
+			GameState.flags["first_drill_pending"] = true
 			# 标题期间已建立并锁住青溪镇。复用材质、屋面、人物和相机，
 			# 避免第一次按下「踏入青溪镇」时拆掉整个世界又重新装载。
 			_current_scene.place_player_at("gate")
@@ -998,7 +1046,7 @@ func _ensure_input_actions() -> void:
 		"move_left": [KEY_A, KEY_LEFT],
 		"move_right": [KEY_D, KEY_RIGHT],
 		"interact": [KEY_E, KEY_SPACE, KEY_ENTER],
-		"toggle_combat_mode": [KEY_TAB],
+		"toggle_combat_mode": [KEY_T],
 		"quick_save": [KEY_F5],
 		"quick_load": [KEY_F9],
 		"cancel": [KEY_ESCAPE]

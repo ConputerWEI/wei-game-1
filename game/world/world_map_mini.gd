@@ -25,10 +25,15 @@ const LANDMARKS := [
 const REACH := 54.0
 const GOLD := Color("#ffdb86")
 const DOT_GAP := 22.0
+const AIR_STEP := 1.0/12.0
 
 var origin := ""
 var tracked := "main"
 var _terrain := Control.new()
+var _air := Control.new()
+var _air_time := 0.0
+var _air_left := 0.0
+var _shade := GradientTexture2D.new()
 var _sheet := Control.new()
 var _waymarks := Control.new()
 var _dots := PackedVector2Array()
@@ -69,6 +74,21 @@ func _ready() -> void:
 	_terrain.size = DESIGN
 	add_child(_terrain)
 	_terrain.draw.connect(_paint_terrain)
+	# 河面用底图原像素对齐。独立的动景层不触碰地形、题字和寻路点。
+	_air.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_air.size = SCENERY.get_size()
+	_air.scale = Road.SCALE
+	_air.draw.connect(_paint_air)
+	_terrain.add_child(_air)
+	var falloff := Gradient.new()
+	falloff.offsets = PackedFloat32Array([0.0,0.48,0.73,1.0])
+	falloff.colors = PackedColorArray([Color.WHITE,Color("#ffffffde"),Color("#ffffff84"),Color("#ffffff00")])
+	_shade.width = 192
+	_shade.height = 80
+	_shade.fill = GradientTexture2D.FILL_RADIAL
+	_shade.fill_from = Vector2(0.5,0.5)
+	_shade.fill_to = Vector2(1,0.5)
+	_shade.gradient = falloff
 	_sheet.size = DESIGN
 	add_child(_sheet)
 	_sheet.gui_input.connect(_point)
@@ -293,6 +313,11 @@ func _process(delta: float) -> void:
 			_insight.hide()
 	if _blocked() or _ending_panel.visible:
 		return
+	_air_time = fposmod(_air_time+delta,18.0)
+	_air_left -= delta
+	if _air_left <= 0:
+		_air_left = AIR_STEP + fmod(_air_left,AIR_STEP)
+		_air.queue_redraw()
 	if _notice_time > 0:
 		_notice_time -= delta
 		if _notice_time <= 0:
@@ -303,7 +328,13 @@ func _process(delta: float) -> void:
 	if _waymarks.visible:
 		_trim_route()
 	if moved:
-		_near = _arrived()
+		var next := _arrived()
+		if next != _near:
+			if _near >= 0:
+				_signs[_near].queue_redraw()
+			_near = next
+			if _near >= 0:
+				_signs[_near].queue_redraw()
 		_travel.queue_redraw()
 
 
@@ -467,9 +498,12 @@ func _paint_bridge() -> void:
 		deck.append(Road.LANTERN_BRIDGE[i]*Road.SCALE)
 	deck.append(Road.stop(Site.BELL))
 	var planks := PackedVector2Array()
+	var grain := PackedVector2Array()
 	var rail := PackedVector2Array()
+	var edge := PackedVector2Array()
 	for i: int in deck.size():
 		rail.append(deck[i]+Vector2(0,-17))
+		edge.append(deck[i]+Vector2(0,9))
 		if i == 0:
 			continue
 		var count := ceili(deck[i].distance_to(deck[i-1])/8.0)
@@ -477,13 +511,21 @@ func _paint_bridge() -> void:
 			var p := deck[i-1].lerp(deck[i],(j+0.5)/count)
 			planks.append(p+Vector2(-2,-7))
 			planks.append(p+Vector2(2,7))
+			if (i+j)%3 != 0:
+				grain.append(p+Vector2(-3,-7))
+				grain.append(p+Vector2(0,3))
 	var wood := Color("#442619")
-	_terrain.draw_polyline(deck,wood,19)
-	_terrain.draw_multiline(planks,Color("#da9a58"),6)
+	_terrain.draw_polyline(edge,Color("#222125ba"),12)
+	_terrain.draw_polyline(deck,wood,20)
+	_terrain.draw_multiline(planks,Color("#bd8449"),6)
+	_terrain.draw_multiline(grain,Color("#edc57e"),2)
+	_terrain.draw_polyline(edge,Color("#845333"),3)
 	_terrain.draw_polyline(rail,wood,3)
+	_terrain.draw_polyline(Transform2D(0,Vector2(0,-2))*rail,Color("#e1bf81"),1.5)
 	for i: int in range(1,deck.size()-1,2):
 		var p := rail[i].round()
 		_terrain.draw_rect(Rect2(p-Vector2(3,5),Vector2(6,16)),wood)
+		_terrain.draw_line(p-Vector2(3,2),p+Vector2(3,2),Color("#e3b97e"),3)
 		# 顾守拙的暗号，一高一低两盏灯。
 		if i != 3 and i != 7:
 			continue
@@ -496,6 +538,39 @@ func _paint_bridge() -> void:
 		_terrain.draw_rect(Rect2(lamp-Vector2(7,7),Vector2(14,14)),Ink.CINNABAR)
 		_terrain.draw_rect(Rect2(lamp-Vector2(4,6),Vector2(8,12)),Color("#fff398"))
 		_terrain.draw_rect(Rect2(lamp+Vector2(-1,9),Vector2(3,5)),GOLD)
+
+
+func _paint_air() -> void:
+	# 舟已系岸，只让水纹从船头先后散开。岸边、竹林和船篷均保留底图。
+	for i: int in 4:
+		var near_boat := i < 2
+		var p := Vector2(1484,722) if near_boat else Vector2(1523,706)
+		var u := fposmod(_air_time/(3.0 if near_boat else 2.25)+i*0.39,1.0)
+		var r := 8 + 36*u
+		p += Vector2(u*7,2+7*u)
+		var wave := PackedVector2Array([p+Vector2(-r,-1),p+Vector2(-r*0.46,2),p+Vector2(r*0.38,2),
+				p+Vector2(r,0),p+Vector2(r*1.23,-3)])
+		_air.draw_polyline(wave,Color(0.86,1,0.88,0.83*sin(PI*u)),1.8,true)
+		_air.draw_line(p+Vector2(7,4),p+Vector2(r,3),Color(0.04,0.26,0.23,0.46*sin(PI*u)),2)
+	# 远处瀑口几线飞白，三只山鸟从水雾前掠过，振翅后收翼滑翔。
+	for i: int in 5:
+		var u := fposmod(2*_air_time+0.34*i,1.0)
+		var p := Vector2(1504+i*6,93+49*u)
+		_air.draw_line(p,p+Vector2(-1,11),Color(1,1,1,0.66*sin(PI*u)),2.0)
+	for i: int in 3:
+		var u := fposmod(_air_time+2.1-0.61*i,18.0)/8.5
+		if u >= 1:
+			continue
+		var fade := smoothstep(0,0.14,u)*(1-smoothstep(0.81,1,u))
+		var p := Vector2(1525-322*u,126-80*u-22*sin(PI*u)+sin(3.2*i+0.4)*9+i*6)
+		var age := 8.5*u
+		var beat := 0.5+0.5*cos(3.8*age+i)
+		var lift := (4+sin(12.8*age+1.4*i)*7*beat)*(1-0.08*i)
+		var wing := 12-i*2
+		var shape := PackedVector2Array([p+Vector2(-wing,-lift),p+Vector2(-4,-3),p,
+				p+Vector2(4,-4),p+Vector2(wing,-lift-1)])
+		_air.draw_polyline(shape,Color(0.07,0.14,0.17,0.86*fade),2.8,true)
+		_air.draw_line(p+Vector2(-3,0),p+Vector2(4,0),Color(1,0.96,0.8,fade),1.6,true)
 
 
 func _paint() -> void:
@@ -514,38 +589,93 @@ func _paint() -> void:
 
 
 func _paint_sign(b: Button, id: int) -> void:
+	# 热区仍取原题签。地名压在渐退的墨晕上，章次和归程只作小字。
 	var large := _destination(id)
 	var sealed := not _reason(id).is_empty()
 	var seen := not large and GameState.road_memories.has(EVENTS[id-Site.REED])
-	var lit := not sealed and (b.is_hovered() or _suggested == id)
-	var tint := Ink.CINNABAR if lit else (Color("#2d2f2bf7") if sealed else Color("#172623fb"))
-	var line := GOLD if lit else Color("#dac591")
-	var center := b.size.y*0.5
-	if large:
-		Ink.wash(b,Rect2(Vector2.ZERO,b.size),tint)
-		Ink.rule(b,Vector2(21,3),b.size.x-21,line)
-		Ink.rule(b,Vector2(b.size.x-21,b.size.y-4),21-b.size.x,line)
-	else:
-		Ink.wash(b,Rect2(15,2,b.size.x-16,b.size.y-4),tint)
-	var pin := Vector2(29,center) if large else Vector2(19,center)
-	Ink.diamond(b,pin,20,Color("#21221d") if sealed else Scroll.SEAL,line,2)
+	var guide := not sealed and _suggested == id
+	var focus := not sealed and (b.is_hovered() or _near == id)
+	var place: String = LABELS[id]
+	var detail := b.text.trim_suffix(place).strip_edges()
+	var font := WuxiaTheme.title_font()
+	var size_pt := 37 if large else 30
+	var main_width := font.get_string_size(place,HORIZONTAL_ALIGNMENT_LEFT,-1,size_pt).x
+	var small_width := 0.0 if detail.is_empty() else font.get_string_size(detail,HORIZONTAL_ALIGNMENT_LEFT,-1,24).x+7
+	var gap := 42.0 if large else 31.0
+	var width := gap+small_width+main_width
+	var half := b.size*0.5
+	var x := roundf(half.x-width*0.5)
+	var ink_size := Vector2(width*1.38+10,83 if large else 70)
+	b.draw_texture_rect(_shade,Rect2(half-ink_size*0.5,ink_size),false,Color("#121c19e6"))
+	var symbol := Vector2(x+gap*0.41,half.y)
+	var metal := Color("#d6cfb6") if sealed else GOLD
 	if sealed:
-		b.draw_arc(pin-Vector2(0,2),5,PI,TAU,12,line,2.5,true)
-		b.draw_rect(Rect2(pin-Vector2(7,2),Vector2(14,11)),line)
-		b.draw_circle(pin+Vector2(0,3),2,Ink.BLACK)
-	elif seen:
-		b.draw_polyline(PackedVector2Array([pin+Vector2(-9,0),pin+Vector2(-2,6),pin+Vector2(8,-7)]),line,3,true)
+		b.draw_arc(symbol-Vector2(0,3),7,PI,TAU,12,Ink.BLACK,7,true)
+		b.draw_arc(symbol-Vector2(0,3),7,PI,TAU,12,metal,3,true)
+		b.draw_rect(Rect2(symbol-Vector2(12,5),Vector2(24,18)),Ink.BLACK)
+		b.draw_rect(Rect2(symbol-Vector2(10,3),Vector2(20,14)),metal)
+		b.draw_circle(symbol+Vector2(0,3),2.8,Ink.BLACK)
 	elif large:
-		# 屋檐与门洞，和沿路可查访的提灯区分。
-		b.draw_polyline(PackedVector2Array([pin+Vector2(-11,0),pin+Vector2(0,-9),pin+Vector2(11,0)]),line,3,true)
-		b.draw_rect(Rect2(pin-Vector2(7,1),Vector2(14,9)),line)
-		b.draw_rect(Rect2(pin+Vector2(-2,2),Vector2(4,6)),Scroll.SEAL)
+		_site_seal(b,symbol,id,guide or focus)
 	else:
-		b.draw_circle(pin,7,line)
-		b.draw_line(pin+Vector2(-5,-10),pin+Vector2(5,-10),line,2)
-		b.draw_line(pin+Vector2(0,8),pin+Vector2(0,14),line,2)
-	var pt := 34 if large else 28
-	Ink.write(b,Vector2(pin.x+14,center+pt*0.35),b.text,pt,Ink.SILK,b.size.x-pin.x-24,false,2)
+		_lantern(b,symbol,seen,guide or focus)
+	x += gap
+	if not detail.is_empty():
+		Ink.write(b,Vector2(x,half.y+8),detail,24,metal,-1,false,4)
+		x += small_width
+	var tint := metal if sealed or guide else Ink.SILK
+	if focus:
+		tint = Color("#ffefad")
+	Ink.write(b,Vector2(x,half.y+roundf(size_pt*0.34)),place,size_pt,tint,-1,false,5)
+	if guide or focus:
+		# 朱笔只点所往。靠近或悬停时用细金线托住三个地名字。
+		var start := Vector2(x,half.y+size_pt*0.59)
+		var mark := Ink.CINNABAR if guide else Color("#3c271e")
+		b.draw_line(start,start+Vector2(main_width,-1),mark,5,true)
+		Ink.rule(b,start-Vector2(0,2),main_width,GOLD)
+		if guide:
+			Ink.diamond(b,start+Vector2(main_width+3,-1),6,Ink.CINNABAR,GOLD,1.8)
+
+
+func _site_seal(c: Control, at: Vector2, id: int, warm: bool) -> void:
+	# 镇门、渡船、驿舍和重峰共用方寸印面。
+	c.draw_set_transform(at,-0.052)
+	var paper := Color("#fff1bd") if warm else Color("#edd193")
+	c.draw_rect(Rect2(-17,-17,34,34),Color("#231710"))
+	c.draw_rect(Rect2(-15,-15,30,30),Color("#ac341c") if warm else Color("#532f24"))
+	c.draw_rect(Rect2(-15,-15,30,30),paper,false,1.7)
+	match id:
+		Site.FERRY:
+			c.draw_polyline(PackedVector2Array([Vector2(-11,2),Vector2(-6,7),Vector2(5,7),Vector2(11,2)]),paper,3)
+			c.draw_arc(Vector2(0,2),7,PI,TAU,10,paper,3,true)
+			c.draw_line(Vector2(-10,2),Vector2(10,2),paper,2)
+		Site.WUDANG:
+			c.draw_polyline(PackedVector2Array([Vector2(-11,6),Vector2(-4,-7),Vector2(3,6)]),paper,3)
+			c.draw_polyline(PackedVector2Array([Vector2(0,0),Vector2(5,-7),Vector2(11,6)]),paper,3)
+			c.draw_line(Vector2(-9,8),Vector2(10,8),paper,2)
+		_:
+			c.draw_polyline(PackedVector2Array([Vector2(-11,-2),Vector2(0,-9),Vector2(11,-2)]),paper,3)
+			c.draw_line(Vector2(-10,0),Vector2(10,0),paper,2)
+			c.draw_multiline(PackedVector2Array([Vector2(-7,0),Vector2(-7,9),Vector2(7,0),Vector2(7,9)]),paper,3)
+			if id == Site.POST:
+				c.draw_line(Vector2(0,0),Vector2(0,8),paper,2)
+	c.draw_set_transform(Vector2.ZERO)
+
+
+func _lantern(c: Control, at: Vector2, seen: bool, lit: bool) -> void:
+	c.draw_texture_rect(_shade,Rect2(at-Vector2(27,29),Vector2(54,58)),false,
+			Color("#ffbc597d") if lit else Color("#24130cbe"))
+	c.draw_line(at-Vector2(0,18),at+Vector2(0,17),Ink.BLACK,5)
+	c.draw_line(at+Vector2(0,10),at+Vector2(0,18),GOLD,3)
+	c.draw_circle(at,13,Color("#27140c"))
+	c.draw_circle(at,11,Color("#23413b") if seen else Color("#b64619"))
+	c.draw_multiline(PackedVector2Array([at+Vector2(-7,-12),at+Vector2(7,-12),
+			at+Vector2(-7,11),at+Vector2(7,11)]),GOLD,3)
+	if seen:
+		c.draw_polyline(PackedVector2Array([at+Vector2(-7,0),at+Vector2(-2,5),at+Vector2(7,-6)]),Ink.SILK,3,true)
+	else:
+		c.draw_circle(at,7,Color("#ffcc62"))
+		c.draw_line(at-Vector2(0,5),at+Vector2(0,5),Color("#fff6c2"),5)
 
 
 func _mark_route() -> void:
@@ -608,10 +738,10 @@ func _paint_travel() -> void:
 		_order.sort_custom(_by_depth)
 	for i: int in _order:
 		_traveller(i)
-	# 领队上方的金色路引，随脚点移动，不遮住脸。
-	var tip := front-Vector2(0,98)
-	c.draw_colored_polygon(PackedVector2Array([tip+Vector2(-15,0),tip+Vector2(15,0),tip+Vector2(0,17)]),Color("#322016"))
-	c.draw_colored_polygon(PackedVector2Array([tip+Vector2(-11,2),tip+Vector2(11,2),tip+Vector2(0,13)]),GOLD)
+	# 金色路引只占头顶一小角，组队时仍能认清领队。
+	var tip := front-Vector2(0,96)
+	c.draw_colored_polygon(PackedVector2Array([tip+Vector2(-13,-3),tip,tip+Vector2(13,-3),tip+Vector2(0,15)]),Ink.BLACK)
+	c.draw_colored_polygon(PackedVector2Array([tip+Vector2(-9,0),tip+Vector2(0,2),tip+Vector2(9,0),tip+Vector2(0,11)]),GOLD)
 	_pointer = Rect2()
 	if _ending_panel.visible:
 		return
@@ -627,10 +757,9 @@ func _paint_travel() -> void:
 			ground = maxf(ground,_traveller_feet[i].y)
 		_pointer = Rect2(clampf(front.x-width*0.5,9,DESIGN.x-width-9),ground+17,width,47)
 		var p := _pointer.position
-		c.draw_rect(_pointer,Color("#1e1b13ee"))
-		Ink.rule(c,p,width,GOLD)
-		Ink.rule(c,p+_pointer.size,-width,GOLD)
-		Ink.write(c,p+Vector2(0,32),line,25,GOLD,width,true)
+		c.draw_texture_rect(_shade,_pointer.grow_individual(24,10,24,10),false,Color("#171a14f5"))
+		Ink.rule(c,p+Vector2(12,44),width-24,GOLD)
+		Ink.write(c,p+Vector2(0,32),line,25,Ink.SILK,width,true,4)
 
 
 func _traveller(index: int) -> void:

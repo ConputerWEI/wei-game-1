@@ -3,6 +3,7 @@ extends Control
 const Ink := preload("res://ui/ink.gd")
 const Scroll := preload("res://ui/scroll.gd")
 const Guide := preload("res://ui/quest_guide.gd")
+const Chapter := preload("res://systems/first_chapter.gd")
 const ART := preload("res://ui/travel.svg")
 const Shops := preload("res://world/qixi_street.gd")
 const NAMES := ["侠客","武学","经脉","任务","舆图","存/读档"]
@@ -31,6 +32,14 @@ var _dots: Array[Vector2] = []
 var _page := Control.new()
 var _log := PanelContainer.new()
 var _lines := VBoxContainer.new()
+var _heading: Label
+var _entry_buttons: Array[Button] = []
+var _notes_title: Label
+var _notes: Array[Label] = []
+var _help: Label
+var _keys: Label
+var _book_state: Array = []
+var _goal_width := 510.0
 var coach := Button.new()
 var _home := false
 
@@ -78,7 +87,9 @@ func _ready() -> void:
 	Scroll.dialog(_log,1190,756)
 	_log.add_child(_lines)
 	_lines.add_theme_constant_override("separation",17)
+	_build_book()
 	resized.connect(_layout)
+	_layout()
 
 
 func _layout() -> void:
@@ -88,10 +99,11 @@ func _layout() -> void:
 	coach.position = Vector2(size.x-265,139)
 	_tracker.size.y = 158 if GameState.current_map in ["posthouse","wudang"] else 129
 	_tracker.queue_redraw()
-	_map.queue_redraw()
 
 
 func refresh(scene: Node) -> void:
+	var previous := _row
+	var old_place := _place
 	_home = GameState.current_map == "qixi_town"
 	_town = scene if _home and is_instance_valid(scene) and "_interactables" in scene else null
 	_place = "青溪镇" if _home else "雁回渡"
@@ -110,14 +122,23 @@ func refresh(scene: Node) -> void:
 		if row.id == track:
 			_row = row
 	track = _row.id
+	if previous.get("goal") != _row.goal:
+		_goal_width = maxf(510.0,190.0+WuxiaTheme.create_cjk_font().get_string_size(_row.goal,HORIZONTAL_ALIGNMENT_LEFT,-1,25).x)
 	_target = null
 	if is_instance_valid(_town):
 		for entry: Dictionary in _town._interactables:
 			if entry.id == _row.target:
 				_target = entry.node
 	_pin.visible = is_instance_valid(_target)
-	_pin.queue_redraw()
-	_layout()
+	if previous != _row or old_place != _place:
+		_tracker.size.y = 158 if GameState.current_map in ["posthouse","wudang"] else 129
+		_tracker.queue_redraw()
+	if _home:
+		_last = Vector3.INF
+		_pin.queue_redraw()
+	if reading():
+		_cursor = clampi(_cursor,0,_entries.size()-1)
+	_fill()
 
 
 func _process(_delta: float) -> void:
@@ -174,8 +195,7 @@ func _draw_tracker() -> void:
 	var b := _tracker
 	var main: bool = _row.id == "main"
 	var gold := Ink.GOLD if main else Color("#a9e6ce")
-	var width := maxf(510.0,190.0+WuxiaTheme.create_cjk_font().get_string_size(_row.goal,HORIZONTAL_ALIGNMENT_LEFT,-1,25).x)
-	Ink.wash(b,Rect2(-28,0,width,126),Color("#181914e4"),true)
+	Ink.wash(b,Rect2(-28,0,_goal_width,126),Color("#181914e4"),true)
 	var p := Vector2(59,49)
 	b.draw_line(p-Vector2(0,35),p+Vector2(0,57),gold,2)
 	Ink.diamond(b,p,32,Ink.BLACK,gold)
@@ -270,10 +290,14 @@ func reading() -> bool:
 
 
 func open_book() -> void:
-	_page.show()
+	var previous := _cursor
 	_cursor = _entries.find(_row)
-	book_opened.emit(true)
 	_fill()
+	if previous != _cursor and _cursor >= 0:
+		_entry_buttons[previous].queue_redraw()
+		_entry_buttons[_cursor].queue_redraw()
+	_page.show()
+	book_opened.emit(true)
 
 
 func close_book() -> void:
@@ -281,42 +305,89 @@ func close_book() -> void:
 	book_opened.emit(false)
 
 
-func _fill() -> void:
-	for child in _lines.get_children():
-		_lines.remove_child(child)
-		child.queue_free()
+func _build_book() -> void:
 	var head := HBoxContainer.new()
 	_lines.add_child(head)
-	head.add_child(Scroll.caption("江 湖 纪 事     ·     "+_place,40,Scroll.SEAL))
+	_heading = Scroll.caption("",40,Scroll.SEAL)
+	head.add_child(_heading)
 	head.add_child(Scroll.action("合卷  Esc",close_book))
-	for i in _entries.size():
-		var data := _entries[i]
+	_notes_title = Scroll.caption("随手记",32,Scroll.SEAL)
+	_lines.add_child(_notes_title)
+	_help = Scroll.caption("点选一项追踪    ·    ↑ ↓ 选择    E 确定    J 合卷",23,Scroll.UMBER)
+	_lines.add_child(_help)
+	_keys = Scroll.caption("WASD 行走    E / 空格 交谈    F5 快存    F9 快读    F8 景深    M 配乐    F11 全屏",22,Scroll.UMBER)
+	_lines.add_child(_keys)
+	_reserve(3,Chapter.CLUES.size()+2)
+
+
+# 保留标题、按钮和笔记行。回调只持有索引，切地图或读档后永远读新条目。
+func _reserve(entries: int, notes: int) -> void:
+	while _entry_buttons.size() < entries:
+		var i := _entry_buttons.size()
 		var b := Button.new()
-		b.text = data.title
 		Ink.bare(b)
 		b.custom_minimum_size.y = 140
-		b.draw.connect(_draw_entry.bind(b,data,i))
+		b.draw.connect(_draw_entry.bind(b,i))
 		b.pressed.connect(_select.bind(i))
+		b.hide()
+		_entry_buttons.append(b)
 		_lines.add_child(b)
+		_lines.move_child(b,_notes_title.get_index())
+	while _notes.size() < notes:
+		var label := Scroll.caption("",25,Scroll.INK)
+		label.hide()
+		_notes.append(label)
+		_lines.add_child(label)
+		_lines.move_child(label,_help.get_index())
+
+
+func _fill() -> void:
 	var notes := PackedStringArray()
 	if GameState.current_map == "posthouse":
-		notes = preload("res://systems/first_chapter.gd").journal(GameState.chapter,DataLoader.first_chapter)
+		notes = Chapter.journal(GameState.chapter,DataLoader.first_chapter)
 	elif GameState.current_map == "wudang":
 		notes = Guide.wudang_notes()
-	if not notes.is_empty():
-		_lines.add_child(Scroll.caption("随手记",32,Scroll.SEAL))
-		for note: String in notes:
-			_lines.add_child(Scroll.caption(note,25,Scroll.INK))
-		if GameState.current_map != "wudang":
-			return
-	var help := Scroll.caption("点选一项追踪    ·    ↑ ↓ 选择    E 确定    J 合卷",23,Scroll.UMBER)
-	_lines.add_child(help)
-	if GameState.current_map == "wudang":
+	var state := [_place,GameState.current_map,track,_entries,notes]
+	if state == _book_state:
 		return
-	_lines.add_child(Scroll.caption("WASD 行走    E / 空格 交谈    F5 快存    F9 快读    F8 景深    M 配乐    F11 全屏",22,Scroll.UMBER))
+	var previous: Array = _book_state[3] if not _book_state.is_empty() else []
+	var old_track: String = _book_state[2] if not _book_state.is_empty() else ""
+	_book_state = state
+	_reserve(_entries.size(),notes.size())
+	_heading.text = "江 湖 纪 事     ·     "+_place
+	for i in _entry_buttons.size():
+		var b := _entry_buttons[i]
+		b.visible = i < _entries.size()
+		b.text = _entries[i].title if b.visible else ""
+		if b.visible and (i >= previous.size() or previous[i] != _entries[i] or (track != old_track and _entries[i].id in [track,old_track])):
+			b.queue_redraw()
+	_notes_title.visible = not notes.is_empty()
+	for i in _notes.size():
+		var line := _notes[i]
+		line.visible = i < notes.size()
+		line.text = notes[i] if line.visible else ""
+	_help.visible = notes.is_empty() or GameState.current_map == "wudang"
+	_keys.visible = notes.is_empty() and GameState.current_map != "wudang"
 
 
-func _draw_entry(b: Button, data: Dictionary, index: int) -> void:
+func prime_pages(c: Control) -> void:
+	# 在标题已有的预热画布画同字号字形，不打开纪事，也不占用焦点。
+	for label: Label in [_heading,_notes_title,_help,_keys]:
+		c.draw_string(label.get_theme_font("font"),Vector2(0,149),label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size"))
+	Ink.write(c,Vector2.ZERO,"合卷 Esc 追踪中",26)
+	Ink.write(c,Vector2.ZERO,"主支",28)
+	Ink.write(c,Vector2.ZERO,"武当山门 三汊驿 青溪镇 雁回渡",40)
+	for entry in _entries:
+		Ink.write(c,Vector2.ZERO,entry.title,33)
+		Ink.write(c,Vector2.ZERO,entry.goal,27,Ink.GOLD,-1,true)
+		Ink.write(c,Vector2.ZERO,entry.note,23,Ink.GOLD,-1,true)
+	Ink.write(c,Vector2.ZERO,"上钟楼时 气血上限多 16 点 守钟每拨多一手 首拨 后两拨各 截信 余 0123456789 。 ，",25,Ink.GOLD,-1,true)
+
+
+func _draw_entry(b: Button, index: int) -> void:
+	if index >= _entries.size():
+		return
+	var data := _entries[index]
 	var color := Scroll.SEAL if data.id == "main" else Scroll.PINE
 	if index == _cursor or b.is_hovered():
 		Ink.wash(b,Rect2(Vector2.ZERO,b.size),Color("#93562620"))
@@ -341,8 +412,10 @@ func navigate(key: int) -> void:
 	if key in [KEY_J,KEY_ESCAPE]:
 		close_book()
 	elif key in [KEY_UP,KEY_DOWN]:
+		var old := _cursor
 		_cursor = posmod(_cursor+(-1 if key == KEY_UP else 1),_entries.size())
-		for item in _lines.get_children():
-			item.queue_redraw()
+		if old != _cursor:
+			_entry_buttons[old].queue_redraw()
+			_entry_buttons[_cursor].queue_redraw()
 	elif key in [KEY_E,KEY_ENTER,KEY_SPACE]:
 		_select(_cursor)

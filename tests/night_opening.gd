@@ -1,5 +1,5 @@
 extends SceneTree
-## --fixed-fps 60 --quit-after 2400。窗口加 -- --out=绝对目录 可截取七张片头实景。
+## --fixed-fps 60 --quit-after 9400。窗口加 -- --out=绝对目录 可截取多张片头实景。
 var main: Node
 var gs: Node
 var scratch := ""
@@ -106,10 +106,10 @@ func _play(pause_once: bool) -> float:
 	_isolated(town,gate)
 	var elapsed := 0.0
 	var paused_once := false
-	var shots := [1.4,4.3,4.95,6.2,7.7,9.4,10.6]
+	var shots := [1.6,5.55,10.5,17.4,20.6,25.1,30.8,33.51,36.9,40.5,42.85,44.05,45.23,47.64,49.85,51.6,55.5,58.13,61.65]
 	var next := 0
-	for frame in 1200:
-		if not main._intro.visible or elapsed > 18.0:
+	for frame in 4250:
+		if not main._intro.visible or elapsed > 66.0:
 			break
 		if pause_once and not paused_once and elapsed >= 1.0:
 			paused_once = true
@@ -195,7 +195,7 @@ func _run() -> void:
 	var before := FileAccess.get_file_as_bytes(slot)
 	var duration := await _play(false)
 	var resumed := await _play(true)
-	_check(duration >= 10.6 and duration < 18.0 and absf(duration-resumed) < 0.3,
+	_check(duration >= 63.8 and duration < 66.0 and absf(duration-resumed) < 0.3,
 			"C holds timeline for three seconds, active durations %.2f / %.2f" % [duration,resumed])
 	_check(before == FileAccess.get_file_as_bytes(slot),"F5 did not overwrite the test slot")
 	await _skip_and_talk(KEY_F)

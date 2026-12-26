@@ -242,7 +242,6 @@ func _process(dt: float) -> void:
 
 func _tick(dt: float) -> void:
 	if reading:
-		queue_redraw()
 		return
 	clock += dt
 	_ttl -= dt
@@ -394,10 +393,12 @@ func handle(code: int, click: bool, pos: Vector2) -> void:
 			_inspect_next = not _inspect_next
 		else:
 			reading = not reading
+			queue_redraw()
 		return
 	if reading:
 		if code == KEY_ESCAPE or click:
 			reading = false
+			queue_redraw()
 		return
 	if model.result == "" and (code == KEY_R or (click and _slot(7).has_point(pos))):
 		if aiming:
@@ -412,7 +413,7 @@ func handle(code: int, click: bool, pos: Vector2) -> void:
 		var lose := model.result == "lost"
 		if lose and (code == KEY_ESCAPE or (click and Rect2(974,589,312,76).has_point(pos))):
 			finished.emit("cancel")
-		elif code in [KEY_E,KEY_ENTER,KEY_SPACE] or (click and Rect2(632 if lose else 804,589,312,76).has_point(pos)):
+		elif code in [KEY_E,KEY_ENTER,KEY_KP_ENTER] or (click and Rect2(632 if lose else 804,589,312,76).has_point(pos)):
 			if lose:
 				begin()
 			else:
@@ -434,7 +435,7 @@ func handle(code: int, click: bool, pos: Vector2) -> void:
 	if aiming:
 		if click and code == 0:
 			_leap(_tile(pos))
-		elif code in [KEY_E,KEY_ENTER]:
+		elif code in [KEY_E,KEY_ENTER,KEY_KP_ENTER]:
 			_leap(landing)
 		else:
 			var dir := Vector2i.ZERO
@@ -465,7 +466,7 @@ func handle(code: int, click: bool, pos: Vector2) -> void:
 		return
 	match code:
 		KEY_4: _strike(3)
-		KEY_E,KEY_ENTER: _attack()
+		KEY_E,KEY_ENTER,KEY_KP_ENTER: _attack()
 		KEY_SPACE: _strike(-1)
 		KEY_A,KEY_LEFT: _walk(model.hero.cell+Vector2i.LEFT)
 		KEY_D,KEY_RIGHT: _walk(model.hero.cell+Vector2i.RIGHT)

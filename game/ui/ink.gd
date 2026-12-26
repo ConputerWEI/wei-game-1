@@ -5,16 +5,43 @@ const GOLD := Color("#f4ce84")
 const SILK := Color("#fff2d2")
 const CINNABAR := Color("#96311d")
 
+# 两种收笔各建一份单位网格。尺寸和墨色由画布传入，不为每个按钮重新裁三角形。
+static var _strokes: Dictionary = {}
+
+
 static func wash(c: Control, r: Rect2, color: Color, fade := false) -> void:
-	# 笔腹到飞白，固定取样避免悬停时毛边跳动。
-	var a := r.position
-	var s := r.size
+	if not _strokes.has(fade):
+		_strokes[fade] = _brush(fade)
+	var transform := Transform2D(Vector2(r.size.x,0),Vector2(0,r.size.y),r.position)
+	c.draw_mesh(_strokes[fade],null,transform,color)
+
+
+static func _add_stroke(arrays: Array, points: PackedVector2Array, colors: PackedColorArray) -> void:
+	var triangles := Geometry2D.triangulate_polygon(points)
+	if triangles.is_empty():
+		return
+	var first: int = arrays[Mesh.ARRAY_VERTEX].size()
+	arrays[Mesh.ARRAY_VERTEX].append_array(points)
+	arrays[Mesh.ARRAY_COLOR].append_array(colors)
+	for index in triangles:
+		arrays[Mesh.ARRAY_INDEX].append(first+index)
+
+
+static func _brush(fade: bool) -> ArrayMesh:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector2Array()
+	arrays[Mesh.ARRAY_COLOR] = PackedColorArray()
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array()
+	var a := Vector2.ZERO
+	var s := Vector2.ONE
+	var color := Color.WHITE
 	var tail := Color(color, 0.0 if fade else color.a*0.76)
 	var points := PackedVector2Array([
 		a+Vector2(0,s.y*0.14),a+s*Vector2(0.14,0.04),a+s*Vector2(0.74,0.02),
 		a+s*Vector2(1.0,0.13),a+s*Vector2(0.96,0.50),a+s*Vector2(1,0.91),
 		a+s*Vector2(0.74,0.94),a+s*Vector2(0.16,0.99),a+s*Vector2(0.015,0.91)])
-	c.draw_polygon(points,PackedColorArray([color,color,color,tail,tail,tail,color,color,color]))
+	_add_stroke(arrays,points,PackedColorArray([color,color,color,tail,tail,tail,color,color,color]))
 	for i in range(30):
 		var t := (i+0.5)/30.0
 		var x := 0.018*sin(i*45.1)+0.015
@@ -25,7 +52,11 @@ static func wash(c: Control, r: Rect2, color: Color, fade := false) -> void:
 		var d := Vector2(0,s.y*(0.019+0.022*sin(i*11.2)))
 		var pigment := Color(color,color.a*0.61)
 		if d.y > 0.001:
-			c.draw_polygon(PackedVector2Array([p,p+d,m+d,q,m]),PackedColorArray([pigment,pigment,pigment,Color(color,0),pigment]))
+			_add_stroke(arrays,PackedVector2Array([p,p+d,m+d,q,m]),PackedColorArray([pigment,pigment,pigment,Color(color,0),pigment]))
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return mesh
+
 
 static func write(c: Control, at: Vector2, words: String, pt: int, tint := SILK, width := -1.0, regular := false, edge := 0) -> void:
 	var font := WuxiaTheme.create_cjk_font() if regular else WuxiaTheme.title_font()

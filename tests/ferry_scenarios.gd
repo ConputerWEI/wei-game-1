@@ -392,6 +392,9 @@ func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
 	check(gs.quest_stage == "ambush_done" and gs.ferry_choice == "", "no choice before player confirms")
 	check(_press_button(main._ferry_modal, "选择守渡" if route == "rescue" else "选择截账"), "route button")
 	_check_departure(main, route, false)
+	check(main._drill.visible and bamboo.process_mode == Node.PROCESS_MODE_DISABLED, "pause first fight for practice")
+	_key(KEY_F)
+	check(not main._drill.visible and bamboo.process_mode == Node.PROCESS_MODE_INHERIT and not bamboo._auto_enabled, "return to manual battle")
 	check(bamboo._in_battle and gs.ferry_choice == route, "chosen battle")
 	# Full battle is covered separately. Drive the actual inn and both follow-up conversations.
 	gs.complete_ferry_battle(route, true)
@@ -508,6 +511,30 @@ func _choose(main: Node, label: String) -> void:
 	check(_press_button(main._dlg_btn_box, label), "choice " + label + " after " + main._dlg_text.text)
 
 
+func _exchange(main: Node, keys: Array) -> void:
+	var duel: Node = main._mentor
+	check(duel.visible and not main._dlg_panel.visible and not main._hud_bar.visible,"duel owns input")
+	if not duel.visible:
+		return
+	_key(KEY_SPACE)
+	_key(KEY_5)
+	_key(KEY_F5)
+	check(not duel.busy and duel.session.round == 1 and not main._save_modal.visible,"no unintended move or surrender")
+	for code: Key in keys:
+		_key(code)
+		check(duel.busy, "animated blow")
+		_key(code)
+		for i in 136:
+			duel._process(1.0/60)
+			if not duel.busy:
+				break
+		if duel.session.finished:
+			break
+	check(duel.session.finished,"six-round resolution")
+	_key(KEY_E)
+	check(not duel.visible and main._dlg_panel.visible,"teacher feedback")
+
+
 func _check_training() -> void:
 	gs.reset_new_game()
 	var main: Node = load("res://world/main.tscn").instantiate()
@@ -531,14 +558,10 @@ func _check_training() -> void:
 	_choose(main, "请教")
 	check("skill_hengjianglan" not in gs.learned_skills, "no lesson before win")
 	var before: Dictionary = gs.affection.duplicate()
+	_exchange(main,[KEY_1,KEY_1,KEY_1,KEY_1,KEY_1,KEY_1])
+	check(not gs.flags.spar_won_ally_lu and gs.affection == before, "loss is safe")
 	_choose(main, "切磋")
-	_choose(main, "收招")
-	check(not gs.flags.spar_won_ally_lu and gs.affection == before, "yield is safe")
-	_choose(main, "切磋")
-	for move: String in ["叩门", "守势", "叩门", "拨雨", "守势", "拨雨"]:
-		_choose(main, move)
-		if gs.flags.spar_won_ally_lu:
-			break
+	_exchange(main,[KEY_3,KEY_4,KEY_3,KEY_2,KEY_4,KEY_2])
 	check(gs.flags.spar_won_ally_lu and gs.affection == before, "Lu training victory")
 	_choose(main, "请教")
 	check(gs.flags.taught_ally_lu_skill_hengjianglan, "Lu teaches")
@@ -570,13 +593,9 @@ func _check_training() -> void:
 	town._trigger_interaction({"id": "ally_su"})
 	_choose(main, "赠予竹针筒")
 	check(gs.affection.ally_su == 100 and "item_needle_case" not in gs.inventory, "Su gift capped")
-	_choose(main, "切磋")
-	for move: String in ["叩门", "叩门", "守势", "拨雨", "叩门", "拨雨"]:
-		_choose(main, move)
-		if gs.flags.spar_won_ally_su:
-			break
-	check(gs.flags.spar_won_ally_su, "Su training victory")
 	_choose(main, "请教")
+	_exchange(main,[KEY_3,KEY_3,KEY_4,KEY_2,KEY_3,KEY_2])
+	check(gs.flags.spar_won_ally_su, "Su training victory")
 	check(gs.flags.taught_ally_su_skill_xudengzhen and "skill_xudengzhen" in gs.learned_skills, "Su teaches")
 	_choose(main, "告辞")
 	main.free()
@@ -644,6 +663,8 @@ func _check_assists() -> void:
 	check(b._assist_ready and bearer.posture == 30, "Lu still at ford")
 	b._on_grid_cell_clicked(Vector2i(8, 5))
 	b._finish_active_turn(b._get_unit("ally"))
+	check(b._selected_skill == "koumen", "Lu does not reset Shen's last selection")
+	b._skill_buttons.attack.pressed.emit()
 	b._preview_cell(bearer.cell)
 	check("过江刀" in b._hud_stats.text and "可破防" in b._hud_stats.text and bearer.posture == 30, "Lu breaks in preview")
 	b._on_grid_cell_clicked(bearer.cell)

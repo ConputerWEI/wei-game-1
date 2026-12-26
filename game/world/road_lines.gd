@@ -38,12 +38,12 @@ static func line(id: String, route: String, identity: String) -> Array:
 			if route == "rescue":
 				return ["沈清尘", "渡口添了个娃娃。上武当，依阿九说的敲一重一轻，来接我的会是谁？"]
 			if route == "ledger":
-				return ["沈清尘", "渡口添了个娃娃。我得先去洛阳，问问票号，谁还在用爹的手印？"]
+				return ["沈清尘", "渡口添了个娃娃。上武当查了灯钱，再去洛阳问爹的手印。"]
 			return ["灰衣道人", "你听，河那头娃娃的哭声，倒比这口钟传得远。"]
 		"rung_back":
 			if route == "rescue":
 				return ["沈清尘", "樵夫送娘进了医馆。上武当，依阿九说的敲一重一轻，来接我的会是谁？"]
 			if route == "ledger":
-				return ["沈清尘", "樵夫送娘进了医馆。我得先去洛阳，问问票号，谁还在用爹的手印？"]
+				return ["沈清尘", "樵夫送娘进了医馆。上武当查了灯钱，再去洛阳问爹的手印。"]
 			return ["灰衣道人", "那樵夫送娘进了医馆，回头把岭上松动的石阶全垫平了。"]
 	return ["旁白", "江风吹过，芦花齐齐低下头。"]

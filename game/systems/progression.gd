@@ -74,7 +74,7 @@ static func sheet(gs: Node, db: Node) -> Dictionary:
 	for id: String in ["ally_lu","ally_su"]:
 		var lu := id == "ally_lu"
 		var skill := "skill_hengjianglan" if lu else "skill_xudengzhen"
-		var tip := "还枪后切磋，可请教横江拦" if lu else "交差后切磋，好感六十请教续灯针"
+		var tip := "还枪、好感四十，向陆铮请教横江拦" if lu else "交差、好感六十，向苏晚晴请教续灯针"
 		if skill in gs.learned_skills:
 			tip = "已传授" + str(db.martial_arts[skill].name)
 		result.companions.append({"id":id,"name":"陆铮" if lu else "苏晚晴",

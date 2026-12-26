@@ -89,7 +89,7 @@ func _unit(id: String) -> Dictionary:
 	return battle._get_unit(id)
 
 
-func _tap(code: Key = KEY_F) -> void:
+func _tap(code: Key = KEY_SPACE) -> void:
 	for down: bool in [true, false]:
 		var key := InputEventKey.new()
 		key.keycode = code

@@ -8,6 +8,7 @@ var _fade: Tween
 var _muted := false
 var _fighting := false
 var _reading := false
+var _film := false
 
 
 func _ready() -> void:
@@ -37,6 +38,15 @@ func fighting(active: bool) -> void:
 	_update_mix()
 
 
+func film(active: bool) -> void:
+	_film = active
+	_update_mix()
+
+
+func muted() -> bool:
+	return _muted
+
+
 func toggle_music() -> bool:
 	_muted = not _muted
 	_update_mix()
@@ -49,7 +59,7 @@ func _update_mix() -> void:
 	if _fade:
 		_fade.kill()
 	_fade = create_tween()
-	var quiet := _muted or _fighting
+	var quiet := _muted or _fighting or _film
 	var level := -72.0 if quiet else (-11.0 if _reading else -5.5)
 	_music.stream_paused = false
 	_fade.tween_property(_music, "volume_db", level, 0.48 if quiet else 0.7)

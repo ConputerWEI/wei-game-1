@@ -54,10 +54,16 @@ def validate(src=ROOT / 'data'):
             raise ValueError(f'{name}{e.json_path}: {e.message}') from e
         if isinstance(value, dict):
             for key, row in value.items():
-                require(key == row.get('id', key), f'{name}.{key}: id does not match key')
+                require((name == "wudang" and key == "tactics") or key == row.get('id', key), f'{name}.{key}: id does not match key')
         tables[name] = value
 
     _validate_wudang(tables['wudang']['lines'])
+    for group in ('bridge','assembly'):
+        for key, pair in tables['wudang'][group].items():
+            if any(not part.strip() or any(c in part for c in '\r\n{}') for part in pair):
+                raise ValueError(f'wudang.{group}.{key}: expected a single line')
+        if len({pair[1] for pair in tables['wudang'][group].values()}) != len(tables['wudang'][group]):
+            raise ValueError(f'wudang.{group}: repeated response')
 
     def ref(table, key, location):
         require(key in tables[table], f'{location}: missing {table}.{key}')

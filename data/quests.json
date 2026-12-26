@@ -3,6 +3,7 @@
     "id": "q_ferry",
     "name": "雁回渡",
     "dialogues": [
+      "prologue_river",
       "e01_letter_pickup",
       "e01_notice",
       "e01_ask_hand",

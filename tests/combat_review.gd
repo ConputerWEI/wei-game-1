@@ -1,7 +1,7 @@
 extends SceneTree
 ## AA (T1-28) 手动战斗体验回归测试。用例 2B 在开战后布置边界站位，再用按键、鼠标悬停和点击验证。
 ## 覆盖：
-##   1. 回合 / 即时切换（Tab）连续性：不重置位移、集气、梆数与当前行动者；
+##   1. 回合 / 即时切换（T）连续性：不重置位移、集气、梆数与当前行动者；
 ##   2. 快捷键（1/2/3/F）高亮同步与无效点击容错（界外、不可行河格、射程外空地/敌人不误耗行动）；
 ##   3. 悬停预判与实际出手一致性：拨雨击退推出追击范围 + 背面破防追刀（过江刀）组合结算。
 ## 推荐运行命令：
@@ -35,8 +35,8 @@ func _ensure_toggle_action() -> void:
 		InputMap.add_action("toggle_combat_mode")
 	if InputMap.action_get_events("toggle_combat_mode").is_empty():
 		var ev := InputEventKey.new()
-		ev.physical_keycode = KEY_TAB
-		ev.keycode = KEY_TAB
+		ev.physical_keycode = KEY_T
+		ev.keycode = KEY_T
 		InputMap.action_add_event("toggle_combat_mode", ev)
 
 
@@ -53,6 +53,7 @@ func _run() -> void:
 
 	await _mode_switch_continuity()
 	await _hotkeys_and_invalid_clicks()
+	await _first_controls()
 	await _preview_execution_consistency()
 
 	gs.reset_new_game()
@@ -64,6 +65,42 @@ func _run() -> void:
 	if failures == 0:
 		print("COMBAT_REVIEW_PASS checks=", checks)
 	root.get_node("BattleAudio").finish(0 if failures == 0 else 1)
+
+
+func _physical(key: Key) -> void:
+	for down in [true,false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.pressed = down
+		root.push_input(event)
+
+
+func _first_controls() -> void:
+	context = "first_battle_inputs"
+	if not await _setup_ledger_ferry():
+		return
+	var hero: Dictionary = battle._get_unit("mc_shen")
+	_physical(KEY_F)
+	_check(battle._clock.active_unit_id == "mc_shen","skip does not spend turn")
+	_physical(KEY_D)
+	_check(battle._last_hover == Vector2i(5,4),"physical movement")
+	_physical(KEY_E)
+	_check(hero.cell == Vector2i(5,4),"confirm move")
+	_physical(KEY_3)
+	_physical(KEY_TAB)
+	_check(battle._get_unit_at_cell(battle._last_hover).get("team") == "enemy" and gs.combat_mode == "TURN_BASED","target without mode switch")
+	_physical(KEY_F1)
+	_physical(KEY_SPACE)
+	_physical(KEY_R)
+	_physical(KEY_4)
+	_check(not battle._auto_enabled and battle._clock.active_unit_id == "mc_shen" and battle._help.visible,"no action through guide")
+	_physical(KEY_F1)
+	_physical(KEY_4)
+	_check(hero.get("guarding",false) and battle._clock.active_unit_id == "ally","brace ends the turn")
+	_check(battle._incoming(hero, 20) == 7 and battle._incoming(hero, 20) == 20,"brace catches only the next blow")
+	_physical(KEY_SPACE)
+	_check(battle._clock.active_unit_id == "mc_shen" and battle._selected_skill == "koumen","remember each actor's move")
+	_teardown_battle()
 
 
 func _setup_ledger_ferry() -> bool:
@@ -140,7 +177,7 @@ func _max_atb(units: Array) -> int:
 	return top
 
 
-## 用例 1：Tab 切换回合/即时模式连续性（保留位移、集气、梆数与当前行动者）
+## 用例 1：T 切换回合/即时模式连续性（保留位移、集气、梆数与当前行动者）
 func _mode_switch_continuity() -> void:
 	context = "case1_tab_continuity"
 	if not await _setup_ledger_ferry():
@@ -158,26 +195,26 @@ func _mode_switch_continuity() -> void:
 	var before_atb: Dictionary = snap_before.atb.duplicate()
 
 	# 切到即时模式：GameState 模式立即翻转，但当前行动者、已移动标记、集气与梆数均不得重置
-	_tap_key(KEY_TAB)
+	_tap_key(KEY_T)
 	await process_frame
 	var snap_rt: Dictionary = battle._clock.snapshot(battle._units)
-	_check(gs.combat_mode == "REAL_TIME" and snap_rt.mode == gs.combat_mode, "Tab switches GameState to REAL_TIME")
-	_check(battle._clock.active_unit_id == "mc_shen" and battle._turn_moved, "Tab preserves active unit and moved state")
-	_check(snap_rt.gong_count == snap_before.gong_count and snap_rt.atb == before_atb, "Tab preserves gong and ATB")
+	_check(gs.combat_mode == "REAL_TIME" and snap_rt.mode == gs.combat_mode, "T switches GameState to REAL_TIME")
+	_check(battle._clock.active_unit_id == "mc_shen" and battle._turn_moved, "T preserves active unit and moved state")
+	_check(snap_rt.gong_count == snap_before.gong_count and snap_rt.atb == before_atb, "T preserves gong and ATB")
 	_check("即时模式" in str(battle._hud_log.text), "HUD log reflects REAL_TIME switch")
 
 	# 切回回合模式：同样完整保留
-	_tap_key(KEY_TAB)
+	_tap_key(KEY_T)
 	await process_frame
 	var snap_tb: Dictionary = battle._clock.snapshot(battle._units)
-	_check(gs.combat_mode == "TURN_BASED" and snap_tb.mode == gs.combat_mode, "second Tab switches back to TURN_BASED")
-	_check(battle._clock.active_unit_id == "mc_shen" and battle._turn_moved, "return Tab preserves active unit and moved state")
-	_check(snap_tb.gong_count == snap_before.gong_count and snap_tb.atb == before_atb, "return Tab preserves gong and ATB")
+	_check(gs.combat_mode == "TURN_BASED" and snap_tb.mode == gs.combat_mode, "second T switches back to TURN_BASED")
+	_check(battle._clock.active_unit_id == "mc_shen" and battle._turn_moved, "return T preserves active unit and moved state")
+	_check(snap_tb.gong_count == snap_before.gong_count and snap_tb.atb == before_atb, "return T preserves gong and ATB")
 
 	# 切即时并待机，让时钟推进一段集气（>0 且 <1000），再切回回合核对集气不回退且能继续到下一手动回合
-	_tap_key(KEY_TAB)
+	_tap_key(KEY_T)
 	await process_frame
-	_tap_key(KEY_F)
+	_tap_key(KEY_SPACE)
 	var partial_atb: Dictionary = {}
 	var advanced_partially: bool = false
 	for _i: int in 240: # 给同伴、敌人出招留出时间，只认真实的中段集气。
@@ -189,7 +226,7 @@ func _mode_switch_continuity() -> void:
 			break
 	_check(advanced_partially and "行气" in battle._hud_stats.text, "REAL_TIME shows partial ATB between turns")
 
-	_tap_key(KEY_TAB)
+	_tap_key(KEY_T)
 	await process_frame
 	var resumed_snap: Dictionary = battle._clock.snapshot(battle._units)
 	var no_rollback: bool = true
@@ -211,7 +248,7 @@ func _mode_switch_continuity() -> void:
 	_teardown_battle()
 
 
-## 用例 2A：1/2/3 快捷键高亮同步、无效点击容错与 F 待机收招
+## 用例 2A：1/2/3 快捷键高亮同步、无效点击容错与 空格待机收招
 func _hotkeys_and_invalid_clicks() -> void:
 	context = "case2a_hotkeys_invalid_clicks"
 	if not await _setup_ledger_ferry():
@@ -252,10 +289,10 @@ func _hotkeys_and_invalid_clicks() -> void:
 	_check(crossbow.hp == crossbow_hp, "out-of-range enemy click deals no damage")
 	_check(battle._clock.active_unit_id == "mc_shen" and snap_after_clicks == snap_before, "invalid clicks do not spend turn or advance clock")
 
-	# 按 F 应立即结束沈清尘回合
-	_tap_key(KEY_F)
+	# 按空格应立即结束沈清尘回合
+	_tap_key(KEY_SPACE)
 	await process_frame
-	_check(battle._clock.active_unit_id != "mc_shen" or int(hero.atb) == 0, "KEY_F ends hero turn cleanly")
+	_check(battle._clock.active_unit_id != "mc_shen" or int(hero.atb) == 0, "KEY_SPACE ends hero turn cleanly")
 	_teardown_battle()
 
 

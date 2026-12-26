@@ -107,7 +107,16 @@ var _character := preload("res://world/combat_vitals.gd").new()
 var _order := Label.new()
 var _hotkeys: Array[String] = []
 var _wait: Button
+var _guard := Button.new()
+var _manual_skills: Dictionary[String, String] = {}
+const CURSOR_STEPS := {
+	KEY_D: Vector2i.RIGHT, KEY_RIGHT: Vector2i.RIGHT,
+	KEY_A: Vector2i.LEFT, KEY_LEFT: Vector2i.LEFT,
+	KEY_W: Vector2i.UP, KEY_UP: Vector2i.UP,
+	KEY_S: Vector2i.DOWN, KEY_DOWN: Vector2i.DOWN
+}
 var _last_hover := Vector2i(-2,-2)
+var _keyboard_cursor := false
 var _cursor: MeshInstance3D
 var _workshop_floor: ShaderMaterial
 
@@ -420,6 +429,7 @@ func start_ferry_battle(route: String) -> void:
 	_clock.reset(GameState.combat_mode)
 	_turn_moved = false
 	_selected_skill = "attack"
+	_manual_skills.clear()
 	_battle_over = false
 	_rt_accum = 0.0
 
@@ -465,7 +475,7 @@ func start_ferry_battle(route: String) -> void:
 	elif _bandaged:
 		clue_hint += "【阿九已包扎，首次受伤少损 10 气血】"
 	var route_name: String = "守渡（保护阿九）" if route == "rescue" else "截账（破防押匣人）"
-	_hud_log.text = "战斗开始：%s %s。按 Tab 可随时切换回合/即时模式（保留集气进度）。" % [route_name, clue_hint]
+	_hud_log.text = "战斗开始：%s %s。WASD 选格，Tab 换目标，E 确认，T 切换模式。" % [route_name, clue_hint]
 	_advance_to_next_ready()
 
 
@@ -512,6 +522,7 @@ func _add_unit(id: String, display: String, team: String, cell: Vector2i, hp: in
 		"atb": start_atb,
 		"alive": true,
 		"aiming": false,
+		"guarding": false,
 		"sprite_role": sprite_role if not sprite_role.is_empty() else id
 	}
 	_units.append(u)
@@ -578,6 +589,8 @@ func _toggle_auto() -> void:
 		return
 	_buffered.clear()
 	_auto_enabled = not _auto_enabled
+	if not _auto_enabled and not _clock.active_unit_id.is_empty():
+		_selected_skill = _manual_skills.get(_clock.active_unit_id, "attack")
 	_effects.cue("ui_auto" if _auto_enabled else "ui_manual")
 	_auto_delay = 0.38
 	_last_hover = Vector2i(-2,-2)
@@ -630,25 +643,93 @@ func _input(event: InputEvent) -> void:
 		if code == KEY_ESCAPE or (event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 			_set_help(false)
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
+	if code == KEY_R:
 		get_viewport().set_input_as_handled()
 		_toggle_auto()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and _skill_bar.is_visible_in_tree():
-		var number: int = int(event.keycode) - KEY_1
-		if number >= 0 and number < _hotkeys.size():
-			var button: Button = _skill_buttons[_hotkeys[number]]
-			if button.visible and not button.disabled:
-				get_viewport().set_input_as_handled()
-				button.pressed.emit()
-				return
-		if event.keycode == KEY_F:
-			get_viewport().set_input_as_handled()
-			_wait.pressed.emit()
-			return
-	if event.is_action_pressed("toggle_combat_mode"):
+	if code == KEY_T or (not event is InputEventKey and event.is_action_pressed("toggle_combat_mode")):
 		get_viewport().set_input_as_handled()
 		_toggle_mode()
+		return
+	if not CURSOR_STEPS.has(code) and (code < KEY_1 or code > KEY_5) and code not in [
+			KEY_TAB, KEY_E, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+		return
+	get_viewport().set_input_as_handled()
+	if _auto_enabled or _clock.active_unit_id.is_empty() or not _skill_bar.is_visible_in_tree():
+		return
+	if CURSOR_STEPS.has(code):
+		_move_cursor(CURSOR_STEPS[code])
+	elif code == KEY_TAB:
+		_cycle_target()
+	elif code in [KEY_E, KEY_ENTER, KEY_KP_ENTER]:
+		if _cursor.visible and (_selected_skill == "heal" or _last_hover != _get_unit(_clock.active_unit_id).cell):
+			_command_cell(_last_hover)
+		else:
+			_cycle_target()
+	elif code == KEY_SPACE:
+		_wait.pressed.emit()
+	elif code == KEY_4:
+		_guard.pressed.emit()
+	else:
+		var slot: String = "heal" if code == KEY_5 else _hotkeys[code - KEY_1]
+		var button: Button = _skill_buttons[slot]
+		if button.visible and not button.disabled:
+			button.pressed.emit()
+
+
+# 方向键只在本次金格与脚下移动。Tab 看完远处敌人后，再按方向键从脚下起步。
+func _move_cursor(direction: Vector2i) -> void:
+	var actor := _get_unit(_clock.active_unit_id)
+	var origin: Vector2i = actor.cell
+	var start := _last_hover if _keyboard_cursor and _last_hover in _reachable_cells else origin
+	_keyboard_cursor = true
+	var cell := start + direction
+	if cell == origin or cell in _reachable_cells:
+		_last_hover = cell
+	elif _can_target(_get_unit_at_cell(cell)):
+		_last_hover = cell
+	else:
+		_last_hover = start
+		_hud_log.text = "已经走过。Tab 切换目标，E 出招。" if _turn_moved else "只能移至金格，Tab 可查看目标。"
+	_preview_cell(_last_hover)
+
+
+func _can_target(unit: Dictionary) -> bool:
+	if unit.is_empty() or not unit.alive:
+		return false
+	if _selected_skill == "heal":
+		return unit.team != "enemy" and unit.id != "cart"
+	return unit.team == "enemy"
+
+
+func _cycle_target() -> void:
+	var actor := _get_unit(_clock.active_unit_id)
+	var targets: Array[Vector2i] = []
+	for unit: Dictionary in _units:
+		if _can_target(unit):
+			targets.append(unit.cell)
+	if targets.is_empty():
+		_hud_log.text = "没有可选目标。可用空格待机。"
+		return
+	var origin: Vector2i = actor.cell
+	targets.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var da := Grid.distance(origin, a)
+		var db := Grid.distance(origin, b)
+		return a < b if da == db else da < db
+	)
+	var previous: int = targets.find(_last_hover) if _keyboard_cursor else -1
+	_last_hover = targets[(previous + 1) % targets.size()]
+	_keyboard_cursor = true
+	_preview_cell(_last_hover)
+
+
+func _take_guard() -> void:
+	var actor := _get_unit(_clock.active_unit_id)
+	if actor.is_empty() or _auto_enabled or _battle_over or _help.visible:
+		return
+	actor.guarding = true
+	_hud_log.text = "%s 收招守势。下次行动前，首次受击只受 35%% 气血伤害。" % actor.name
+	_finish_active_turn(actor)
 
 
 func _toggle_mode() -> void:
@@ -672,6 +753,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _auto_enabled:
 		return
 	if event is InputEventMouseMotion:
+		_keyboard_cursor = false
 		var hovered := _pick_cell_under_mouse(event.position)
 		if hovered != _last_hover:
 			_last_hover = hovered
@@ -681,13 +763,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and not _clock.active_unit_id.is_empty():
 			var cell: Vector2i = _pick_cell_under_mouse(mb.position)
 			if cell != Vector2i(-1, -1):
-				# 行至半途点目标，保留最后一道指令。接管、待机、重开都会取消。
-				var actor: Hd2dActor = _unit_actors[_clock.active_unit_id]
-				if actor.marching() and not _get_unit_at_cell(cell).is_empty():
-					_buffered = {"unit":_clock.active_unit_id,"cell":cell,"skill":_selected_skill}
-					_hud_log.text = "收步后出招。"
-					return
-				_on_grid_cell_clicked(cell)
+				_command_cell(cell)
+
+
+func _command_cell(cell: Vector2i) -> void:
+	# 点选与键盘确认共用行进缓冲。换招、接管、收招和重试都会取消。
+	var actor: Hd2dActor = _unit_actors[_clock.active_unit_id]
+	if actor.marching() and not _get_unit_at_cell(cell).is_empty():
+		_buffered = {"unit": _clock.active_unit_id, "cell": cell, "skill": _selected_skill}
+		_hud_log.text = "收步后出招。"
+		return
+	_on_grid_cell_clicked(cell)
 
 
 func _move_range(unit: Dictionary) -> int:
@@ -707,10 +793,15 @@ func _advance_to_next_ready(ticks: int = -1) -> void:
 				continue
 			"turn":
 				var unit: Dictionary = event.unit
+				# 包括即时模式重新交给 AI 的同伴。守势在本人本手真正开始时到期。
+				unit.guarding = false
 				if event.control == "manual" or (_auto_enabled and unit.team == "ally"):
 					_clock.active_unit_id = unit.id
 					_turn_moved = false
-					_selected_skill = "attack"
+					_keyboard_cursor = false
+					_selected_skill = _manual_skills.get(unit.id, "attack")
+					_last_hover = Vector2i(-2, -2)
+					_cursor.hide()
 					_reachable_cells = _compute_reachable_cells(unit.cell, _move_range(unit))
 					_refresh_battle_visuals()
 					return
@@ -753,7 +844,7 @@ func _on_grid_cell_clicked(cell: Vector2i) -> void:
 		_walk(active, route, route.size())
 		_turn_moved = true
 		_reachable_cells.clear()
-		_hud_log.text = "%s 移至 (%d,%d)，请点击敌人/队友施展招式或待机。" % [str(active["name"]), cell.x, cell.y]
+		_hud_log.text = "%s 移至 (%d,%d)，点击目标，或按 Tab 换目标、E 出招。" % [str(active["name"]), cell.x, cell.y]
 		_refresh_battle_visuals()
 
 
@@ -871,7 +962,9 @@ func _feedback(actor: Dictionary, target: Dictionary, kind: String, caption: Str
 		style = "heal"
 	# 在排队时按实际受击物记录声音，后续追击不能改变这一下的命中材质。
 	var sound := ""
-	if style == "shot":
+	if kind == "block" and before.get("guarding", false) and target.hp < before.hp:
+		sound = "guard"
+	elif style == "shot":
 		if kind == "block":
 			sound = "guard" if chapter_battle else "canvas"
 		elif target.id == "cart":
@@ -944,6 +1037,8 @@ func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary, attempt: 
 
 func _finish_active_turn(unit: Dictionary) -> void:
 	_buffered.clear()
+	_cursor.hide()
+	_last_hover = Vector2i(-2, -2)
 	_clock.finish_turn(unit)
 	_reachable_cells.clear()
 	_refresh_battle_visuals()
@@ -1001,11 +1096,43 @@ func _run_ally_ai(ally: Dictionary) -> void:
 		_strike(ally, bearer, blade)
 
 
+# 先减免，再按剩余气血截断。预警、预判不消耗守势。
+func _guard_amount(target: Dictionary, amount: int) -> int:
+	if target.team in ["player", "ally"] and target.get("guarding", false) and amount > 0:
+		return maxi(1, roundi(amount * 0.35))
+	return amount
+
+
 func _incoming(target: Dictionary, amount: int) -> int:
 	if target.id == "npc_ajiu" and _bandaged:
 		_bandaged = false
 		amount = maxi(0,amount-10)
-	return mini(target.hp,amount)
+	var damage := _guard_amount(target, amount)
+	if amount > 0:
+		target.guarding = false
+	return mini(target.hp, damage)
+
+
+func _enemy_hit(enemy: Dictionary, target: Dictionary, amount: int, name_of_hit: String, intercept := false) -> void:
+	var before := target.duplicate()
+	var guarded: bool = before.get("guarding", false) and target.team in ["player", "ally"]
+	var damage := _incoming(target, amount)
+	target.hp -= damage
+	target.alive = target.hp > 0
+	var label := name_of_hit
+	var note := "%s命中%s，气血 −%d（余 %d）。" % [label, target.name, damage, target.hp]
+	if intercept:
+		note = "%s 拦下伏弩，替木车挡住一箭，气血 −%d。" % [target.name, damage]
+	elif target.id == "cart":
+		note = "%s击中木车，车架受损 %d。" % [label, damage]
+	if guarded:
+		label = "守势挡箭" if enemy.id == "enemy_crossbow" else "守势卸力"
+		note = "%s%s，守势减伤 %d → %d，实扣气血 %d。" % [target.name,
+				"拦下伏弩" if intercept else "接下" + name_of_hit, amount, _guard_amount(before, amount), damage]
+	if chapter_battle and enemy.id == "enemy_hook" and target.id == "mc_shen" and _saddle:
+		note += "稳鞍卸力，免去这次击退。"
+	var kind := "block" if intercept or guarded else "enemy"
+	_feedback(enemy, target, kind, "%s  −%d" % [label, damage], "", before, note)
 
 
 func _run_enemy_turn(enemy: Dictionary) -> void:
@@ -1029,13 +1156,7 @@ func _run_enemy_turn(enemy: Dictionary) -> void:
 					"秦婆挑起湿篷，头一箭扎进了篷布。破篷再挡不住下一箭了。")
 				return
 			var dmg: int = 20 if str(target["id"]) == "npc_ajiu" else 16
-			dmg = _incoming(target,dmg)
-			var before := target.duplicate()
-			target["hp"] = maxi(0, int(target["hp"]) - dmg)
-			if int(target["hp"]) <= 0:
-				target["alive"] = false
-			var note := "弩手放箭！%s 气血 -%d（余 %d）。" % [str(target["name"]), dmg, int(target["hp"])]
-			_feedback(enemy, target, "enemy", "弩箭  −%d" % dmg, "", before, note)
+			_enemy_hit(enemy, target, dmg, "弩箭")
 		return
 
 	if eid == "enemy_hook":
@@ -1046,12 +1167,7 @@ func _run_enemy_turn(enemy: Dictionary) -> void:
 			if Grid.distance(ec, tc) == 1:
 				enemy.facing = tc - ec
 				var dmg := 20 if target.id == "npc_ajiu" else Combat.damage(15, 1, 0, Combat.side(ec, tc, target.facing))
-				dmg = _incoming(target,dmg)
-				var before := target.duplicate()
-				target.hp = maxi(0, int(target.hp) - dmg)
-				target.alive = target.hp > 0
-				_feedback(enemy, target, "enemy", "钩袭  −%d" % dmg, "", before,
-					"钩手突袭 %s（气血 -%d）。" % [target.name, dmg])
+				_enemy_hit(enemy, target, dmg, "钩袭")
 			else:
 				var path := _grid.path(ec, tc, _occupied(), 1)
 				if path.is_empty():
@@ -1157,16 +1273,18 @@ func _refresh_battle_visuals() -> void:
 		var tag: String = "%s%s %d" % [u.name, direction if u.team != "escort" and not uid.begins_with("rope_") else "", shown.hp]
 		if uid == "mc_shen":
 			tag = "%s %d" % [direction, shown.hp]
+		if shown.get("guarding", false):
+			tag += " 守"
 		actor.set_display_name(tag)
 		# 前后格相邻时把下方人物的名牌移至空侧，留出后排的脸和手。
 		# 若上格有人，标注移到脚下，防止侧移后再与相邻单位相叠。
 		var crowded := not _get_unit_at_cell(u.cell + Vector2i.UP).is_empty()
-		if chapter_battle and not crowded:
+		if chapter_battle and not crowded and _get_unit_at_cell(u.cell + Vector2i.DOWN).is_empty():
 			for step: int in [-1,1]:
 				if not _get_unit_at_cell(u.cell + Vector2i(step,-1)).is_empty():
 					crowded = true
 					break
-		actor.name_label.position = Vector3(0.0, 0.0, 0.77) if crowded else Vector3(0, 2.31 if uid == "cart" or uid.begins_with("rope_") else 1.82, 0)
+		actor.name_label.position = Vector3(0.0, 0.0, 0.77) if crowded else Vector3(0, 2.49 if uid.begins_with("rope_") else (2.31 if uid == "cart" else 1.82), 0)
 
 	_effects.reserve_nameplates(camera, _unit_actors)
 
@@ -1196,7 +1314,10 @@ func _refresh_battle_visuals() -> void:
 			var guard := _interceptor()
 			if not guard.is_empty():
 				target = guard
-				_guard_hint.text = "%s 已护在车前　·　留在青圈内承伤 %d" % [guard.name,mini(guard.hp,GUARD_DAMAGE)]
+				var loss := mini(guard.hp, _guard_amount(guard, GUARD_DAMAGE))
+				_guard_hint.text = "%s 已护在车前　·　留在青圈内承伤 %d" % [guard.name, loss]
+				if guard.guarding:
+					_guard_hint.text += "　·　守势可挡一次"
 			else:
 				_guard_hint.text = "伏弩将射　·　车架 −%d　　站入青圈代挡 −%d，或击破伏弩" % [BOLT_DAMAGE,GUARD_DAMAGE]
 			if _auto_enabled:
@@ -1216,7 +1337,7 @@ func _refresh_battle_visuals() -> void:
 	# 更新顶栏数值
 	var mode_str: String = "回合模式" if GameState.combat_mode == "TURN_BASED" else "即时模式"
 	if _btn_mode != null:
-		_btn_mode.text = "%s  [Tab]" % mode_str
+		_btn_mode.text = "%s  [T]" % mode_str
 		_btn_mode.disabled = _battle_over
 	_btn_auto.text = "手动接管  [R]" if _auto_enabled else "自动战斗  [R]"
 	_btn_auto.disabled = _battle_over
@@ -1240,7 +1361,7 @@ func _refresh_battle_visuals() -> void:
 		_hud_title.text = "雁回渡　◆　%s　　%s" % ["守渡 · 护住阿九" if _battle_route == "rescue" else "截账 · 击破押匣人", goal_txt]
 	_order.text = "梆响　" + "◆ ".repeat(_clock.gong_count) + "◇ ".repeat(maxi(0,_clock.max_gongs-_clock.gong_count))
 	_character.show_unit(_effects.readout(active_u if not active_u.is_empty() else _get_unit("mc_shen")))
-	_hud_stats.text = "战斗已结束" if _battle_over else "轮到 %s　·　%s" % [active_txt, "点击目标出招" if _turn_moved else "金格移动，点击敌人出招"]
+	_hud_stats.text = "战斗已结束" if _battle_over else "轮到 %s　·　%s" % [active_txt, "Tab 换目标，E 出招" if _turn_moved else "WASD 选格，Tab 换目标，E 确认"]
 	if _battle_over and chapter_battle and _shown_pins < _fittings:
 		_hud_stats.text = "桑禾正在钉牢轮销…"
 	if _bandaged and not chapter_battle:
@@ -1261,21 +1382,21 @@ func _refresh_battle_visuals() -> void:
 		_hud_stats.text = "自动战斗中　·　%s　　按 R 接管" % active_txt
 	if not _battle_over and active_u.is_empty() and GameState.combat_mode == "REAL_TIME":
 		var hero_charge: int = _get_unit("mc_shen").atb
-		_hud_stats.text = "行气　%d%%　　Tab 切回合" % (hero_charge*100/_clock.atb_threshold)
+		_hud_stats.text = "行气　%d%%　　T 切回合" % (hero_charge*100/_clock.atb_threshold)
 		if _auto_enabled:
 			_hud_stats.text += "　　R 接管"
 	_skill_bar.visible = not active_u.is_empty() and not _battle_over and not _auto_enabled
 	if _skill_bar.visible:
 		var hero: bool = active_u.id == "mc_shen"
 		var attack: Button = _skill_buttons.attack
-		attack.text = "1　截流　破 22" if active_u.sprite_role == "ally_lu" else "1　普攻　破 %d" % (20 + (int(_bonuses.posture) if hero else 0))
+		attack.text = "1 截流 破22" if active_u.sprite_role == "ally_lu" else "1 普攻 破%d" % (20 + (int(_bonuses.posture) if hero else 0))
 		if hero and "skill_hengjianglan" in GameState.learned_skills:
-			attack.text = "1　普攻 / 横江拦"
+			attack.text = "1 普攻/横江拦"
 		for id: String in _hotkeys:
 			var btn: Button = _skill_buttons[id]
 			btn.visible = hero or id in ["attack","heal"]
 			if id == "heal":
-				btn.text = "4　续灯针　回 %d" % (int(DataLoader.martial_arts.skill_xudengzhen.heal) + (int(_bonuses.heal) if hero else 0))
+				btn.text = "5 续灯针 回%d" % (int(DataLoader.martial_arts.skill_xudengzhen.heal) + (int(_bonuses.heal) if hero else 0))
 				btn.visible = active_u.sprite_role == "ally_su" or (hero and "skill_xudengzhen" in GameState.learned_skills)
 			btn.set_pressed_no_signal(id == _selected_skill)
 		_preview_cell(_last_hover)
@@ -1668,7 +1789,7 @@ func _build_ui() -> void:
 	_help.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_help.offset_left = -545
 	_help.offset_right = 545
-	_help.offset_top = -470
+	_help.offset_top = -552
 	_help.offset_bottom = -231
 	_help.draw.connect(_draw_help)
 	if chapter_battle:
@@ -1721,13 +1842,24 @@ func _build_ui() -> void:
 	bbv.add_child(_hud_log)
 
 	_skill_bar = HBoxContainer.new()
-	_skill_bar.add_theme_constant_override("separation", 12)
+	_skill_bar.add_theme_constant_override("separation", 8)
 	bbv.add_child(_skill_bar)
+
+	_guard.text = "4 守势"
+	_guard.tooltip_text = "结束本手。下次行动前，首次被击中只受 35% 气血伤害。"
+	_guard.custom_minimum_size = Vector2(159,65)
+	_guard.focus_mode = Control.FOCUS_NONE
+	_guard.add_theme_font_size_override("font_size",23)
+	Scroll.command_style(_guard)
+	_guard.draw.connect(Scroll.skill_mark.bind(_guard,"skill_tingchaojue"))
+	_guard.pressed.connect(_take_guard)
+	_skill_bar.add_child(_guard)
 
 	var btn_wait := Button.new()
 	_wait = btn_wait
-	btn_wait.text = "F　待机"
-	btn_wait.custom_minimum_size = Vector2(195,65)
+	btn_wait.text = "空格 待机"
+	btn_wait.add_theme_font_size_override("font_size",23)
+	btn_wait.custom_minimum_size = Vector2(183,65)
 	btn_wait.focus_mode = Control.FOCUS_NONE
 	Scroll.command_style(btn_wait)
 	btn_wait.draw.connect(Scroll.skill_mark.bind(btn_wait,"wait"))
@@ -1829,7 +1961,7 @@ func _set_help(open: bool) -> void:
 func _draw_help() -> void:
 	var title := "守渡"
 	var goal := "护住阿九，撑到第四声梆响。提前击退所有敌人也能过关。"
-	var tip := "先拦钩手。回合制轮到苏晚晴时，按 4 再点阿九可补血。"
+	var tip := "先拦钩手。回合制轮到苏晚晴时，按 5 再点阿九可补血。"
 	if chapter_battle:
 		var rope: bool = GameState.chapter.tactic == "rope"
 		title = "护车 · 断索" if rope else "护车 · 夺哨"
@@ -1849,7 +1981,9 @@ func _draw_help() -> void:
 	Ink.rule(_help,Vector2(35,76),w-70,Scroll.BRASS)
 	Ink.write(_help,Vector2(40,115),goal,28,Ink.GOLD,-1,true)
 	Ink.write(_help,Vector2(40,160),tip,27,Ink.SILK,-1,true)
-	Ink.write(_help,Vector2(40,205),"点金格移动，按 1 至 3 选招，再点目标　　F 待机　　R 自动 / 接管",26,Ink.SILK,-1,true)
+	Ink.write(_help,Vector2(40,204),"WASD / 方向键选金格　Tab 换目标　E / Enter 确认，或直接点击",25,Ink.SILK,-1,true)
+	Ink.write(_help,Vector2(40,247),"1 普攻　2 / 3 选招　4 守势　5 续灯针　空格待机　R 托管 / 接管　T 切模式",25,Ink.SILK,-1,true)
+	Ink.write(_help,Vector2(40,290),"守势结束本手。下次行动前，首次受击只受 35% 气血伤害。",25,Ink.GOLD,-1,true)
 
 
 func _draw_attack_seal(button: Button) -> void:
@@ -1871,9 +2005,9 @@ func _bind_loadout() -> void:
 		var button := Button.new()
 		button.focus_mode = Control.FOCUS_NONE
 		button.toggle_mode = true
-		button.custom_minimum_size = Vector2(265,65)
+		button.custom_minimum_size = Vector2(218,65)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size",25)
+		button.add_theme_font_size_override("font_size",23)
 		Scroll.command_style(button)
 		if key == "attack":
 			button.text = "1　普攻"
@@ -1881,12 +2015,12 @@ func _bind_loadout() -> void:
 		else:
 			var row: Dictionary = DataLoader.martial_arts["skill_xudengzhen" if key == "heal" else "skill_"+key]
 			button.draw.connect(Scroll.skill_mark.bind(button,row.id))
-			var detail := "施针" if key == "heal" else "破 %d" % (int(row.posture) + int(_bonuses.posture))
-			button.text = "%d　%s　%s" % [index+1,row.name,detail]
+			var detail := "施针" if key == "heal" else "破%d" % (int(row.posture) + int(_bonuses.posture))
+			button.text = "%d %s %s" % [5 if key == "heal" else index + 1, row.name, detail]
 			button.tooltip_text = "%s　·　范围 %d 格\n%s" % [row.category,row.range,row.desc]
 		button.pressed.connect(_select_move.bind(key))
 		_skill_bar.add_child(button)
-		_skill_bar.move_child(button,index)
+		_skill_bar.move_child(button, index + 1 if key == "heal" else index)
 		_skill_buttons[key] = button
 
 
@@ -1895,9 +2029,10 @@ func _select_move(key: String) -> void:
 		return
 	_buffered.clear()
 	_selected_skill = key
+	_manual_skills[_clock.active_unit_id] = key
 	for id: String in _skill_buttons:
 		_skill_buttons[id].set_pressed_no_signal(id == key)
-	_hud_log.text = "续灯针　·　点选友方回复气血" if key == "heal" else "已选 " + _skill_buttons[key].text + "　·　指向敌人查看距离和伤害，点击出手"
+	_hud_log.text = "续灯针　·　点选友方回复气血" if key == "heal" else "已选 " + _skill_buttons[key].text + "　·　Tab 换目标，E 或点击出手"
 	_preview_cell(_last_hover)
 
 
@@ -1965,7 +2100,7 @@ func _preview_cell(cell: Vector2i) -> void:
 		else:
 			_hud_stats.text = "%s　气血 %d/%d　架势 %d/%d　相距 %d 格" % [unit.name,shown.hp,unit.max_hp,shown.posture,unit.max_posture,distance]
 	else:
-		_hud_stats.text = "%s　·　%s　　1 普攻　2 / 3 招式　F 待机" % [active.name,"可移动至此" if cell in _reachable_cells else "点击目标出招" if _turn_moved else "金格可移动"]
+		_hud_stats.text = "%s　·　%s　　Tab 换目标　4 守势　空格待机" % [active.name,"E 移动至此" if cell in _reachable_cells else "点击目标出招" if _turn_moved else "金格可移动"]
 	_cursor.material_override.albedo_color = tint
 
 
@@ -2059,16 +2194,10 @@ func _fire_at_cart(enemy: Dictionary, cart: Dictionary) -> void:
 	var guard := _interceptor()
 	var block := not guard.is_empty()
 	var target := guard if block else cart
-	var damage := mini(target.hp,GUARD_DAMAGE if block else BOLT_DAMAGE)
-	var before := target.duplicate()
-	target.hp -= damage
-	target.alive = target.hp > 0
-	var note := "箭钉入车架，木车受损 %d。" % damage
 	if block:
 		_guarded = true
 		_guard_name = target.name
-		note = "%s 拦下伏弩，替木车挡住一箭！" % target.name
-	_feedback(enemy,target,"block" if block else "enemy",("护车挡箭  −%d" if block else "弩箭  −%d") % damage,"",before,note)
+	_enemy_hit(enemy, target, GUARD_DAMAGE if block else BOLT_DAMAGE, "护车挡箭" if block else "弩箭", block)
 
 
 func _workshop_enemy(enemy: Dictionary) -> void:
@@ -2090,10 +2219,7 @@ func _workshop_enemy(enemy: Dictionary) -> void:
 		if Grid.distance(enemy.cell, victim.cell) > 1:
 			_walk(enemy, _grid.path(enemy.cell, victim.cell, _occupied(),1),2)
 			return
-		var before := victim.duplicate()
-		victim.hp = maxi(0,victim.hp-21)
-		victim.alive = victim.hp > 0
-		_feedback(enemy,victim,"enemy","钩袭  −21","",before)
+		_enemy_hit(enemy, victim, 21, "钩袭")
 		if victim == hero:
 			var step: Vector2i = hero.cell-enemy.cell
 			if _saddle:
@@ -2103,7 +2229,4 @@ func _workshop_enemy(enemy: Dictionary) -> void:
 				hero.cell += step
 				_unit_actors.mc_shen.recoil(_cell_to_world(hero.cell),maxf(0,_last_impact-0.24))
 	elif Grid.distance(enemy.cell,hero.cell) == 1:
-		var before := hero.duplicate()
-		hero.hp = maxi(0,hero.hp-18)
-		hero.alive = hero.hp > 0
-		_feedback(enemy,hero,"enemy","反斩  −18","",before)
+		_enemy_hit(enemy, hero, 18, "反斩")

@@ -232,8 +232,8 @@ func _help(b: Node, captain: Dictionary) -> void:
 	if not _check(b._help.is_visible_in_tree(), "F1 opens the guide"):
 		return
 	_tap(KEY_R)
-	_tap(KEY_F)
-	_tap(KEY_TAB)
+	_tap(KEY_SPACE)
+	_tap(KEY_T)
 	_tap(KEY_3)
 	await _frames(3)
 	_check(not b._auto_enabled and b._selected_skill == "guifan" and b._turn_moved
@@ -268,7 +268,9 @@ func _battle() -> void:
 	_check(b._hotkeys == ["attack","guifan","koumen","heal"] and b._skill_bar.is_visible_in_tree(), "battle slots follow K")
 	_tap(KEY_K)
 	_tap(KEY_T)
-	_check(not arts.visible and not trial.visible, "no training during battle")
+	_check(not arts.visible and not trial.visible and gs.combat_mode == "REAL_TIME", "T switches clock, never opens training")
+	_tap(KEY_T)
+	_check(gs.combat_mode == "TURN_BASED", "restore manual clock")
 	b._on_grid_cell_clicked(Vector2i(7,4))
 	await _frames(40)
 	var previous: int = captain.posture
@@ -280,7 +282,7 @@ func _battle() -> void:
 	await _help(b,captain)
 	b._on_grid_cell_clicked(captain.cell)
 	_check(captain.posture == previous - 24 - b._bonuses.posture and b._clock.active_unit_id == "ally", "2 applies Guifan")
-	_tap(KEY_F)
+	_tap(KEY_SPACE)
 	await _frames(42)
 	previous = captain.posture
 	_tap(KEY_3)

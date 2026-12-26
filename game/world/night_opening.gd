@@ -4,18 +4,61 @@ signal finished
 
 const River := preload("res://world/night_ferry.png")
 const Hull := preload("res://world/night_boat.gd")
-const LENGTH := 12.4
+const Fall := preload("res://world/fall_shot.gd")
+const WRIT := preload("res://world/prologue/obituary.png")
+const RIDGE := preload("res://world/prologue/road.png")
+const CITY := preload("res://world/prologue/beacons.png")
+const LIST := preload("res://world/prologue/roster.png")
+const GRIP := preload("res://world/prologue/rescue.png")
+const LENGTH := 64.0
 const FRAME := Rect2(0,0,1920,1080)
 const DARK := Color("#070e17")
+const PIER := 38.6
+const STEP := preload("res://audio/open39/step.wav")
+const KNOCK := preload("res://audio/wudang32/judge.wav")
 const CUES := [
-	[0.55,preload("res://audio/prologue/oar_stroke.wav"),-10.0],
-	[2.07,preload("res://audio/prologue/river_splash.wav"),-6.0],
-	[4.83,preload("res://audio/prologue/copper_tap.wav"),-7.0],
-	[7.09,preload("res://audio/prologue/oar_stroke.wav"),-12.0],
-	[9.28,preload("res://audio/swing.wav"),-16.0],
-	[9.53,preload("res://audio/combat/blade_draw_a.wav"),-16.0],
-	[9.54,preload("res://audio/block.wav"),-12.0]
-]
+	[5.04,STEP,-15.0],[5.67,STEP,-14.0],[6.22,STEP,-14.0],
+	[17.20,STEP,-15.0],[17.82,STEP,-17.0],[18.41,STEP,-19.0],
+	[19.13,preload("res://audio/team/paper_rail.wav"),-15.0],
+	[22.9,preload("res://audio/team/paper_rail.wav"),-10.0],
+	[29.35,KNOCK,-11.0],[29.87,KNOCK,-10.0],
+	[32.45,preload("res://audio/prologue/oar_stroke.wav"),-9.0],
+	[34.02,preload("res://audio/team/paper_rail.wav"),-9.5],
+	[34.72,preload("res://audio/combat/blade_draw_a.wav"),-12.0],
+	[PIER+4.25,preload("res://audio/open39/snap.wav"),-5.0],
+	[PIER+4.65,preload("res://audio/open39/crack.wav"),-5.5],
+	[PIER+6.40,preload("res://audio/prologue/river_splash.wav"),-6.0],
+	[47.55,preload("res://audio/prologue/oar_stroke.wav"),-9.0],
+	[50.6,preload("res://audio/prologue/copper_tap.wav"),-7.0],
+	[55.78,preload("res://audio/prologue/oar_stroke.wav"),-13.0],
+	[58.03,preload("res://audio/swing.wav"),-16.0],
+	[58.29,preload("res://audio/block.wav"),-10.0],
+	[59.94,preload("res://audio/team/paper_rail.wav"),-14.0]]
+const TITLES := [
+	[20, 0.32, 3.95, 45, 187],
+	[21, 0.67, 4.1],
+	[3, 4.6, 8.4, 36, 165],
+	[4, 4.75, 6.0],
+	[5, 6.3, 9.38],
+	[6, 9.7, 12.3],
+	[7, 12.65, 15.31],
+	[8, 15.55, 19.05],
+	[9, 19.25, 22.53],
+	[18, 22.8, 26.4, 38, 174],
+	[17, 22.8, 26.1],
+	[19, 26.2, 28.5],
+	[0, 28.6, 29.95],
+	[1, 30.0, 31.6],
+	[2, 31.7, 33.6],
+	[10, 33.85, 38.5, 38, 174],
+	[11, 33.9, 35.95],
+	[12, 36.1, 38.48],
+	[13, 46.55, 48.79],
+	[14, 48.8, 51.52],
+	[15, 51.72, 54.44],
+	[16, 60.24, 63.22, 42, 175]]
+var _score := AudioStreamPlayer.new()
+var _titles: Array
 var elapsed := 0.0
 var paused := false
 var _voice := AudioStreamPlayer.new()
@@ -38,6 +81,8 @@ func _ready() -> void:
 	_rain.resize(352)
 	_voice.stream = preload("res://audio/prologue/night_rain.wav")
 	add_child(_voice)
+	_score.stream = preload("res://audio/open39/river.ogg")
+	add_child(_score)
 
 
 func start() -> void:
@@ -47,9 +92,15 @@ func start() -> void:
 	show()
 	set_process(true)
 	set_process_input(true)
-	BattleAudio.reading(true)
+	_titles = DataLoader.dialogues.get("prologue_river",{}).get("lines",[])
+	modulate.a = 1.0
+	BattleAudio.film(true)
 	if DisplayServer.get_name() != "headless":
-		_voice.volume_db = -17.5
+		_score.stream_paused = false
+		_voice.stream_paused = false
+		_score.volume_db = -80 if BattleAudio.muted() else 2.5
+		_score.play()
+		_voice.volume_db = -27
 		_voice.play()
 	queue_redraw()
 
@@ -61,8 +112,9 @@ func finish() -> void:
 	set_process(false)
 	set_process_input(false)
 	_voice.stop()
+	_score.stop()
 	_quiet()
-	BattleAudio.reading(false)
+	BattleAudio.film(false)
 	finished.emit()
 
 
@@ -75,6 +127,7 @@ func _quiet() -> void:
 func _pause() -> void:
 	paused = not paused
 	_voice.stream_paused = paused
+	_score.stream_paused = paused
 	if paused:
 		_quiet()
 	queue_redraw()
@@ -83,6 +136,10 @@ func _pause() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key: int = event.keycode if event.keycode else event.physical_keycode
+		if key == KEY_M and event.pressed and not event.echo:
+			_score.volume_db = -80.0 if BattleAudio.toggle_music() else 2.5
+			get_viewport().set_input_as_handled()
+			return
 		if key in [KEY_F11, KEY_M]:
 			return
 		get_viewport().set_input_as_handled()
@@ -115,8 +172,15 @@ func _process(delta: float) -> void:
 	for cue: Array in CUES:
 		if before < cue[0] and elapsed >= cue[0]:
 			_playing.append(BattleAudio.cue(cue[1],1.0,cue[2]))
-	if elapsed > 8.8:
-		_voice.volume_db = -17.5 - 35.0*smoothstep(8.8,9.96,elapsed)
+	if elapsed >= PIER and before < PIER+3.8:
+		for i in 9:
+			var step := PIER+0.18+i*0.34
+			if before < step and elapsed >= step:
+				_playing.append(BattleAudio.cue(STEP,1.04 if i%2 else 0.97,-10 if i>6 else -16))
+			var pursuit := PIER+0.90+i*0.36
+			if i < 8 and before < pursuit and elapsed >= pursuit:
+				_playing.append(BattleAudio.cue(STEP,0.83,-15))
+	_voice.volume_db = -27.0+9.5*smoothstep(28.0,38.0,elapsed)-38*smoothstep(57.5,58.44,elapsed)
 	queue_redraw()
 
 
@@ -124,26 +188,145 @@ func _draw() -> void:
 	_scale = Vector2.ONE * minf(size.x/1920.0,size.y/1080.0)
 	_origin = (size - FRAME.size * _scale)*0.5
 	var t := elapsed
-	var opacity := 1.0-smoothstep(11.55,LENGTH,t)
-	modulate.a = opacity
+	modulate.a = 1.0-smoothstep(63.28,LENGTH,t)
 	draw_rect(Rect2(Vector2.ZERO,size), DARK)
 	draw_set_transform(_origin,0,_scale)
-	if t < 9.54:
+	if t < 4.35:
+		_plate(CITY,Color.WHITE)
+		_flock(t)
+		_sparks(t,Vector2(1474,562),true)
+	elif t < 22.65:
+		_plate(RIDGE,Color(0.79,0.78,0.84).lerp(Color(0.48,0.54,0.68),smoothstep(12,22,t)))
+		_lantern(t)
+		_leaves(t)
+	elif t < 33.75:
+		_paper(t-22.65,false)
+	elif t < PIER:
+		_plate(LIST,Color(1,0.91+0.055*sin(5*t),0.86))
+		_sparks(t,Vector2(180,896),false)
+		if t>37.76:
+			draw_rect(FRAME,Color(DARK,smoothstep(37.76,38.58,t)))
+	elif t < 46.6:
 		draw_texture_rect(River,FRAME,false)
 		_water(t)
-		_scene(t)
+		Fall.draw(self,t-PIER)
 		_weather(t)
-		draw_rect(Rect2(0,0,1920,58),DARK)
-		draw_rect(Rect2(0,943,1920,137),DARK)
-		_caption("雁 回 渡    ·    三 更",0.12,2.85,40,155)
-		_caption("手给我！脚抵住船帮，我拉你上来！",2.43,5.35)
-		_caption("别怕。我不松手。",5.43,8.31)
-		draw_rect(FRAME,Color(DARK,1.0-smoothstep(0.0,0.55,t)))
-	else:
-		# 闷响后留一息空白，让认错人的第一句话落在镇上。
-		_caption("青溪镇    ·    翌日清晨",10.03,12.26,44,548)
-	draw_string(_song, Vector2(1487,1047), "C   继续" if paused else "C   暂停",HORIZONTAL_ALIGNMENT_CENTER,170,25,Color("#bab5a6"))
-	draw_string(_song, Vector2(1685,1047), "F   跳过",HORIZONTAL_ALIGNMENT_CENTER,170,25,Color("#ece1c3"))
+	elif t < 48.74:
+		_plate(RIDGE,Color(0.28,0.40,0.56))
+		_leaves(t)
+		_weather(t)
+	elif t < 50.6 or (t >= 53.62 and t<58.29):
+		draw_texture_rect(River,FRAME,false)
+		_water(t)
+		# 合掌瞬间切近景，接回同一帧的腕、肩和船舷。
+		var beat := 2.38+(t-48.74)*2.45/1.86 if t<50.6 else 4.83+(t-53.62)
+		_scene(beat)
+		_weather(t)
+	elif t < 53.62:
+		_plate(GRIP,Color.WHITE)
+		_weather(t)
+	elif t >= 59.75:
+		_paper(t-59.75,true)
+	for cut: float in [0.0,4.35,22.65,33.75,59.75]:
+		if absf(t-cut)<0.5:
+			draw_rect(FRAME,Color(DARK,1.0-smoothstep(0.0,0.5,absf(t-cut))))
+	draw_rect(Rect2(0,0,1920,77),DARK)
+	draw_rect(Rect2(0,934,1920,146),DARK)
+	for item: Array in TITLES:
+		if item[0] < _titles.size():
+			_caption(_titles[item[0]],item[1],item[2],item[3] if item.size()>3 else 38,item[4] if item.size()>3 else 997)
+	draw_string(_song,Vector2(1487,1047),"C   继续" if paused else "C   暂停",HORIZONTAL_ALIGNMENT_CENTER,170,24,Color("#bab5a6"))
+	draw_string(_song,Vector2(1685,1047),"F   跳过",HORIZONTAL_ALIGNMENT_CENTER,170,24,Color("#ece1c3"))
+
+
+func _plate(image: Texture2D,tint: Color) -> void:
+	draw_texture_rect(image,FRAME,false,tint)
+
+
+func _paper(t: float, morning: bool) -> void:
+	var flicker := sin(7*t)*0.05+sin(13*t)*0.03
+	var paper := Color.WHITE if morning else Color(0.89+flicker,0.60+flicker,0.35+flicker)
+	_plate(WRIT,paper)
+	var ink := Color("#2b2421")
+	var columns := ["訃","沈清尘","昨夜三更" if morning else "三更","溺于雁回渡"]
+	for i in 4:
+		var pt := 117 if i==0 else (95 if i==1 else 64)
+		var x := [1520,1325,1134,987][i] as int
+		for j in columns[i].length():
+			draw_string(_hand,Vector2(x,404+j*(pt+12)),columns[i][j],HORIZONTAL_ALIGNMENT_CENTER,132,pt,ink)
+	# 两张私帖与陶记证物在同一笔断开，保留原纸的光色和纹理。
+	var gap := Rect2(1403,603,12,20)
+	var scale_uv := WRIT.get_size()/FRAME.size
+	draw_texture_rect_region(WRIT,gap,Rect2(gap.position*scale_uv,gap.size*scale_uv),paper)
+	draw_rect(Rect2(888,732,76,88),Color("#832c21ce"),false,5)
+	draw_string(_hand,Vector2(892,787),"溪",HORIZONTAL_ALIGNMENT_CENTER,67,46,Color("#8e3326"))
+	if morning:
+		for i in 18:
+			var f := fposmod(t*0.55+i*0.193,1.0)
+			draw_circle(Vector2(668-240*f+sin(i*1.71)*54,505+182*f+cos(i*5.7)*45),1.4+i%3,Color(ink,0.52*(1-f)))
+		return
+	# 灶火从左下烧进纸，字在第二声梆子后仍完整可读。
+	var burn := smoothstep(8.95,11.10,t)
+	for layer in 3:
+		var points := PackedVector2Array([Vector2(0,1080)])
+		for i in 75:
+			var x := 1920.0*i/74
+			var h := 810+0.58*x-1120*burn+40*layer
+			var tongue := 24*sin(x*0.037+t*7)+32*sin(t*11+x*0.016)+23*cos(i+t*14)
+			points.append(Vector2(x,minf(1079,h+tongue)))
+		points.append(Vector2(1920,1080))
+		draw_colored_polygon(points,[Color("#f059179c"),Color("#ffb330de"),Color("#2b1410")][layer])
+	_sparks(t,Vector2(261+490*burn,940-480*burn),true)
+
+
+func _sparks(t: float,p: Vector2,hot: bool) -> void:
+	for i in (58 if hot else 18):
+		var a := fposmod(i*0.231+t*(0.24+i%5*0.044),1.0)
+		var point := p+Vector2(i%9*54-150+sin(6*a+i)*45,-a*470)
+		draw_line(point,point+Vector2(2,5+i%6),Color(1.0,0.66,0.21,sin(PI*a)*0.85),1+i%3)
+
+
+func _leaves(t: float) -> void:
+	for i in 30:
+		var a := fposmod(t*(0.083+i%4*0.021)+i*0.293,1)
+		var center := Vector2(1990-a*2100,98+fposmod(i*76.45,702)+a*184+sin(10*a+i)*55)
+		var d := Vector2(6+i%6,sin(t*2.7+i)*8)
+		var cross := d.orthogonal()*(0.24+0.18*cos(i+t*3))
+		draw_colored_polygon(PackedVector2Array([center-d,center-cross,center+d,center+cross]),Color("#9c4926") if i%2 else Color("#d58a43"))
+
+
+func _flock(t: float) -> void:
+	for i in 9:
+		var p := Vector2(150+96*t-i*45,401-18*t+sin(2.4*i)*60)
+		var h := 12*sin(t*5.4+i*1.6)
+		draw_polyline(PackedVector2Array([p+Vector2(-14,h),p,p+Vector2(13,h*0.89)]),Color("#16202a"),3,true)
+
+
+# 清尘喊错了人。老汉提灯入画，止步、应声，走远后只剩树上的风。
+func _lantern(t: float) -> void:
+	var enter := smoothstep(4.35,6.68,t)
+	var depart := smoothstep(16.75,19.53,t)
+	var moving := 1.0-enter+depart
+	var rhythm := (t-5.04)*5.05
+	var lamp := Vector2(2520-880*enter+940*depart,563+moving*11*sin(rhythm*2))
+	var sway := sin(rhythm)*moving*0.10+0.04*sin(t*2.5)
+	lamp.x += sway*144
+	for i in 9:
+		draw_circle(lamp,264-i*22,Color(1,0.55,0.17,0.019+i*0.003))
+	draw_set_transform(_origin+lamp*_scale,sway,_scale)
+	draw_line(Vector2(-38,-74),Vector2(0,-161),Color("#20171b"),6)
+	draw_line(Vector2(38,-74),Vector2(0,-161),Color("#20171b"),6)
+	draw_line(Vector2(0,-161),Vector2(423,-321),Color("#281a13"),19)
+	draw_line(Vector2(0,-167),Vector2(423,-327),Color("#774730"),4)
+	for i in 12:
+		var w := 62.0+14*sin((i+0.5)*PI/12)
+		var y := i*12.0-72.0
+		draw_rect(Rect2(-w,y,w*2,12.5),Color(1,0.61+0.27*sin(i*PI/12.0)+sin(t*6)*0.034,0.28))
+		draw_line(Vector2(-w,y),Vector2(w,y),Color("#b451277a"),2)
+	for end_y in [-85,72]:
+		draw_rect(Rect2(-65,end_y,130,15),Color("#482216"))
+	draw_line(Vector2(0,85),Vector2(-13+8*sin(t*3),145),Color("#9c3423"),11)
+	draw_set_transform(_origin,0,_scale)
 
 
 func _caption(line: String, start_time: float, end_time: float, points: int = 38, baseline: int = 997) -> void:
