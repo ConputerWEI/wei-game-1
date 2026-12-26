@@ -8,6 +8,7 @@ var checks := 0
 var visual := false
 var movie := false
 var timed := false
+var highlights := false
 var prefix := ""
 var failed := false
 
@@ -31,6 +32,8 @@ func _run() -> void:
 			out = arg.trim_prefix("--out=")
 		if arg == "--timings":
 			timed = true
+		if arg == "--highlights":
+			highlights = true
 		if arg == "--movie":
 			movie = true
 	visual = not out.is_empty() and DisplayServer.get_name() != "headless"
@@ -75,6 +78,8 @@ func _shot(label: String, frames: int = 60) -> void:
 		print("CHAPTER_TIMING %s window=%s fps=%.2f p99_ms=%.2f max_ms=%.2f worst_frame=%d over33=%d" % [label,root.size,1000.0*n/ms.reduce(func(a,b): return a+b,0.0),ms[ceili(0.99*n)-1],ms.back(),worst,long_frames])
 	for frame in (frames if movie else 3):
 		await process_frame
+		if highlights and label not in ["00_title","journal","cue_coffin","cue_trace","cue_board","cue_end","cue_hidden","cue_guarantor","08_turn2","09_win","10_choice","11_end","step_coffin","end_book","cue_child"]:
+			continue
 		if visual and frame == (frames/2 if movie else 2):
 			if movie:
 				await RenderingServer.frame_post_draw
@@ -327,6 +332,11 @@ func _play(route: String) -> void:
 		check(gs.hero_sheet().move == 4, "paper swallow")
 	await _path("tables child kitchen guess")
 	if not movie:
+		_press(main._hud_bar,"任务")
+		await _shot("journal",4)
+		check(main._hud_bar.reading(),"journal open")
+		main._hud_bar.close_book()
+	if not movie:
 		await _path("goose guess")
 		if not check(gs.chapter.stage == "guess","wrong table can be corrected"):
 			return
@@ -418,6 +428,11 @@ func _play(route: String) -> void:
 		await process_frame
 	if not check(b._battle_over and b._btn_return_town.visible, "battle won "+b._hud_log.text):
 		return
+	for frame: int in 150:
+		if b._end_modal.visible:
+			break
+		await process_frame
+	check(b._end_modal.visible and b._shown_pins == 3 and not b._telegraph_line.visible, "victory after final hammer without crossbow line")
 	await _shot("09_win",78)
 	b._btn_return_town.pressed.emit()
 	await _settle()
@@ -430,3 +445,17 @@ func _play(route: String) -> void:
 	check(gs.chapter.finished and "item_seal2" in gs.inventory and "skill_zheyan" in gs.learned_skills and gs.hero_sheet().move == 4, "ending and lightness")
 	check(gs.save_slot("chapter").ok and gs.load_slot("chapter").ok, "end save")
 	await _shot("11_end",90)
+	if not movie:
+		_tap(KEY_J)
+		await _shot("end_book",4)
+		var record: String = root.get_node("DataLoader").first_chapter[gs.chapter.identity].record
+		var mystery: String = root.get_node("DataLoader").first_chapter["end_"+gs.chapter.route].record
+		var found := false
+		var found_mystery := false
+		for entry in main._hud_bar._lines.get_children():
+			if entry is Label and entry.text == mystery:
+				found_mystery = true
+			if entry is Label and entry.text == record:
+				found = true
+		check(found and found_mystery and main._hud_bar.reading(), "signature and mystery visible in journal after reload")
+		_tap(KEY_J)

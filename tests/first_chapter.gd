@@ -46,6 +46,8 @@ func _main_route(route: String, tactic: String, identity: String) -> Dictionary:
 	state = _go(state, EVIDENCE)
 	_reject(state, "tables")
 	state = _go(state, "guess goose review guess cormorant guess egret follow coffin")
+	var notes := Chapter.journal(state,content)
+	check(notes.size() == 3 and notes.has(content.child.record), "three collected clues")
 	var answer: String = Chapter.view(state, content).body
 	check("{answer}" not in answer and answer.length() <= 90, "complete response")
 	check(("少摆一桌" in answer) == (route == "rescue") and ("过了岭" in answer) == (route == "ledger"), "Ajiu " + route)
@@ -60,10 +62,13 @@ func _main_route(route: String, tactic: String, identity: String) -> Dictionary:
 	state = _go(state, "won " + identity)
 	_reject(state, "won")
 	check(state.identity == identity, "signed " + identity)
+	check(Chapter.journal(state,content)[-1] == content[identity].record,"journal follows signature")
 	state = _go(state, "board trace finish", "chapter")
 	check(state.finished, "chapter reward persists")
+	check(Chapter.journal(state,content)[0] == content["end_"+route].record, "open mystery follows route")
 	_reject(state, "finish")
 	var page := Chapter.view(state, content)
+	check(content[identity].echo in page.body and "{echo}" not in page.body and page.body.length() <= 90, "signature returns on " + route)
 	check(state.stage == "end" and ("武当" in page.goal) == (route == "rescue"), "Wudang")
 	check(("洛阳" in page.goal) == (route == "ledger"), "Luoyang")
 	return state

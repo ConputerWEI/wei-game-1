@@ -269,7 +269,11 @@ func _run_route(route: String, side: bool, live: bool) -> void:
 		if battle._battle_over:
 			break
 		if live and battle._clock.active_unit_id.is_empty():
-			battle._process(0.09)
+			# 即时模式会逐步行气，给同伴和敌人留出命中时刻。
+			for frame: int in 40:
+				battle._process(0.09)
+				if battle._battle_over or not battle._clock.active_unit_id.is_empty():
+					break
 			if battle._battle_over:
 				break
 		if live:

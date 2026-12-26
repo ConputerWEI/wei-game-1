@@ -107,6 +107,8 @@ static func view(state: Dictionary, content: Dictionary) -> Dictionary:
 		return {}
 	if state.stage == "coffin" and page.has("answers"):
 		page.body = page.body.replace("{answer}", page.answers[state.route])
+	if state.stage == "end":
+		page.body = page.body.replace("{echo}",content[state.identity].echo)
 	var choices := []
 	for option: Dictionary in page.actions:
 		var id: String = option.id
@@ -115,6 +117,18 @@ static func view(state: Dictionary, content: Dictionary) -> Dictionary:
 		choices.append(option)
 	page.actions = choices
 	return page
+
+
+# 从已归档的证词、落款还原纪事。旧档无需另存一份文本。
+static func journal(state: Dictionary, content: Dictionary) -> PackedStringArray:
+	var notes := PackedStringArray()
+	if state.get("finished",false):
+		notes.append(content["end_"+state.route].record)
+	for clue: String in state.get("clues",[]):
+		notes.append(content[clue].record)
+	if state.get("identity","") in IDENTITIES:
+		notes.append(content[state.identity].record)
+	return notes
 
 
 static func step(state: Dictionary, action: String, content: Dictionary) -> Dictionary:

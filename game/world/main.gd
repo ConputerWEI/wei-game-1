@@ -12,8 +12,10 @@ const SCENE_PATHS: Dictionary = {
 
 var _world_container: Node
 var _current_scene: Node
-var _warmup: SubViewport
-var _ferry_stage: Node
+var _fields: Dictionary[String,Node] = {}
+var _atlas: Control
+var _paused_scene: Node
+var _origin := ""
 var _ui_root: Control
 
 const Scroll := preload("res://ui/scroll.gd")
@@ -63,32 +65,50 @@ func _fit_world_buffer() -> void:
 		window.scaling_3d_scale = ratio
 
 
+# 棋盘和静物先在独立视口排一次版。只在玩家进入对应战场时才建角色、读战术和绑定输入。
+func _prepare_field(scene_id: String) -> void:
+	if _fields.has(scene_id):
+		return
+	var stage: Node = SCENE_PATHS[scene_id].instantiate()
+	stage.chapter_battle = scene_id == "post_battle"
+	stage.warming = true
+	stage.process_mode = Node.PROCESS_MODE_DISABLED
+	var warmup := SubViewport.new()
+	warmup.size = Vector2i(192,108)
+	warmup.own_world_3d = true
+	warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(warmup)
+	warmup.add_child(stage)
+	_fields[scene_id] = stage
+
+
 func _ready() -> void:
 	_fit_world_buffer()
 	get_window().size_changed.connect(_fit_world_buffer)
-	# 隔离世界只绘制一帧，避免首次选船时同时准备地形、材质和 UI。
-	_warmup = SubViewport.new()
-	_warmup.size = Vector2i(192, 108)
-	_warmup.own_world_3d = true
-	_warmup.render_target_update_mode = SubViewport.UPDATE_ONCE
-	add_child(_warmup)
-	_ferry_stage = SCENE_PATHS.qixi_bamboo.instantiate()
-	_ferry_stage.warming = true
-	_ferry_stage.process_mode = Node.PROCESS_MODE_DISABLED
-	_warmup.add_child(_ferry_stage)
+	_prepare_field("qixi_bamboo")
 	if DisplayServer.get_name() != "headless":
-		# 让舆图的字形与材质也在这一次离屏绘制中准备。不持有全尺寸地形缓存。
-		var atlas := SCENE_PATHS.world_map_mini.instantiate() as Control
-		atlas.warming = true
-		atlas.process_mode = Node.PROCESS_MODE_DISABLED
-		_warmup.add_child(atlas)
+		_prepare_field("post_battle")
 	Hd2dActor.warm_gaits()
 	_ensure_input_actions()
 	_world_container = Node.new()
 	_world_container.name = "WorldContainer"
 	add_child(_world_container)
 
+	# 舆图单独盖在街景层之上。原场景不退树，关图后能接着走路或继续一句话。
+	var map_layer := CanvasLayer.new()
+	map_layer.layer = 6
+	add_child(map_layer)
+	_atlas = SCENE_PATHS.world_map_mini.instantiate()
+	_atlas.hide()
+	_atlas.process_mode = Node.PROCESS_MODE_DISABLED
+	_atlas.return_requested.connect(_close_atlas)
+	map_layer.add_child(_atlas)
 	_build_ui_layer()
+	if DisplayServer.get_name() != "headless":
+		# 标题横卷遮住舆图。先排一次整幅图的字形、山水和按钮，下一帧即可收起。
+		_atlas.unfold("qixi_town","main")
+		_atlas.set_input_locked(true)
+		RenderingServer.frame_post_draw.connect(_hide_initial_atlas,CONNECT_ONE_SHOT)
 	_connect_events()
 	_switch_scene("qixi_town", "gate")
 	_set_active_scene_locked(true)
@@ -97,8 +117,15 @@ func _ready() -> void:
 		add_child(preload("res://world/perf_probe.gd").new())
 
 
+func _hide_initial_atlas() -> void:
+	if _current_scene != _atlas:
+		_atlas.hide()
+
+
 func _process(delta: float) -> void:
-	if _title_overlay.visible or _on_board():
+	if _current_scene == _atlas and _paused_scene != null:
+		_place_title.visit(_paused_scene,_origin,0.0,true)
+	elif _title_overlay.visible or _on_board():
 		if _place_title.visible:
 			_place_title.clear()
 	else:
@@ -244,11 +271,62 @@ func _connect_events() -> void:
 	EventBus.ferry_choice_requested.connect(_begin_ferry_dialogue)
 
 
+func _open_atlas() -> void:
+	# 从旧档直接读入舆图时没有可恢复的现场。
+	if _current_scene != null and _current_scene != _atlas:
+		if GameState.current_map == "world_map_mini":
+			_world_container.remove_child(_current_scene)
+			_current_scene.queue_free()
+		else:
+			_paused_scene = _current_scene
+			_origin = GameState.current_map
+			_paused_scene.set_input_locked(true)
+			_paused_scene.process_mode = Node.PROCESS_MODE_DISABLED
+	_current_scene = _atlas
+	GameState.current_map = "world_map_mini"
+	_atlas.process_mode = Node.PROCESS_MODE_INHERIT
+	_atlas.unfold(_origin,_hud_bar.track)
+	_refresh_hud()
+
+
+func _close_atlas() -> void:
+	if _current_scene != _atlas:
+		return
+	if not _paused_scene:
+		_switch_scene("qixi_town","gate" if GameState.quest_stage == "start" else "east_gate")
+		return
+	_atlas.hide()
+	_atlas.process_mode = Node.PROCESS_MODE_DISABLED
+	_current_scene = _paused_scene
+	_paused_scene = null
+	GameState.current_map = _origin
+	_origin = ""
+	_current_scene.process_mode = Node.PROCESS_MODE_INHERIT
+	_current_scene.set_input_locked(false)
+	_refresh_hud()
+
+
 func _switch_scene(scene_id: String, spawn_id: String) -> void:
 	_toast_label.hide()
 	if not SCENE_PATHS.has(scene_id):
 		return
 	_departing = false
+	if scene_id == "world_map_mini":
+		if _current_scene == _atlas:
+			# 读盘替换了原先打开的地图，不能再接回读盘以前的现场。
+			if _paused_scene:
+				_world_container.remove_child(_paused_scene)
+				_paused_scene.queue_free()
+				_paused_scene = null
+			_origin = ""
+		_open_atlas()
+		return
+	if _current_scene == _atlas:
+		_atlas.hide()
+		_atlas.process_mode = Node.PROCESS_MODE_DISABLED
+		_current_scene = _paused_scene
+		_paused_scene = null
+		_origin = ""
 	if _current_scene != null:
 		_world_container.remove_child(_current_scene)
 		_current_scene.queue_free()
@@ -257,11 +335,12 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 	var packed: PackedScene = SCENE_PATHS[scene_id] as PackedScene
 	if packed == null:
 		return
-	if scene_id == "qixi_bamboo" and _ferry_stage != null:
-		_current_scene = _ferry_stage
-		_ferry_stage = null
-		_warmup.remove_child(_current_scene)
-		_warmup.queue_free()
+	if _fields.has(scene_id):
+		_current_scene = _fields[scene_id]
+		_fields.erase(scene_id)
+		var warmup := _current_scene.get_parent()
+		warmup.remove_child(_current_scene)
+		warmup.queue_free()
 		_current_scene.warming = false
 		_current_scene.process_mode = Node.PROCESS_MODE_INHERIT
 		_current_scene.request_ready()
@@ -270,8 +349,6 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 	if scene_id == "post_battle":
 		_current_scene.chapter_battle = true
 	GameState.current_map = "posthouse" if scene_id == "post_battle" else scene_id
-	if scene_id == "world_map_mini":
-		_current_scene.tracked = _hud_bar.track
 	_world_container.add_child(_current_scene)
 	if _current_scene.has_method("place_player_at"):
 		_current_scene.call("place_player_at", spawn_id)
@@ -721,6 +798,7 @@ func _build_ui_layer() -> void:
 func _start_at(index: int) -> void:
 	if not _title_overlay.visible or _overlay_open():
 		return
+	_hide_initial_atlas()
 	_hud_bar.track = "main"
 	match index:
 		0:

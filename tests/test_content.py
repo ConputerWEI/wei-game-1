@@ -61,6 +61,8 @@ def test_runtime_copy(tmp_path, source):
     ('progression', ('gear', 'item_saddle', 'slot'), 'mount'),
     ('progression', ('gear', 'item_token', 'bonus'), {'luck': 1}),
     ('first_chapter', ('door', 'body'), ''),
+    ('first_chapter', ('end_rescue', 'record'), '字' * 40),
+    ('first_chapter', ('end_ledger', 'body'), '遗漏签簿回声'),
     ('first_chapter', ('door', 'actions', 0, 'label'), ''),
     ('first_chapter', ('door', 'actions', 0, 'id'), ''),
     ('first_chapter', ('door', 'actions', 0), {'id': 'enter'}),

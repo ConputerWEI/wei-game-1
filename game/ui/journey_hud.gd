@@ -295,6 +295,13 @@ func _fill() -> void:
 		b.draw.connect(_draw_entry.bind(b,data,i))
 		b.pressed.connect(_select.bind(i))
 		_lines.add_child(b)
+	if GameState.current_map == "posthouse":
+		var notes := preload("res://systems/first_chapter.gd").journal(GameState.chapter,DataLoader.first_chapter)
+		if not notes.is_empty():
+			_lines.add_child(Scroll.caption("随手记",32,Scroll.SEAL))
+			for note: String in notes:
+				_lines.add_child(Scroll.caption(note,25,Scroll.INK))
+			return
 	var help := Scroll.caption("点选一项追踪    ·    ↑ ↓ 选择    E 确定    J 合卷",23,Scroll.UMBER)
 	_lines.add_child(help)
 	_lines.add_child(Scroll.caption("WASD 行走    E / 空格 交谈    F5 快存    F9 快读    F8 景深    M 配乐    F11 全屏",22,Scroll.UMBER))

@@ -62,6 +62,14 @@ def validate(src=ROOT / 'data'):
         require(piece['id'] == key and piece['name'] == tables['items'][key]['name'], 'gear id or name mismatch')
         require(any(key in r['items'] for r in rules['rewards'].values()), 'unobtainable equipment')
     for key, page in tables['first_chapter'].items():
+        if key in ('tables', 'kitchen', 'child', 'hidden', 'guarantor', 'end_rescue', 'end_ledger'):
+            require('record' in page, f'missing journal record at {key}')
+        if key in ('end_rescue', 'end_ledger'):
+            require(page['body'].count('{echo}') == 1, f'missing signature at {key}')
+            for identity in ('hidden', 'guarantor'):
+                echo = tables['first_chapter'].get(identity, {}).get('echo')
+                require(echo and len(page['body'].replace('{echo}', echo)) <= 90,
+                        f'missing or long signature response for {identity} at {key}')
         if key == 'coffin':
             require('{answer}' in page['body'] and 'answers' in page, 'missing route answer at coffin')
             for answer in page['answers'].values():

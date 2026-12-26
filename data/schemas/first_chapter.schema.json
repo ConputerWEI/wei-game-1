@@ -63,6 +63,16 @@
             "minLength": 1
           }
         }
+      },
+      "record": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 39
+      },
+      "echo": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 26
       }
     },
     "required": [

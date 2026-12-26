@@ -2,6 +2,7 @@ extends Control
 ## 三汊驿。静景与行走独立绘制。只以真实剧情页驱动演出，不把中间帧存进章节。
 const Street := preload("res://world/qixi_street.gd")
 const Actor := preload("res://world/hd2d_actor.gd")
+const Relic := preload("res://world/board_relic.gd")
 const Parts := preload("res://world/workshop_props.gd")
 const Scroll := preload("res://ui/scroll.gd")
 const CAST := preload("res://world/travellers.png")
@@ -16,7 +17,7 @@ const PLACES := {
 }
 const PEOPLE := {
 	"礼房先生": 7, "老船工": 47, "账房": 5, "端菜的孩子": 9,
-	"厨娘": -1, "桑禾": 19, "燕师傅": 44, "赶车姑娘": 7, "老镖师": 44
+	"厨娘": -1, "桑禾": -2, "燕师傅": 44, "赶车姑娘": 7, "老镖师": 44
 }
 const HOSTS := {"驿馆":"礼房先生","后厨":"厨娘","车马棚":"老镖师","棺材铺":"桑禾","纸扎铺":"燕师傅"}
 const DECK := Vector2(852,657)
@@ -188,7 +189,6 @@ func _build_panel() -> void:
 		for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 			choice.add_theme_stylebox_override(state, clear)
 		choice.add_theme_font_override("font", WuxiaTheme.title_font())
-		choice.add_theme_color_override("font_pressed_color", Scroll.SEAL)
 		choice.pressed.connect(_choose.bind(i))
 		choice.mouse_entered.connect(_point.bind(i))
 		_stage.add_child(choice)
@@ -368,10 +368,11 @@ func _focus_choice(index: int) -> void:
 	_cursor = index
 	for i: int in range(_buttons.size()):
 		var button := _buttons[i]
-		var ink := Scroll.SEAL if i == index else Scroll.INK
+		var ink := PAPER if i == index else Color("#ecd5b0")
 		button.add_theme_color_override("font_color", ink)
-		button.add_theme_color_override("font_hover_color", ink)
-		(button.get_child(0) as Label).add_theme_color_override("font_color", PAPER if i == index else Scroll.UMBER)
+		for style: String in ["font_hover_color","font_pressed_color","font_hover_pressed_color"]:
+			button.add_theme_color_override(style, PAPER)
+		(button.get_child(0) as Label).add_theme_color_override("font_color", PAPER if i == index else GOLD)
 	_silk.queue_redraw()
 
 
@@ -384,21 +385,21 @@ func _paint_choices() -> void:
 		var w := button.size.x
 		var h := button.size.y
 		var active := i == _cursor
-		var edge := Scroll.SEAL if active else Color("#93764d")
+		var edge := Color("#ffd38a") if active else Color("#ae895e")
 		var frame := PackedVector2Array([Vector2(0,11),Vector2(11,0),Vector2(w-11,0),
 			Vector2(w,11),Vector2(w,h-11),Vector2(w-11,h),Vector2(11,h),Vector2(0,h-11)])
-		_silk.draw_colored_polygon(frame,Color("#faeed2") if active else Color("#eedfbd"))
+		_silk.draw_colored_polygon(frame,Color("#822f20f9") if active else Color("#1c1813f2"))
 		var uv := PackedVector2Array()
 		for v: Vector2 in frame:
 			uv.append(Vector2(0.03+i*0.16+v.x/1480.0,0.48+v.y/860.0))
-		_silk.draw_colored_polygon(frame,Color("#ffffff32"),uv,Scroll.PAPER)
+		_silk.draw_colored_polygon(frame,Color("#b5875021"),uv,Scroll.PAPER)
 		frame.append(frame[0])
 		_silk.draw_polyline(frame,edge,3 if active else 1.6,true)
 		for y: float in [6.0,h-6.0]:
 			_silk.draw_line(Vector2(14,y),Vector2(w-14,y),Color("#ab804766"),1.5)
 		var seal := Rect2(15,15,36,37)
-		_silk.draw_rect(seal,edge,active,-1.0 if active else 2.0)
-		_silk.draw_rect(seal.grow(-3),PAPER if active else Scroll.RULE,false,1.2)
+		_silk.draw_rect(seal,Color("#ac422e") if active else edge,active,-1.0 if active else 2.0)
+		_silk.draw_rect(seal.grow(-3),GOLD if active else Color("#82603b"),false,1.2)
 		var tip := Vector2(w-24,h*0.5)
 		_silk.draw_colored_polygon(PackedVector2Array([tip+Vector2.LEFT*8,tip+Vector2.UP*5,
 			tip+Vector2.RIGHT*8,tip+Vector2.DOWN*5]),edge)
@@ -478,8 +479,13 @@ func _stage_positions(arrival: bool) -> void:
 		"trace":
 			_to = Vector2(861,549)
 			_guest_end = Vector2(735,166)
-			_duration = 2.15
-		"hall","sides","end":
+			_duration = 3.05
+			_read_time += 1.27
+		"end":
+			_duration = 2.0
+			_to = Vector2(842,641)
+			_guest_end = Vector2(1145,582)
+		"hall","sides":
 			if not arrival:
 				_to = _from
 			_duration = 1.24 if _returning in ["老船工","端菜的孩子"] else 0.62
@@ -529,7 +535,7 @@ func _controls() -> void:
 	if _automatic:
 		_next.text = "E / 空格　开始走动" if _field else "E / 空格　下一句　›"
 	_pause.text = "C　暂停自动" if GameState.auto_read else "C　自动播放"
-	_skip.text = "F　略过此段" if _field else ("F　快进到选择" if _automatic else "F　略过动作")
+	_skip.text = "F　略过此段" if _automatic else "F　略过动作"
 
 
 func _close_narration() -> void:
@@ -674,6 +680,12 @@ func _sound_cues(last: float) -> void:
 		for beat: float in [0.51,0.88]:
 			if last < beat and _elapsed >= beat:
 				BattleAudio.cue(preload("res://audio/block.wav"),1.35 if _page == "welcome" else 0.72,-15)
+	elif _page == "hidden" and last < 1.47 and _elapsed >= 1.47:
+		BattleAudio.cue(preload("res://audio/break.wav"),1.18,-18)
+	elif _page == "end" and GameState.chapter.identity == "hidden":
+		for beat: float in [0.63,1.07,1.32]:
+			if last < beat and _elapsed >= beat:
+				BattleAudio.cue(preload("res://audio/block.wav"),1.28 if beat > 1.2 else 0.9,-16)
 	elif _pending != "":
 		if last < 0.46 and _elapsed >= 0.46:
 			BattleAudio.cue(preload("res://audio/swing.wav"),0.85,-12)
@@ -685,6 +697,8 @@ func _sound_cues(last: float) -> void:
 
 func _sample_motion() -> void:
 	var t := clampf(_elapsed / _duration,0.0,1.0)
+	# 先揭纸，给玩家一拍时间认出脚印，再听桑禾开口。
+	_story.modulate.a = smoothstep(0.34,0.44,t) if _page == "trace" else 1.0
 	var walk := smoothstep(0.0,0.75,t)
 	var guest_walk := smoothstep(0.0,0.89,t)
 	if not _pending.is_empty():
@@ -714,8 +728,8 @@ func _sample_motion() -> void:
 		_guest = _guest_start.lerp(Vector2(641,563),climb).lerp(_guest_end,land)
 		_guest.y -= 113*sin(land*PI)
 	elif _page == "trace":
-		var perch := smoothstep(0.13,0.46,t)
-		var leap := smoothstep(0.48,0.97,t)
+		var perch := smoothstep(0.46,0.68,t)
+		var leap := smoothstep(0.70,0.99,t)
 		_guest = _guest_start.lerp(Vector2(745,541),perch).lerp(_guest_end,leap)
 		_guest.y -= 95*sin(perch*PI)+28*sin(leap*PI)
 	elif _page in ["child","guess","wrong"] or (_page == "plan" and _pending.is_empty()):
@@ -918,7 +932,8 @@ func _backdrop() -> void:
 				var y := 402 - j * 16
 				var start := x - 70 + (j%2) * 8
 				_box(start,y,150,16,Color("#30190e"))
-				_box(start+2,y+2,145,11,Color("#79431e"))
+				_stage.draw_texture_rect_region(Relic.grain(),Rect2(start+2,y+2,145,11),
+					Rect2(12,10+j*6,98,10),Color("#ba956c"))
 				_box(start+2,y+2,145,3,Color("#c48a4c"))
 				_box(start+118,y+2,28,11,Color("#b87a41"))
 				_box(start+122,y+5,16,2,Color("#6c411f"))
@@ -1006,8 +1021,8 @@ func _banquet() -> void:
 		_box(878,574,176,33,Color("#48281d"))
 		_box(881,585,170,8,Color("#8f5735"))
 		_box(881,585,170,2,Color("#ce9854"))
-		_face(Rect2(125,299,194,157),Vector2(896,512),Vector2(1034,512),
-			Vector2(1056,584),Vector2(874,584),Color("#d4a87f"))
+		_face(Rect2(6,11,118,28),Vector2(896,512),Vector2(1034,512),
+			Vector2(1056,584),Vector2(874,584),Color("#aa856a"),Relic.grain())
 		_box(874,581,182,4,Color("#e6b06f"))
 		_oval(Vector2(1026,561),14,10,Color("#251f23"))
 		_oval(Vector2(1026,558),11,7,Color("#080f1b"))
@@ -1320,7 +1335,7 @@ func _workshop() -> void:
 	_shadow(Vector2(585,623),198,21)
 	_box(396,529,371,94,Color("#311c17"))
 	_box(400,547,362,68,Color("#84442c"))
-	_stage.draw_texture_rect_region(Street.SHOPS,Rect2(401,552,360,59),Rect2(125,299,194,157),Color("#ffecb48e"))
+	_stage.draw_texture_rect_region(Relic.grain(),Rect2(401,552,360,59),Rect2(6,12,118,29),Color("#c49279"))
 	_wash(Rect2(400,547,362,66),Color("#40172d55"),Color("#391a11aa"))
 	for y: int in [556,573,594,606]:
 		_box(409,y,343,2,Color("#421b19"))
@@ -1466,7 +1481,14 @@ func _person(index: int, foot: Vector2, zoom: float, flip: bool, stride: Vector2
 		_walker.draw_set_transform(pos,0,Vector2(1,0.23))
 		_walker.draw_circle(Vector2.ZERO,26*zoom,Color(0.06,0.09,0.15,0.51*opacity))
 	_walker.draw_set_transform(pos,0,Vector2(-zoom if flip else zoom,zoom))
-	if index == PEOPLE["厨娘"]:
+	if index == PEOPLE["桑禾"]:
+		var pose := Actor.Shipwright.step(stride.length()/97.0) if stride.length_squared() > 1 else 0
+		if not grounded and _page in ["trace","coffin"]:
+			pose = 1
+		var height := minf(80,76+(clip-pos.y)/zoom)
+		_walker.draw_texture_rect_region(Actor.Shipwright.sheet(),Rect2(-64,-76,128,height),
+			Rect2(pose*128,0,128,height),tint)
+	elif index == PEOPLE["厨娘"]:
 		_walker.draw_texture_rect(_kitchen_host(),Rect2(-24,-72,48,72),false,tint)
 	else:
 		var texture: Texture2D = CAST
@@ -1478,7 +1500,7 @@ func _person(index: int, foot: Vector2, zoom: float, flip: bool, stride: Vector2
 			if gait:
 				texture = gait
 				region.position = Vector2(step*128,row)
-			elif index in [7,9,19]:
+			elif index in [7,9]:
 				# 礼房、孩子、赶车姑娘的衣摆各异，保留原画衣襟，只补原图下十像素。
 				if not _short_steps:
 					_short_steps = ImageTexture.create_from_image(Actor._boot_strip())
@@ -1546,8 +1568,8 @@ func _draw_guest(t: float) -> void:
 			if t < 0.47:
 				tag = ""
 		else:
-			grounded = t < 0.14 or t > 0.96
-			if t > 0.17:
+			grounded = t < 0.46 or t > 0.98
+			if t > 0.46:
 				tag = ""
 	elif _page == "hidden" and t > 0.7:
 		tag = ""
@@ -1603,6 +1625,30 @@ func _draw_evidence(t: float) -> void:
 			_register(t)
 		"board","trace":
 			_rubbings(t)
+		"end":
+			_farewell(t)
+
+
+func _farewell(t: float) -> void:
+	if not _automatic:
+		return
+	var lift := smoothstep(0.05,0.29,t) - smoothstep(0.77,1.0,t)
+	if lift <= 0:
+		return
+	var hand := _feet + Vector2(34+28*lift,-46-47*lift)
+	if GameState.chapter.identity == "hidden":
+		var knock := 0.0
+		for beat: float in [0.315,0.535,0.66]:
+			knock += maxf(0.0,1.0-absf(t-beat)*17.0)
+		Relic.draw_half(_walker,hand+Vector2(6,9)*knock,0.16+knock*0.3,-1)
+	else:
+		var slant := smoothstep(0.25,0.65,t)
+		_walker.draw_set_transform(hand,0.34-slant*0.53,Vector2(1,0.72+0.28*slant))
+		_walker.draw_rect(Rect2(-23,-40,46,80),INK)
+		_walker.draw_rect(Rect2(-21,-38,42,76),PAPER)
+		for i: int in 3:
+			_walker.draw_string(_serif,Vector2(-18,-16+i*23),"沈清尘"[i],HORIZONTAL_ALIGNMENT_CENTER,36,21,Color(INK,slant*0.73))
+		_walker.draw_set_transform(Vector2.ZERO)
 
 
 func _bowl(p: Vector2, t: float) -> void:
@@ -1617,8 +1663,8 @@ func _bowl(p: Vector2, t: float) -> void:
 		_walker.draw_arc(p,29+pulse*24,PI*1.2,PI*1.8,22,Color(PAPER,1-pulse),3,true)
 
 
-func _document(p: Vector2, angle: float, stamp: bool, alpha: float = 1.0) -> void:
-	_walker.draw_set_transform(p,angle)
+func _document(p: Vector2, angle: float, stamp: bool, alpha: float = 1.0, zoom: float = 1.0) -> void:
+	_walker.draw_set_transform(p,angle,Vector2.ONE*zoom)
 	_walker.draw_rect(Rect2(-21,-26,42,54),Color(INK,alpha))
 	_walker.draw_rect(Rect2(-19,-24,38,50),Color(PAPER,alpha))
 	for i: int in 3:
@@ -1716,7 +1762,7 @@ func _hanging(t: float) -> void:
 		_walker.draw_set_transform(Vector2(x,y))
 		_walker.draw_rect(Rect2(-104,-20,208,56),Color("#2f1e1a"))
 		_walker.draw_rect(Rect2(-101,-14,202,43),Color("#734126"))
-		_walker.draw_texture_rect_region(Street.SHOPS,Rect2(-101,-14,202,43),Rect2(125,299,194,157),Color("#edb57690"))
+		_walker.draw_texture_rect_region(Relic.grain(),Rect2(-101,-14,202,43),Rect2(6,10+i*4,118,26),Color("#965e49"))
 		_walker.draw_rect(Rect2(-107,-26,214,12),Color("#4a2819"))
 		_walker.draw_rect(Rect2(-105,-25,210,4),Color("#b2773d"))
 		for d: int in [-1,1]:
@@ -1739,7 +1785,7 @@ func _lid(t: float) -> void:
 	_walker.draw_set_transform(at-Vector2(0,bounce+38*sin(PI*lift)),-0.16*lift)
 	_walker.draw_rect(Rect2(0,-6,377,49),Color("#3a231b"))
 	_walker.draw_rect(Rect2(4,-3,369,34),Color("#a26a3e"))
-	_walker.draw_texture_rect_region(Street.SHOPS,Rect2(4,-3,369,34),Rect2(125,299,194,157),Color("#fcd18e80"))
+	_walker.draw_texture_rect_region(Relic.grain(),Rect2(4,-3,369,34),Rect2(5,16,120,16),Color("#daa578"))
 	for y: int in [3,15,24]:
 		_walker.draw_line(Vector2(11,y),Vector2(362,y-2),Color("#60391e"),2)
 	for x: int in [15,358]:
@@ -1800,11 +1846,11 @@ func _manifest(t: float) -> void:
 	var hide := smoothstep(0.29,0.58,t) if not _pending.is_empty() else 0.0
 	if unfurl > 0 and hide < 1:
 		var fan := unfurl*(1.0-gather)
-		var hand := (_guest+Vector2(-57,-77)).lerp(Vector2(1329,569),hide)
+		var hand := (_guest+Vector2(-80,-63)).lerp(Vector2(1329,569),hide)
 		for i: int in 7:
 			var offset := (i-3)*fan
-			var tip := hand+Vector2(offset*18,1.9*offset*offset)
-			_document(tip,offset*0.16,true,1.0-hide)
+			var tip := hand+Vector2(offset*13,1.3*offset*offset)
+			_document(tip,offset*0.13,true,1.0-hide,0.64)
 		if gather > 0.72:
 			_walker.draw_line(hand-Vector2(21,0),hand+Vector2(21,0),Color(Scroll.SEAL,1-hide),5)
 	if _pending == "whistle":
@@ -1824,11 +1870,16 @@ func _register(t: float) -> void:
 	var lay := smoothstep(0.52,0.84,t) if _page == "sign" else 1.0
 	var p := (_guest-Vector2(59,80)).lerp(Vector2(961,547),lay)
 	var turn := smoothstep(0.16,0.34,t)
-	_walker.draw_set_transform(p,0.05,Vector2(0.62+lay*0.38,0.9))
+	_walker.draw_set_transform(p,0.05,Vector2(0.55+lay*0.29,0.65))
 	_walker.draw_rect(Rect2(-56,-45,111,91),Color("#21191692"))
 	_walker.draw_rect(Rect2(-53,-44,106,88),INK)
 	_walker.draw_rect(Rect2(-50,-41,100,82),PAPER)
 	_walker.draw_line(Vector2(0,-40),Vector2(0,40),Scroll.RULE,2)
+	for x: int in [-42,-37,-11,7,26,42]:
+		_walker.draw_line(Vector2(x,-37),Vector2(x,38),Color("#aa69475c"),1.5)
+	for y: int in [-32,-16,0,16,32]:
+		_walker.draw_line(Vector2(-3,y),Vector2(3,y+3),INK,2)
+	_walker.draw_rect(Rect2(-48,-39,96,78),Color("#ac634d90"),false,1.5)
 	for i: int in 2:
 		_walker.draw_string(_serif,Vector2(-49,-6+32*i),"桑禾"[i],HORIZONTAL_ALIGNMENT_CENTER,48,28,INK)
 	if _page == "hidden":
@@ -1844,16 +1895,26 @@ func _register(t: float) -> void:
 				_walker.draw_string(_serif,Vector2(0,-17+23*i),"沈清尘"[i],HORIZONTAL_ALIGNMENT_CENTER,26,22,Color(INK,stroke))
 		if t > 0.31:
 			var press := 1.0+0.18*sin(smoothstep(0.31,0.44,t)*PI)
-			_walker.draw_set_transform(p+Vector2(34,12),0.3,Vector2(0.64,1)*press)
+			_walker.draw_set_transform(p+Vector2(34,12),0.3,Vector2(0.55,0.8)*press)
 			_walker.draw_circle(Vector2.ZERO,17,Scroll.SEAL)
 			for i: int in [5,9,13]:
 				_walker.draw_arc(Vector2.ZERO,i,0.15,PI*1.61,16,Color("#f9db9c80"),1,true)
 	_walker.draw_set_transform(Vector2.ZERO)
-	if _page == "hidden" and t > 0.32 and t < 0.79:
+	if _page == "hidden" and t > 0.32 and t < 0.90:
 		var take := smoothstep(0.32,0.43,t)
 		var stow := smoothstep(0.68,0.79,t)
 		var tag := _guest+Vector2(-57+52*stow,-66-34*take+43*stow)
-		_tally(tag,smoothstep(0.42,0.6,t),true)
+		if t < 0.58:
+			_tally(tag,smoothstep(0.42,0.58,t),true)
+		else:
+			var split := smoothstep(0.58,0.66,t)
+			var pass_left := smoothstep(0.63,0.80,t)
+			var tuck := smoothstep(0.81,0.9,t)
+			var left := Vector2(1041,534).lerp(_feet+Vector2(48,-87),pass_left)
+			left += Vector2(-23*split,-24*sin(pass_left*PI)+tuck*37)
+			Relic.draw_half(_walker,left,-0.12-0.38*split,-1)
+			if t < 0.79:
+				Relic.draw_half(_walker,tag+Vector2(21*split,0),-0.12+0.34*split,1)
 
 
 func _rubbings(t: float) -> void:
@@ -1861,11 +1922,7 @@ func _rubbings(t: float) -> void:
 	var flip := smoothstep(0.48,0.76,t) if _page == "board" else 1.0
 	var take := smoothstep(0.04,0.35,t) if _page == "trace" else 0.0
 	var p := Vector2(619,515)
-	_walker.draw_set_transform(p,0,Vector2(1,maxf(0.06,absf(cos(flip*PI)))))
-	_walker.draw_rect(Rect2(-100,-42,200,85),INK)
-	_walker.draw_rect(Rect2(-96,-38,192,77),Color("#996033"))
-	_walker.draw_texture_rect_region(Street.SHOPS,Rect2(-96,-38,192,77),Rect2(125,299,194,157),Color("#ffe5a967"))
-	_walker.draw_set_transform(Vector2.ZERO)
+	Relic.draw_plank(_walker,p,flip,take)
 	for i: int in 2:
 		var reveal := press if i == 0 else smoothstep(0.66,0.82,t) if _page == "board" else 1.0
 		if reveal <= 0 or take >= 1:

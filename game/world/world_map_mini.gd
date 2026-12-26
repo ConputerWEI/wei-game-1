@@ -9,7 +9,9 @@ const WIDTHS := [350,450,377]
 const INK := Color("#35271f")
 const FADED := Color("#6d6255")
 
-var warming := false
+signal return_requested
+
+var origin := ""
 var tracked := "main"
 var _terrain := Control.new()
 var _sheet := Control.new()
@@ -40,9 +42,22 @@ func _ready() -> void:
 	resized.connect(_fit)
 	_fit()
 	_build_ui()
-	if not warming:
-		EventBus.state_changed.connect(refresh_from_state)
+	EventBus.state_changed.connect(_state_changed)
+
+
+func _state_changed() -> void:
+	if visible:
+		refresh_from_state()
+
+
+func unfold(from_map: String, track: String) -> void:
+	origin = from_map
+	tracked = track
+	_ending_panel.hide()
+	_back.text = "收起舆图   Esc" if origin != "" else "返回青溪镇   Esc"
+	set_input_locked(false)
 	refresh_from_state()
+	show()
 
 
 func _fit() -> void:
@@ -63,9 +78,15 @@ func set_input_locked(locked: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _locked and event.is_action_pressed("cancel"):
+	var toggle: bool = event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_G or event.physical_keycode == KEY_G)
+	if not _locked and (event.is_action_pressed("cancel") or toggle):
 		get_viewport().set_input_as_handled()
-		_return_town()
+		_fold()
+
+
+func _fold() -> void:
+	if not _locked:
+		return_requested.emit()
 
 
 func _return_town() -> void:
@@ -75,6 +96,9 @@ func _return_town() -> void:
 
 func _visit(id: int) -> void:
 	if _locked or _sites[id].disabled:
+		return
+	if origin == ["qixi_town","qixi_bamboo","posthouse"][id]:
+		_fold()
 		return
 	match id:
 		Site.TOWN: _return_town()
@@ -178,7 +202,7 @@ func _build_ui() -> void:
 	_goal = Scroll.caption("",31,INK)
 	_goal.position = Vector2(257,915)
 	_sheet.add_child(_goal)
-	_back = Scroll.action("返回青溪镇   Esc",_return_town,250)
+	_back = Scroll.action("收起舆图   Esc",_fold,250)
 	_back.position = Vector2(1554,922)
 	_back.size = Vector2(250,66)
 	_sheet.add_child(_back)

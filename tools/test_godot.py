@@ -51,6 +51,9 @@ def run():
                'STRIKE_PRESENTATION_PASS')
         invoke(['--fixed-fps', '60', '--quit-after', '1000', '--script', str(ROOT / 'tests/place_title.gd')],
                'PLACE_TITLE_PASS')
+        for name in ('map_return', 'combat_review'):
+            invoke(['--fixed-fps', '60', '--quit-after', '1800', '--script', str(ROOT / f'tests/{name}.gd')],
+                   name.upper() + '_PASS')
         for route in ('rescue', 'ledger'):
             invoke(['--fixed-fps', '60', '--quit-after', '9000', '--script', str(ROOT / 'tests/chapter_journey.gd'),
                     '--', '--' + route], 'CHAPTER_JOURNEY_PASS route=' + route)

@@ -2,6 +2,7 @@ class_name Hd2dActor
 extends Node3D
 
 ## 人物原图共用一张无 mipmap 图集。每格 128×80，脚底基准线为 76。
+const Shipwright := preload("res://world/shipwright.gd")
 const SHEET := preload("res://world/travellers.png")
 const FRAMES := {
 	"mc_shen": 4, "npc_tao": 5, "clue_umbrella": 47, "npc_chen": 44,
@@ -82,7 +83,16 @@ func setup(p_role_id: String, display_name: String, label_color: Color = Color(0
 		sprite.position = REST
 		add_child(sprite)
 
-	if FRAMES.has(role_id):
+	if role_id == "sang":
+		sprite.texture = Shipwright.sheet()
+		sprite.hframes = 4
+		sprite.vframes = 1
+		sprite.frame = 0
+		_stand = 0
+		sprite.pixel_size = 0.022
+		sprite.offset.y = 4
+		sprite.flip_h = true
+	elif FRAMES.has(role_id):
 		sprite.texture = SHEET
 		sprite.hframes = 8
 		sprite.vframes = 8
@@ -206,6 +216,7 @@ static func _boot_strip() -> Image:
 
 
 static func warm_gaits() -> void:
+	Shipwright.sheet()
 	# 启动时一次读取人物图集，避免首段走动在渲染帧中回读 GPU。
 	for role: String in ["npc_ajiu", "npc_tao", "ally_lu", "enemy_hook"]:
 		_gait(FRAMES[role])
@@ -241,6 +252,11 @@ static func _gait(pose: int) -> Texture2D:
 
 
 func _npc_stride(velocity: Vector3) -> void:
+	if role_id == "sang":
+		if absf(velocity.x) > absf(velocity.z)*0.15:
+			sprite.flip_h = velocity.x < 0
+		sprite.frame = Shipwright.step(_stride)
+		return
 	if not _in_stride:
 		if sprite.texture != SHEET or not FRAMES.has(role_id):
 			return
@@ -287,16 +303,27 @@ func _show_stride(velocity: Vector3, index: int) -> int:
 
 
 # 战棋路径不含起点。格心交替落左、右脚，影子和选中圈始终贴着地面。
-func march(points: Array[Vector3], seconds_per_cell: float) -> void:
-	if points.is_empty() or withdrawing:
+func march(points: Array[Vector3], seconds_per_cell: float, hammer_at: float = -1.0) -> void:
+	var repairing := role_id == "sang" and hammer_at >= 0
+	if (points.is_empty() and not repairing) or withdrawing:
 		return
 	if _march:
 		_march.kill()
 		_march = null
 	_stop_dash()
 	_travel_seconds = 0.0
-	_landing = points.back()
+	_landing = global_position if points.is_empty() else points.back()
 	_land_left = sprite.flip_h
+	if repairing:
+		# 落锤后再换到下一个轮销。重试或切场销毁人物时，这段动作一并取消。
+		_march = create_tween()
+		_march.finished.connect(_land)
+		_march.tween_interval(maxf(0,hammer_at-0.04))
+		_march.tween_callback(sprite.set_flip_h.bind(true))
+		_march.tween_callback(sprite.set_frame.bind(Shipwright.HAMMER))
+		_march.tween_interval(0.16)
+		_march.tween_callback(sprite.set_frame.bind(0))
+		_travel_seconds = hammer_at+0.12
 	var origin := global_position
 	var phase := _stride
 	for point: Vector3 in points:
@@ -365,7 +392,7 @@ func _land() -> void:
 	_stride = 0.0
 	global_position = _landing
 	_restore_sheet()
-	if sprite.texture == SHEET:
+	if sprite.texture == SHEET or role_id == "sang":
 		sprite.position = REST
 		sprite.frame = _stand
 		sprite.flip_h = _land_left
@@ -397,7 +424,7 @@ func _stop_dash() -> void:
 	if _dash != null:
 		_dash.kill()
 		_dash = null
-	if sprite.texture == SHEET:
+	if sprite.texture == SHEET or role_id == "sang":
 		sprite.position = REST
 		sprite.frame = _stand
 

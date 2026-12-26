@@ -198,16 +198,25 @@ func _fight(mode: String, chapter: bool) -> void:
 	_check(b._auto_enabled, "auto enabled")
 	var deadline := Time.get_ticks_msec() + 10000
 	var frames := 0
+	var hammer_seen := false
+	var held_count := false
 	while frames < 1200 and Time.get_ticks_msec() < deadline:
 		await process_frame
 		frames += 1
+		if chapter:
+			hammer_seen = hammer_seen or b._unit_actors.sang.sprite.frame == 3
+			held_count = held_count or b._shown_pins < b._fittings
 		if b._battle_over and b._end_modal.is_visible_in_tree():
 			break
 	var detail := "%s frames=%d clock=%s log=%s" % [b._end_text.text, frames, b._clock.snapshot(b._units), b._hud_log.text]
 	_check(gs.combat_mode == mode and b._clock.mode == mode, "auto preserves " + mode)
 	_check(b._battle_over and not b._auto_enabled, "auto stops on settlement " + detail)
+	_check(not b._telegraph_line.visible and not b._cursor.visible and b._highlighted.is_empty(), "no warnings after battle")
+	_check(not b._get_unit("enemy_crossbow").get("aiming",false), "aim cleared on settlement")
 	var won: bool = b._btn_return_town.is_visible_in_tree() and not b._btn_retry.visible
 	if chapter:
+		_check(b._unit_actors.sang.role_id == "sang" and hammer_seen,"Sang has her own hammer pose")
+		_check(held_count and b._shown_pins == 3 and "3/3" in b._hud_title.text,"pins appear at impact")
 		won = won and b._fittings == 3 and b._objective_done() and b._get_unit("cart").alive
 	else:
 		won = won and gs.quest_stage == "battle_won"

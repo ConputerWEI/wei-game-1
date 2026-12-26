@@ -1,6 +1,7 @@
 extends Node2D
 ## 逻辑即时结算。演出按出手顺序错开，不暂停场景、不写入战斗时钟。
 signal landed(message: String)
+signal pin_struck
 const AUDIO := {
 	"swing": preload("res://audio/swing.wav"), "hit": preload("res://audio/hit.wav"),
 	"break": preload("res://audio/break.wav"), "block": preload("res://audio/block.wav"),
@@ -122,6 +123,7 @@ func _contact(fx: Dictionary) -> void:
 	var key: String = fx.kind if AUDIO.has(fx.kind) else "hit"
 	if fx.style == "pin":
 		_sound("block", 1.38, -9.0)
+		pin_struck.emit()
 	else:
 		var pitch := 1.21 if fx.style == "needle" else (0.87 if fx.kind in ["break", "enemy"] else 1.0)
 		_sound(key, pitch, -9.0 if key == "heal" else -4.5)
