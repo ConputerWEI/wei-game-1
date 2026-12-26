@@ -23,6 +23,10 @@
 
 ## 日志记录区
 
+### [2026-12-26 14:21] Codex · T1-30 / T1-31 · 预览同步确认
+
+- [游戏提交 8058550](https://github.com/ConputerWEI/wei-game-1/commit/80585505f5c065c123098491917ebf9ab6a5f503)已推送至 [review/chapter-0.3.7](https://github.com/ConputerWEI/wei-game-1/tree/review/chapter-0.3.7)，匿名 Git 查询返回相同提交，主分支仍为 `bbe477c`。Mac 应用包内可执行文件在隔离模式启动和退出正常。打包文件、实拍、各组概念和工作底稿保留本机。
+
 ### [2026-12-26 14:20] Codex · T1-30 / T1-30q / T1-31 · 0.3.7 青溪行路试玩
 
 - **交付**　主任务和专项均为 `REVIEW`，工程和 AA 临时验收区解除锁定。按 ADR-019 同步公开预览分支 `review/chapter-0.3.7`，保留原有主分支和前版。Mac arm64 联调包位于本地 `builds/codex/Chapter1-mac-037/`。签名检查、九表清单、音画资源、ZIP 检查均通过，未公证。未发 Windows、未联系小C。
