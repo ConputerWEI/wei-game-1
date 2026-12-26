@@ -7,6 +7,7 @@ const Ink := preload("res://ui/ink.gd")
 const Scroll := preload("res://ui/scroll.gd")
 const Paint := preload("res://world/wudang_paint.gd")
 const Blade := preload("res://world/sword_ink.gd")
+const Tell := preload("res://world/tell_ink.gd")
 const Sleeve := preload("res://world/sect_ink.gd")
 const DESIGN := Vector2(1920,1080)
 const HERO := Vector2(311,349)
@@ -20,6 +21,8 @@ const RETURN := Rect2(972,921,324,90)
 const KEYS := ["attack","skill_boyu","skill_koumen","guard","yield"]
 const SEALS := ["basic","skill_boyu","skill_koumen","skill_banxiangzhong","wait"]
 const SOUNDS := {
+	"tell_spear":[preload("res://audio/duel43/spear.wav"),-9.0],
+	"tell_needle":[preload("res://audio/duel43/needle.wav"),-10.5],
 	"draw":[preload("res://audio/combat/blade_draw_b.wav"),-10.0],
 	"blade":[preload("res://audio/combat/blade_hit_b.wav"),-8.0],
 	"palm_cast":[preload("res://audio/combat/palm_cast.wav"),-9.0],
@@ -209,23 +212,6 @@ func _input(event: InputEvent) -> void:
 		_hud.queue_redraw()
 
 
-# 旧规则一次返回整回合。用同一套 strike 复原第一拍，不把苏晚晴的自愈抵进剑伤，
-# 也不把破架后恢复的架势提前亮给玩家。真正的存档标记、胜场只走 play_training_move。
-func _first_hit(state: Dictionary, action: String) -> Dictionary:
-	var foe: Dictionary = state.opponent
-	if action in ["guard","yield"]:
-		return {"hp":foe.hp,"posture":foe.posture,"damage":0,"breaks":false,"angle":"front"}
-	var art := Training._resolve_player_skill(action,DataLoader.martial_arts)
-	art.posture += int(state.player.get("posture_bonus",0))
-	var angle: String = foe.exposed
-	if action == "skill_boyu" and angle == "front":
-		angle = "flank"
-	var defender := foe.duplicate()
-	defender.cell = Vector2i(5,5)
-	defender.facing = Vector2i.LEFT
-	return Training.Combat.strike({"cell":Training._cell_for_angle(angle)},defender,art)
-
-
 func _play(index: int) -> void:
 	var action: String = KEYS[index]
 	if busy or session.finished or action not in session.available_actions:
@@ -238,7 +224,7 @@ func _play(index: int) -> void:
 	_before = session
 	session = result.session
 	_action = action
-	_contact = _first_hit(_before,action)
+	_contact = Training.preview_strike(_before,action,DataLoader.martial_arts)
 	_reply = action != "yield" and _contact.hp > 0 and not _contact.breaks
 	_heal = maxi(0,session.opponent.hp-_contact.hp)
 	_intent = Training._opponent_intent(_before.companion_id,_before.round,_contact.hp,_before.opponent.max_hp,DataLoader.martial_arts)
@@ -271,7 +257,7 @@ func _process(dt: float) -> void:
 	if last < HIT-0.105 and elapsed >= HIT-0.105 and elapsed < HIT and _action not in ["guard","yield"]:
 		_cue("palm_cast" if _action == "skill_koumen" else "draw")
 	if last < HIT and elapsed >= HIT:
-		if _action in ["guard","yield"]:
+		if _action in ["guard","yield"] or (_contact.read and not _contact.breaks):
 			_cue("sleeve")
 		elif _contact.breaks:
 			_cue("break")
@@ -293,6 +279,9 @@ func _process(dt: float) -> void:
 		_hud.queue_redraw()
 	if elapsed >= _duration:
 		busy = false
+		# 只在下一手真正交还控制时提示，悬停与重绘不重放。
+		if not session.finished and session.tell != "":
+			_cue("tell_"+session.tell)
 		_hud.queue_redraw()
 
 
@@ -305,8 +294,8 @@ func _background() -> void:
 	c.draw_rect(Rect2(0,636,1920,281),Color("#d5bb92"))
 	c.draw_texture_rect_region(Scroll.PAPER,Rect2(0,636,1920,270),Rect2(572,323,1020,278),Color("#ecdac4b9"))
 	for i in range(-5,6):
-		c.draw_line(Vector2(960+i*197,636),Vector2(960+i*437,888),Scroll.RULE,2)
-	for y: int in [641,669,713,781,880]:
+		c.draw_line(Vector2(960+i*197,636),Vector2(960+i*296,737),Scroll.RULE,2)
+	for y: int in [641,669,713,737,880]:
 		c.draw_line(Vector2(0,y),Vector2(1920,y),Scroll.RULE,2)
 		c.draw_line(Vector2(0,y+3),Vector2(1920,y+3),Color("#ffedc88f"),2)
 	for side: int in [-1,1]:
@@ -320,6 +309,8 @@ func _background() -> void:
 			for y: int in [73,37]:
 				c.draw_line(base-Vector2(0,y),base+Vector2(side*179,-y),Scroll.WOOD,11)
 				c.draw_line(base-Vector2(0,y+5),base+Vector2(side*179,-y-5),Scroll.BRASS,2)
+	# 提示区收在石台题签里，砖缝避开数值。
+	c.draw_rect(Rect2(0,738,1920,142),Color("#faeac766"))
 	c.draw_rect(Rect2(0,888,1920,192),Color("#241d20"))
 	for y: int in [888,894,1064]:
 		c.draw_line(Vector2(0,y),Vector2(1920,y),Scroll.BRASS,2)
@@ -364,12 +355,25 @@ func _actors() -> void:
 		elif t < 0.32:
 			hero_pose = 39 if palm else 41
 		hurt = sin(PI*clampf(t/0.275,0,1))
-		e.x += hurt*21
+		e.x += hurt*(7 if _contact.read else 21)
 		if _contact.breaks:
 			angle = 0.16*(smoothstep(0,0.16,t)-smoothstep(0.32,0.63,t))
 	elif busy:
 		hero_pose = 43 if _action == "yield" else 42
 		h.y += 4*sin(PI*clampf(elapsed/0.55,0,1))
+	if not busy and not session.finished and session.tell != "":
+		# 抬腕捻针或稍稍前倾压枪。预兆和角色同层，文字层无需逐帧更新。
+		var breath := 0.5+0.5*sin(_clock*3.6)
+		if _su:
+			enemy_pose = 54
+			e.y -= 1.5*breath
+		else:
+			e.x -= 6+3*breath
+			e.y += 4
+			angle = -0.085-0.02*breath
+		c.draw_set_transform(Vector2(530,227),0,Vector2.ONE*0.68)
+		Tell.draw(c,session.tell,Vector2.ZERO,_clock)
+		c.draw_set_transform(Vector2.ZERO)
 	if incoming:
 		var thrust := smoothstep(-0.27,-0.02,r)-smoothstep(0.096,0.40,r)
 		e.x -= (60 if _su else 206)*thrust
@@ -385,6 +389,8 @@ func _actors() -> void:
 	_body(enemy_pose,e,true,angle+0.095*hurt+0.005*sin(_clock*2.7))
 	if attack:
 		Blade.cut(c,_action,HERO-CHEST,RIVAL-CHEST,t,_contact.breaks)
+		if _contact.read:
+			Sleeve.cast(c,"ward",HERO-CHEST,RIVAL-CHEST,t)
 		_float(RIVAL,"−%d" % _contact.damage,t,Paint.RED)
 	elif busy and guard:
 		Sleeve.cast(c,"ward",HERO-CHEST,HERO-CHEST,t)
@@ -451,7 +457,7 @@ func _readout() -> void:
 		other.hp = _contact.hp
 		other.posture = _contact.posture
 		if _action == "guard":
-			player.posture = mini(player.max_posture,player.posture+Training.GUARD_POSTURE_RECOVER)
+			player.posture += _contact.restore
 		if elapsed >= RESTORE:
 			other = session.opponent
 		if elapsed >= _reply_time:
@@ -467,8 +473,6 @@ func _readout() -> void:
 		_result()
 		return
 	var words: String = "来招    " + state.next_opponent_intent
-	if _su and state.round in [2,5]:
-		words = "受伤会先施针    ·    破架可断"
 	var clue: String = {"front":"","flank":"侧身有隙","back":"背门大开"}[other.exposed]
 	if busy:
 		words = _beat()
@@ -480,7 +484,13 @@ func _readout() -> void:
 		Ink.write(c,Vector2(1440,272),clue,26,Ink.SILK,235,true)
 	Ink.write(c,Vector2(274,786),_advice(),30,Scroll.INK,1372,true)
 	Ink.write(c,Vector2(98,856),"好感  %d / %d    ·    %s" % [_info.affection,_info.min_teach_affection,_info.teach_skill_name],26,Scroll.PINE,-1,true)
-	Ink.write(c,Vector2(569,856),"六招内击倒对手，或六招后余血占比更高即胜",25,Scroll.UMBER,782,true)
+	if not busy and session.expected != "":
+		Tell.draw(c,"read",Vector2(608,845),_clock)
+		Ink.write(c,Vector2(654,856),"对手正防「%s」    ·    换招多削架 6，守势多回架 6" % _name(session.expected),25,Scroll.SEAL,720,true)
+	elif busy and _contact.read:
+		Ink.write(c,Vector2(569,856),_line("read"),25,Scroll.SEAL,782,true)
+	else:
+		Ink.write(c,Vector2(569,856),"六招内击倒对手，或六招后余血占比更高即胜",25,Scroll.UMBER,782,true)
 	Ink.write(c,EXIT.position+Vector2(0,38),"Esc   离场",25,Scroll.SEAL,EXIT.size.x,true)
 	for i in KEYS.size():
 		var action: String = KEYS[i]
@@ -498,6 +508,8 @@ func _beat() -> String:
 	if _contact.hp == 0:
 		return "点到为止"
 	if _contact.breaks:
+		if _contact.read:
+			return "卸劲    ·    仍被破架" if elapsed < RESTORE else "识破来路    ·    架势回满"
 		return "破架    ·    来招中断" if elapsed < RESTORE else "调息稳住身形"
 	if _heal > 0 and elapsed >= 0.60 and elapsed < _reply_time-0.28:
 		return "续灯针    ·    自愈"
@@ -506,7 +518,11 @@ func _beat() -> String:
 			return "守势卸力" + ("    ·    对方露出破绽" if _intent.heavy else "")
 		return _before.opponent.name + "    ·    " + _intent.name
 	if _action == "guard":
-		return "沉气守势"
+		return "变招    ·    沉气守势" if _contact.changed else "沉气守势"
+	if _contact.read:
+		return "看破    ·    卸劲"
+	if _contact.changed:
+		return "虚晃一招    ·    " + _name(_action)
 	var angle: String = {"front":"正击","flank":"侧击","back":"背击"}[_contact.angle]
 	return _name(_action) + "    ·    " + angle
 
@@ -522,7 +538,7 @@ func _advice() -> String:
 			var state := "    ·    我方破架" if session.player.posture == 0 else ""
 			return "我方损血 %d%s" % [loss,state]
 		if _action == "guard":
-			return "守势    ·    架势回复"
+			return "守势    ·    架势回复 %d" % _contact.restore
 		return "%s损血 %d    ·    削架 %d" % [_before.opponent.name,_contact.damage,_contact.posture_loss]
 	var pick := _hover if _hover >= 0 and _hover < KEYS.size() else selected
 	var action: String = KEYS[pick]
@@ -530,14 +546,27 @@ func _advice() -> String:
 		return "尚未习得此招"
 	if action == "yield":
 		return "收招认输，无惩罚，可再试"
+	var trial := Training.preview_strike(session,action,DataLoader.martial_arts)
 	if action == "guard":
-		return "回复架势，减轻来招。守住重式可令对方露出破绽。"
-	var trial := _first_hit(session,action)
+		return "守势    ·    回复架势 %d    ·    守住重式可令对方露出破绽" % trial.restore
 	var angle: String = {"front":"正击","flank":"侧击","back":"背击"}[trial.angle]
 	var note := "    ·    破架打断" if trial.breaks else ""
 	if trial.hp == 0:
 		note = "    ·    可取胜"
+	elif trial.read:
+		note = "    ·    卸劲后破架，对方回满架势" if trial.breaks else "    ·    对方卸劲，削架不减"
+		if trial.heal > 0:
+			note += "    ·    回气 %d" % trial.heal
+	elif trial.heal > 0:
+		note = "    ·    对方将回气 %d" % trial.heal
+	elif trial.changed:
+		note = "    ·    变招" + note
 	return "%s    ·    %s    损血 %d    削架 %d%s" % [_name(action),angle,trial.damage,trial.posture_loss,note]
+
+
+func _line(key: String) -> String:
+	var id := "practice_" + ("su" if _su else "lu") + "_" + key
+	return DataLoader.get_dialogue(id).lines[0]
 
 
 func _result() -> void:
@@ -546,6 +575,14 @@ func _result() -> void:
 	var title := "切磋得胜" if won else ("抱拳收招" if _action == "yield" else "惜败一招")
 	Ink.wash(c,Rect2(673,207,574,107),Scroll.SEAL if won else Scroll.WOOD)
 	Ink.write(c,Vector2(700,279),title,48,Ink.SILK,520)
+	var advice := ""
+	if _action != "yield":
+		if session.countered:
+			advice = _line("counter" if won else "near")
+		elif not won and session.missed:
+			advice = _line("miss")
+	if advice != "":
+		Ink.write(c,Vector2(468,361),"「" + advice + "」",29,Scroll.INK,984,true)
 	var info := GameState.observe_companion(session.companion_id)
 	var note := "切磋不扣好感，可再试一场"
 	if won:

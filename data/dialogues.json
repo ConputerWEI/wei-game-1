@@ -698,5 +698,61 @@
       "大宋　·　景熙十二年秋",
       "襄阳烽火起。渡口禁夜航，只放捞尸船。"
     ]
+  },
+  "practice_lu_read": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "还来这招？我闭着眼都接得住！"
+    ]
+  },
+  "practice_lu_miss": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "横枪吃够了吧？瞧我沉肩，就用守势！"
+    ]
+  },
+  "practice_lu_counter": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "好！我这杆枪横扫过来，愣叫你架住了！"
+    ]
+  },
+  "practice_lu_near": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "这杆枪你架住了。下回趁我转身，往背后走。"
+    ]
+  },
+  "practice_su_read": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "这招用得太勤了。你才抬手，我就认出来了。"
+    ]
+  },
+  "practice_su_miss": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "我抬腕时就用叩门破架，别等我回过气来。"
+    ]
+  },
+  "practice_su_counter": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "破得巧，偏挑我回气的时候。这局你赢了。"
+    ]
+  },
+  "practice_su_near": {
+    "speaker_id": "ally_su",
+    "speaker_name": "苏晚晴",
+    "lines": [
+      "那一手断针断得好。下回再来。"
+    ]
   }
 }

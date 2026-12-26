@@ -17,6 +17,7 @@ func _init() -> void:
 			"world/prologue/beacons.png", "world/prologue/obituary.png", "world/prologue/rescue.png",
 			"world/prologue/road.png", "world/prologue/roster.png", "audio/open39/crack.wav",
 			"audio/open39/river.ogg", "audio/open39/snap.wav", "audio/open39/step.wav",
+			"audio/duel43/spear.wav", "audio/duel43/needle.wav",
 			"audio/team/brush_trace.wav", "audio/team/join.wav", "audio/team/paper_rail.wav",
 			"audio/team/salute.wav", "audio/team/sweep.wav", "audio/team/ward.wav",
 			"world/wudang_gate.png", "world/wudang_tower.png",

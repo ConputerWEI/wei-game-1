@@ -11,6 +11,7 @@ const PLAYER_MAX_POSTURE: int = 50
 const PLAYER_DEFENSE: int = 8
 const PLAYER_ELEMENT: String = "调和"
 const GUARD_POSTURE_RECOVER: int = 12
+const MIXUP_BONUS := 6
 const STAGGER_RECOVER_RATIO: float = 0.70
 
 const COMPANION_PROFILES: Dictionary = {
@@ -253,6 +254,12 @@ static func start_spar(companion_id: String, state: Dictionary, npcs: Dictionary
 		"can_retry": false,
 		"state_delta": {},
 		"available_actions": actions,
+		"sequence": [],
+		"expected": "",
+		"tell": "",
+		"countered": false,
+		"missed": false,
+		"was_read": false,
 		"player": {
 			"name": player_name,
 			"hp": hp,
@@ -279,6 +286,49 @@ static func start_spar(companion_id: String, state: Dictionary, npcs: Dictionary
 		"log": ["点到为止，六合为限。%s抱拳请教，%s先起手：%s。" % [player_name, opp_name, str(first_intent["label"])]]
 	}
 	return {"ok": true, "error_code": "", "session": session}
+
+
+# 师傅只记这一场最近四次进攻。连招或两式成套重演才押招，守势断开套路。
+static func _anticipate(actions: Array, sequence: Array) -> String:
+	if not actions.has("skill_boyu") and not actions.has("skill_koumen"):
+		return ""
+	if sequence.size() >= 2 and sequence[-1] == sequence[-2]:
+		return sequence[-1]
+	if sequence.size() == 4 and sequence[0] == sequence[2] and sequence[1] == sequence[3]:
+		return sequence[0]
+	return ""
+
+
+# 选招、演出第一拍和规则结算共用同一个落点。看破只卸气血伤害，不取消本可打断的来招。
+static func preview_strike(session: Dictionary, action: String, arts: Dictionary = {}) -> Dictionary:
+	if session.is_empty() or session.finished or not session.available_actions.has(action):
+		return {}
+	var foe: Dictionary = session.opponent
+	var expected: String = session.get("expected", "")
+	var changed := expected != "" and action != expected and action != "yield"
+	if action in ["guard", "yield"]:
+		var regain := GUARD_POSTURE_RECOVER + (MIXUP_BONUS if changed else 0)
+		return {"hp":foe.hp, "posture":foe.posture, "damage":0, "posture_loss":0,
+			"breaks":false, "angle":"front", "read":false, "changed":changed,
+			"restore":mini(regain, session.player.max_posture-session.player.posture) if action == "guard" else 0}
+	var skill := _resolve_player_skill(action, arts)
+	skill.posture += int(session.player.get("posture_bonus", 0)) + (MIXUP_BONUS if changed else 0)
+	var angle: String = foe.exposed
+	if action == "skill_boyu" and angle == "front":
+		angle = "flank"
+	var raw := Combat.damage(skill.damage, skill.power, foe.defense, angle, skill.element, foe.element, foe.posture == 0)
+	var read := expected == action
+	var damage := mini(foe.hp, ceili(raw / 4.0) if read else raw)
+	var drain := clampi(skill.posture, 0, foe.posture)
+	var breaks: bool = drain > 0 and drain == foe.posture
+	var hp: int = foe.hp - damage
+	var heal := 0
+	if not breaks and hp > 0:
+		var intent := _opponent_intent(session.companion_id, session.round, hp, foe.max_hp, arts)
+		heal = mini(intent.heal, foe.max_hp-hp)
+	return {"name":skill.name, "changed":changed, "read":read, "angle":angle,
+		"hp":hp, "posture":foe.posture-drain, "damage":damage, "posture_loss":drain,
+		"breaks":breaks, "heal":heal}
 
 
 static func step_spar(session: Dictionary, action_id: String, martial_arts: Dictionary = {}) -> Dictionary:
@@ -309,38 +359,28 @@ static func step_spar(session: Dictionary, action_id: String, martial_arts: Dict
 
 	# 1. 主角回合
 	var opp_staggered: bool = false
-	var angle: String = str(opp.get("exposed", "front"))
+	var res := preview_strike(session, action_id, martial_arts)
 	opp["exposed"] = "front"
-
+	var sequence: Array = s.sequence
 	if action_id == "guard":
+		sequence.clear()
 		player["guarding"] = true
-		player["posture"] = mini(int(player["max_posture"]), int(player["posture"]) + GUARD_POSTURE_RECOVER)
+		player["posture"] += res.restore
 		logs.append("第 %d 回合：%s沉气守势，静待来招（架势回复至 %d）。" % [round_num, str(player["name"]), int(player["posture"])])
 	else:
-		var skill: Dictionary = _resolve_player_skill(action_id, martial_arts)
-		skill.posture += int(player.get("posture_bonus", 0))
-		var eff_angle: String = angle
-		if action_id == "skill_boyu" and eff_angle == "front":
-			eff_angle = "flank"
-		var attacker_pos: Dictionary = {"cell": _cell_for_angle(eff_angle)}
-		var victim_state: Dictionary = {
-			"cell": Vector2i(5, 5),
-			"facing": Vector2i.LEFT,
-			"hp": int(opp["hp"]),
-			"posture": int(opp["posture"]),
-			"defense": int(opp["defense"]),
-			"element": str(opp["element"])
-		}
-		var res: Dictionary = Combat.strike(attacker_pos, victim_state, skill)
+		sequence.append(action_id)
+		if sequence.size() > 4:
+			sequence.pop_front()
+		s.was_read = s.was_read or res.read
 		opp["hp"] = int(res["hp"])
 		opp["posture"] = int(res["posture"])
 		var angle_label: String = {"front": "正击", "flank": "侧击", "back": "背击"}[str(res["angle"])]
-		var extra: String = ""
+		var extra: String = " · 看破卸劲" if res.read else (" · 变招" if res.changed else "")
 		if bool(res["breaks"]):
 			opp_staggered = true
-			extra = " · 破防打断！"
+			extra += " · 破防打断！"
 		logs.append("第 %d 回合：%s施展【%s】%s%s，气血 -%d，架势 -%d%s" % [
-			round_num, str(player["name"]), str(skill["name"]), angle_label,
+			round_num, str(player["name"]), str(res.name), angle_label,
 			str(opp["name"]), int(res["damage"]), int(res["posture_loss"]), extra
 		])
 		if int(opp["hp"]) <= 0:
@@ -348,13 +388,20 @@ static func step_spar(session: Dictionary, action_id: String, martial_arts: Dict
 			return {"ok": true, "error_code": "", "session": s}
 
 	# 2. 同伴回合
+	var intent := _opponent_intent(cid, round_num, opp.hp, opp.max_hp, martial_arts)
 	if opp_staggered:
+		if intent.heal > 0:
+			s.countered = true
 		var rec: int = maxi(1, roundi(float(opp["max_posture"]) * STAGGER_RECOVER_RATIO))
-		opp["posture"] = mini(int(opp["max_posture"]), rec)
+		# 看破仍会被打断，但师傅落地即能站稳。
+		opp["posture"] = opp.max_posture if res.read else rec
 		logs.append("第 %d 回合：%s架势被打散，本回合调息稳住身形（架势回至 %d）。" % [round_num, str(opp["name"]), int(opp["posture"])])
 	else:
-		var intent: Dictionary = _opponent_intent(cid, round_num, int(opp["hp"]), int(opp["max_hp"]), martial_arts)
+		if intent.get("tell", "") == "spear":
+			s.countered = s.countered or player.guarding
+			s.missed = s.missed or not player.guarding
 		if int(intent["heal"]) > 0:
+			s.missed = true
 			var before_hp: int = int(opp["hp"])
 			opp["hp"] = mini(int(opp["max_hp"]), before_hp + int(intent["heal"]))
 			logs.append("第 %d 回合：%s运起【续灯针】自愈 +%d 气血。" % [round_num, str(opp["name"]), int(opp["hp"]) - before_hp])
@@ -409,6 +456,8 @@ static func step_spar(session: Dictionary, action_id: String, martial_arts: Dict
 	s["round"] = next_round
 	var next_intent: Dictionary = _opponent_intent(cid, next_round, int(opp["hp"]), int(opp["max_hp"]), martial_arts)
 	s["next_opponent_intent"] = str(next_intent["label"])
+	s.tell = next_intent.get("tell", "")
+	s.expected = _anticipate(allowed, sequence)
 	return {"ok": true, "error_code": "", "session": s}
 
 
@@ -458,6 +507,8 @@ static func _finalize_session(s: Dictionary, outcome: String, profile: Dictionar
 	s["can_retry"] = true
 	s["affection_delta"] = 0
 	s["next_opponent_intent"] = ""
+	s.tell = ""
+	s.expected = ""
 	if outcome == "win" and bool(s.get("first_win_eligible", false)):
 		s["first_win"] = true
 		s["state_delta"] = {
@@ -492,7 +543,8 @@ static func _opponent_intent(companion_id: String, round_num: int, hp: int, max_
 				"heal": 0,
 				"heavy": true,
 				"expose_on_guard": "back",
-				"label": "重式 · 横江拦（守势可反露背门）"
+				"tell": "spear",
+				"label": "沉肩横枪 · 重式"
 			}
 		if cycle == 2:
 			var jie: Dictionary = martial_arts.get("skill_jieliu", {}) if typeof(martial_arts.get("skill_jieliu")) == TYPE_DICTIONARY else {}
@@ -526,7 +578,8 @@ static func _opponent_intent(companion_id: String, round_num: int, hp: int, max_
 			"heal": heal_val,
 			"heavy": false,
 			"expose_on_guard": "front",
-			"label": "续灯针调息 + 银针点腕（破防可打断）" if heal_val > 0 else "银针点腕"
+			"tell": "needle",
+			"label": "抬腕捻针 · 受伤便回气"
 		}
 	if su_cycle == 2:
 		return {
@@ -536,7 +589,7 @@ static func _opponent_intent(companion_id: String, round_num: int, hp: int, max_
 			"heal": 0,
 			"heavy": true,
 			"expose_on_guard": "flank",
-			"label": "重针 · 寒针点脉（守势可露侧隙）"
+			"label": "寒针点脉 · 重式"
 		}
 	return {
 		"name": "拂穴试针",
@@ -547,16 +600,6 @@ static func _opponent_intent(companion_id: String, round_num: int, hp: int, max_
 		"expose_on_guard": "front",
 		"label": "拂穴试针"
 	}
-
-
-static func _cell_for_angle(angle: String) -> Vector2i:
-	# 目标固定在 (5,5)，面朝 LEFT (-1, 0)：
-	# front -> (4,5)，flank -> (5,4)，back -> (6,5)
-	if angle == "back":
-		return Vector2i(6, 5)
-	if angle == "flank":
-		return Vector2i(5, 4)
-	return Vector2i(4, 5)
 
 
 static func _is_companion_met(companion_id: String, state: Dictionary) -> bool:

@@ -34,6 +34,7 @@ func _run() -> void:
 		_paths(id)
 		_legacy(id)
 		_rewards(id)
+	_mixups()
 	_check(arts == original, "training must not write equipment bonuses into the skill table")
 	_check(wins == 96, "two mentors x twelve posture bonuses x four hp bonuses")
 	if failures == 0:
@@ -99,10 +100,15 @@ func _play(id: String, state: Dictionary, keys: String, trace: bool = false) -> 
 			break
 		var action: String = KEYS[int(keys.substr(i, 1)) - 1]
 		var before := s.duplicate(true)
+		var preview := Training.preview_strike(s, action, arts)
 		var result := Training.step_spar(s, action, arts)
 		if not _check(result.ok and s == before, id + " immutable input " + keys):
 			return {}
 		s = result.session
+		if action not in ["guard", "yield"]:
+			_check(s.opponent.hp == preview.hp + preview.heal, id + " preview hp " + keys)
+			if not preview.breaks or preview.hp == 0:
+				_check(s.opponent.posture == preview.posture, id + " preview posture " + keys)
 		if trace:
 			_check(s.player.hp == HERO_HP[id][i] and s.opponent.hp == MENTOR_HP[id][i],
 				"%s round %d hp" % [id, i + 1])
@@ -241,3 +247,58 @@ func _rewards(id: String) -> void:
 		"rematch and repeated lesson")
 	_check(gs.learned_skills.count(SKILLS[id]) == 1 and _snapshot(gs) == gifted, "no repeated reward or study credit")
 	gs.free()
+
+
+# AA 提出的实战边界。第三手拨雨可断寒针，即使被看破也不改削架。
+func _mixups() -> void:
+	var state := _state()
+	var su := _play(SU, state, "22")
+	var old := su.duplicate(true)
+	var third := Training.preview_strike(su, "skill_boyu", arts)
+	_check(su.opponent.posture == 10 and su.expected == "skill_boyu" and su.missed, "healed, watching for rain")
+	_check(third.read and third.damage == 6 and third.breaks and third.posture_loss == 10, "read still interrupts")
+	_check(su == old and Training.preview_strike(su, "skill_guifan", arts).is_empty(), "probe has no side effects")
+	var next: Dictionary = Training.step_spar(su, "skill_boyu", arts).session
+	_check(next.player.hp == su.player.hp and next.opponent.hp == third.hp and next.opponent.posture == 40
+		and next.was_read and not next.countered, "interrupted cold needle, not a heal")
+	var guard := Training.preview_strike(su, "guard", arts)
+	var changed: Dictionary = Training.step_spar(su, "guard", arts).session
+	_check(guard.restore == 18 and changed.expected == "" and changed.sequence.is_empty()
+		and changed.player.posture == su.player.posture + guard.restore - 12, "guard ends repetition")
+	var lu := _play(LU, state, "33")
+	var switch_hit := Training.preview_strike(lu, "attack", arts)
+	_check(not switch_hit.read and switch_hit.changed and switch_hit.posture_loss == 21, "switch gains six")
+	_check(_play(LU, state, "34").countered and _play(SU, state, "23").countered, "both real counters")
+	_check(_play(LU, state, "11").missed and not lu.missed, "interrupted spear is not a mistake")
+	_check(_play(LU, state, "1").tell == "spear" and _play(SU, state, "4").tell == "needle", "full hp still telegraphs")
+	var plan := _play(SU, state, "2323")
+	var same := Training.preview_strike(plan, "skill_boyu", arts)
+	var other := Training.preview_strike(plan, "skill_koumen", arts)
+	_check(plan.expected == "skill_boyu" and same.read and same.hp == 6 and same.heal == 24,
+		"anticipated alternating plan gets a visible answer before apparent KO")
+	_check(other.changed and other.hp == 0 and other.heal == 0, "switch wins before healing")
+	_check(_play(SU, state, "232323").outcome == "loss" and _play(SU, state, "23233").outcome == "win",
+		"one change of pace can reverse a duel")
+	plan.opponent.hp = 5
+	_check(Training.preview_strike(plan, "skill_boyu", arts).hp == 0, "reduce before capping damage")
+	var empty := _state()
+	empty.learned_skills.clear()
+	var starter: Dictionary = Training.start_spar(SU, empty, npcs, arts).session
+	for i in 2:
+		starter = Training.step_spar(starter, "attack", arts).session
+	_check(starter.expected == "", "no read when there is only one attack")
+	var repeated_wins := 0
+	var alternating_wins := 0
+	for id: String in [LU, SU]:
+		for bonus: int in range(12):
+			for hp: int in [0, 5, 17, 40]:
+				state.bonuses = {"hp": hp, "posture": bonus}
+				for keys: String in ["111111","222222","333333","232323"]:
+					var s := _play(id, state, keys)
+					if s.outcome == "win":
+						if keys == "232323":
+							alternating_wins += 1
+						else:
+							repeated_wins += 1
+	_check(repeated_wins < 96 and alternating_wins < 96, "one pattern no longer wins everywhere")
+	print("MENTOR_MIXUPS same=", repeated_wins, "/288 alternating=", alternating_wins, "/96")

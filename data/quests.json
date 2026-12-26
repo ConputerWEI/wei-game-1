@@ -110,7 +110,11 @@
       "practice_su_loss",
       "practice_su_learn",
       "practice_su_known",
-      "practice_su_gift"
+      "practice_su_gift",
+      "practice_su_read",
+      "practice_su_miss",
+      "practice_su_counter",
+      "practice_su_near"
     ],
     "items": [
       "item_herb_basket",
@@ -133,7 +137,11 @@
       "practice_lu_loss",
       "practice_lu_learn",
       "practice_lu_known",
-      "practice_lu_gift"
+      "practice_lu_gift",
+      "practice_lu_read",
+      "practice_lu_miss",
+      "practice_lu_counter",
+      "practice_lu_near"
     ],
     "items": [
       "item_repaired_spear",
