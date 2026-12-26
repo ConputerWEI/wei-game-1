@@ -1,5 +1,5 @@
 extends SceneTree
-## --fixed-fps 60 --quit-after 2200。实景取图加 --disable-render-loop 和 -- --out=绝对目录。
+## --fixed-fps 60 --quit-after 3000。实景取图加 --disable-render-loop 和 -- --out=绝对目录。
 ## 帧时单独使用 --resolution 2560x1440 --disable-vsync --max-fps 120 --script ... -- --frame-times。
 const Road := preload("res://world/road_walk.gd")
 const Case := preload("res://systems/wudang_case.gd")
@@ -11,6 +11,7 @@ var checks := 0
 var failed := false
 var climbs := 0
 var folds := 0
+var bank_visits := 0
 
 
 func _initialize() -> void:
@@ -104,6 +105,17 @@ func _branches() -> void:
 	_check(road.feet.is_equal_approx(Road.stop(2)),"reverse at the mountain gate and descend")
 	road.reset(2)
 	_check(not road.walk_to(Road.stop(6)),"loading an earlier save removes the mountain trail")
+	road.reset(1,true,false,true)
+	for step: int in 220:
+		road.advance(Vector2.RIGHT,1.0/60)
+	_check(road.feet.is_equal_approx(Road.stop(7)),"right from the ferry follows the bend to Luoyang")
+	road.reset(7,true,true,true)
+	_check(road.walk_to(Road.stop(1)),"return by water")
+	for step: int in 220:
+		road.advance(Vector2.ZERO,1.0/60)
+	_check(road.feet.is_equal_approx(Road.stop(1)),"disembark at the ferry")
+	road.reset(1,true)
+	_check(not road.walk_to(Road.stop(7)),"loading an earlier save removes the river")
 
 
 func _journey() -> void:
@@ -188,6 +200,9 @@ func _journey() -> void:
 
 
 func _mountain() -> void:
+	# 读档可先派发镇子状态，下一帧才换掉原来的 Control。
+	main._place_title.visit(main._atlas,"qixi_town",0.0,false)
+	_check(not main._place_title.visible,"stale town event never reads player_body from a Control")
 	# 单独检查地图发出的请求，避免实际切场替代对重复触发和原地收图的验证。
 	main.free()
 	main = load("res://world/world_map_mini.tscn").instantiate()
@@ -204,6 +219,10 @@ func _mountain() -> void:
 	root.add_child(atlas)
 	atlas.wudang_requested.connect(func() -> void: climbs += 1)
 	atlas.return_requested.connect(func() -> void: folds += 1)
+	root.get_node("EventBus").scene_change_requested.connect(func(map: String, _spawn: String) -> void:
+		if map == "luoyang":
+			bank_visits += 1
+	)
 	atlas.unfold("posthouse","main")
 	await _frames(3)
 	var signpost: Button = atlas._signs[6]
@@ -240,12 +259,19 @@ func _back_mountain() -> void:
 		before = Case.step(before,action)
 	gs.wudang = Case.step(Case.step(before,"conceal"),"return_sword")
 	atlas.unfold("wudang","main")
+	_click(Road.stop(7))
+	_check(not atlas._signs[7].visible and atlas._walk.route.is_empty() and not gs.enter_luoyang(),
+		"Luoyang remains closed before the promise")
 	_click(bridge)
 	_check(gs.wudang.get("stage") == "ending" and atlas._walk.route.is_empty(),"wait for the lamp promise")
 	gs.wudang = Case.step(gs.wudang,"close")
 	atlas.unfold("wudang","main")
 	await _frames(2)
-	_check("一高一低" in atlas._goal.text,"the two lamps identify the shortcut")
+	_check("一高一低" in atlas._goal.text and atlas._suggested == 7 and atlas._walk.walk_to(Road.stop(7)),
+		"the two lamps identify the shortcut and Luoyang opens")
+	_check(atlas._walk.route.has(Road.stop(8)) and atlas._walk.route.has(Road.stop(1)),
+		"route to Luoyang descends past bridge and ferry")
+	atlas._walk.cancel()
 	_shot("09_wudang_lanterns")
 	await _walk(KEY_A,145)
 	_check(atlas._walk.feet.is_equal_approx(Road.stop(5)),"walk west from Wudang to the bell")
@@ -274,6 +300,44 @@ func _back_mountain() -> void:
 	_check(atlas._walk.route.has(Road.stop(8)),"the normal road still passes the posthouse bridge")
 	if await _arrive(5):
 		_check(atlas._walk.distance > short_walk*3,"bell remains accessible by the longer road")
+	await _bank()
+
+
+func _bank() -> void:
+	atlas.unfold("qixi_bamboo","main")
+	await _frames(2)
+	var signpost: Button = atlas._signs[7]
+	_check(signpost.visible and not signpost.disabled and "第三章" in signpost.text
+			and atlas._suggested == 7 and "洛阳" in atlas._goal.text, "new eastern objective after public verdict")
+	_click(Vector2(1520,264)*Road.SCALE)
+	await _frames(86)
+	_check(atlas._walk.afloat(atlas._walk.feet) and atlas._walk.moving and bank_visits == 0,
+			"clicking the bank boards a boat without teleporting")
+	_shot("11_east_boat")
+	if not (await _arrive(7)):
+		return
+	_check(not atlas._walk.afloat(atlas._walk.feet), "land at Luoyang quay")
+	_shot("12_luoyang")
+	_tap(KEY_E)
+	_check(bank_visits == 1 and gs.luoyang.get("stage") == "queue", "first visit starts at the queue")
+	gs.current_map = "luoyang"
+	var guide := load("res://ui/quest_guide.gd")
+	_check("念号" in guide.entries()[0].goal, "guide follows the queue")
+	_check(gs.luoyang_step("print") and "手印" in guide.entries()[0].goal, "guide advances to the ledger")
+	gs.current_map = "world_map_mini"
+	atlas.unfold("qixi_town","main")
+	_click(signpost.get_rect().get_center())
+	_check(bank_visits == 2 and gs.luoyang.get("stage") == "print" and atlas._near == 0,
+			"the title goes straight to the saved stage")
+	atlas.unfold("luoyang","main")
+	_check(atlas._near == 7 and atlas._walk.feet.is_equal_approx(Road.stop(7)), "Luoyang origin")
+	_tap(KEY_E)
+	_check(folds == 2 and bank_visits == 2, "fold to the bank without a second entry")
+	gs.luoyang.clear()
+	gs.wudang = Case.fresh()
+	atlas.unfold("wudang","main")
+	_check(not signpost.visible and atlas._suggested == 6 and not atlas._walk.walk_to(Road.stop(7)),
+			"old progress clears both river and shortcut")
 
 
 # 只统计打开舆图后三人实际赶路的帧，不掺入原地停步、截图或首次加载。

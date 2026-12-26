@@ -73,9 +73,16 @@ func clear() -> void:
 
 
 func visit(scene: Node, map: String, delta: float, covered: bool) -> void:
-	if not is_instance_valid(scene) or map not in ["qixi_town","qixi_bamboo","posthouse","wudang"]:
+	if not is_instance_valid(scene) or map not in ["qixi_town","qixi_bamboo","posthouse","wudang","luoyang"]:
 		if _scene_id:
 			clear()
+		return
+	# 换景时任务状态可能比场景先更新一帧，不能把过场或其他据点当作镇子。
+	if map == "qixi_town" and (not "player_body" in scene or not is_instance_valid(scene.player_body)):
+		clear()
+		return
+	if map == "posthouse" and (not "_scene" in scene or not scene._scene is String):
+		clear()
 		return
 	if _scene_id != scene.get_instance_id():
 		clear()
@@ -93,6 +100,8 @@ func visit(scene: Node, map: String, delta: float, covered: bool) -> void:
 			desired = "三汊驿" if scene._scene == "驿馆" else scene._scene
 		"wudang":
 			desired = preload("res://ui/quest_guide.gd").wudang_place()
+		"luoyang":
+			desired = "洛阳票号"
 	if desired != _last_place:
 		_away += delta
 	if desired != _current:

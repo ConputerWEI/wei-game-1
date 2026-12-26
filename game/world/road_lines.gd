@@ -21,7 +21,7 @@ static func line(id: String, route: String, identity: String) -> Array:
 		"bell_trade":
 			return ["灰衣道人", "可岭上那樵夫背着病娘，也在等这声钟，伏兵一走，他才好下山求医。"]
 		"bell_warn":
-			return ["沈清尘", "若要留住水路，就得等槌头荡近，碰铜前用归帆卸了这股劲。"]
+			return ["沈清尘", "若要留住水路，就得等槌头荡近，碰铜前用武当绵掌卸了这股劲。"]
 		"quiet":
 			if identity == "hidden":
 				return ["旁白", "钟没响，接生婆的小船过了渡。天光初照水面，旧闸那头敲了两长一短。"]

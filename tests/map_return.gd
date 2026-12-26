@@ -197,40 +197,32 @@ func _workshop_return() -> void:
 	if not _check(gs.chapter_action("rope") and gs.in_combat(), "immediate workshop entry"):
 		return
 	var battle: Node = main._current_scene
-	_check(root.get_camera_3d() == battle.camera and not room.is_visible_in_tree(), "only battle is active")
-	# 压低车架耐久，真实结算失败，然后点重选战术读战前自动档。
-	var cart: Dictionary = battle._get_unit("cart")
-	cart.hp = 0
-	cart.alive = false
-	battle._check_battle_end()
-	await _frames(4)
-	if not _click(battle._btn_reload_auto):
+	_check(root.get_camera_3d()==null and battle.board.visible and not room.is_visible_in_tree(),"battle canvas owns the screen")
+	# 切回战前进度，旧场地和旧角色都应释放。
+	if not _check(gs.load_slot("auto_workshop").ok, "read tactical checkpoint"):
 		return
+	main._switch_scene("posthouse","")
 	await _frames(42)
 	if not _check(not is_instance_valid(room) and not is_instance_valid(battle) and gs.chapter == plan,
 			"tactical reload discarded old scene and restored plan"):
 		return
 	room = main._current_scene
-	var prepared: Camera3D
-	for cam: Camera3D in main.find_children("*", "Camera3D", true, false):
-		if cam.get_viewport() == root:
-			prepared = cam
-	_check(prepared != null and root.get_camera_3d() == null, "prepared camera remains inactive")
+	_check(root.get_camera_3d()==null,"no idle 3D battlefield")
 	var elapsed: float = room._elapsed
 	if not _check(gs.chapter_action("whistle") and gs.in_combat(), "reselect tactic"):
 		return
 	battle = main._current_scene
-	_check(battle.camera == prepared and root.get_camera_3d() == prepared, "reuse prepared camera")
+	_check(root.get_camera_3d()==null and battle.board.visible, "resume in 2D")
 	_tap(KEY_R)
-	for frame in 550:
-		if battle._end_modal.is_visible_in_tree():
+	for frame in 2100:
+		if battle.board.phase=="end" and battle.board._time>0.24:
 			break
 		await process_frame
 	if not _check(is_instance_valid(room) and not room.is_visible_in_tree() and room._elapsed == elapsed,
 			"inn remains frozen in combat"):
 		return
-	if not _click(battle._btn_return_town):
-		return
+	_check(battle.board.battle.result=="win","return on victory")
+	_tap(KEY_E)
 	await _frames(6)
 	if not _check(is_instance_valid(room) and main._current_scene == room and room.is_visible_in_tree()
 			and gs.chapter.stage == "sign" and room._page == "sign" and not room._locked,

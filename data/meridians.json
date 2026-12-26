@@ -6,7 +6,7 @@
     "name": "曲池 · 破锋",
     "cost": 1,
     "requires": "",
-    "effect": "削架势 +5",
+    "effect": "两招威力 +5",
     "bonus": {
       "posture": 5
     }
@@ -57,7 +57,7 @@
     "name": "气海 · 回澜",
     "cost": 1,
     "requires": "mer_def_2",
-    "effect": "架势上限 +15"
+    "effect": "气血上限 +15"
   },
   {
     "id": "mer_agi_1",

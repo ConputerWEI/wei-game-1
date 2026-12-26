@@ -2,8 +2,8 @@ extends Control
 ## 不许鸣的钟。院中走访、灯谜、战棋和裁决共用一份案卷。
 const Case := preload("res://systems/wudang_case.gd")
 const Paint := preload("res://world/wudang_paint.gd")
-const Board := preload("res://world/tower_board.gd")
-const Spar := preload("res://world/sect_board.gd")
+const Board := preload("res://world/plain_board.gd")
+const Spar := Board
 const Film := preload("res://world/bridge_film.gd")
 const River := preload("res://world/wudang_river.gd")
 const Cast := Paint.Cast
@@ -237,7 +237,7 @@ func _begin_spar() -> void:
 	spar.mouse_filter = MOUSE_FILTER_IGNORE
 	_scene.add_child(spar)
 	spar.finished.connect(_finish_spar)
-	spar.begin()
+	spar.begin("sect")
 	BattleAudio.fighting(true)
 	_scene.queue_redraw()
 
@@ -266,13 +266,17 @@ func _begin_battle() -> void:
 	board.mouse_filter = MOUSE_FILTER_IGNORE
 	_scene.add_child(board)
 	board.finished.connect(_finish_battle)
-	board.begin()
+	board.begin("tower")
 	BattleAudio.fighting(true)
 	EventBus.state_changed.emit()
 	_scene.queue_redraw()
 
 
 func _finish_battle(outcome: String) -> void:
+	if outcome == "win":
+		outcome = "held" if board.battle.round_no <= 4 else "chased"
+	else:
+		outcome = "cancel"
 	board.hide()
 	board.queue_free()
 	board = null
@@ -356,13 +360,7 @@ func _answer(i: int) -> Rect2:
 func _unhandled_input(event: InputEvent) -> void:
 	if locked or not event.is_pressed() or event.is_echo():
 		return
-	if spar and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
-		spar.handle(KEY_ESCAPE,false,Vector2.ZERO)
-		get_viewport().set_input_as_handled()
-		return
-	if board and board.aiming and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
-		board.handle(KEY_ESCAPE,false,Vector2.ZERO)
-		get_viewport().set_input_as_handled()
+	if spar or board:
 		return
 	var click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT
 	if not click and not event is InputEventKey:
@@ -373,10 +371,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	var pos: Vector2 = _scene.get_global_transform_with_canvas().affine_inverse()*event.position if click else Vector2.ZERO
 	if film:
 		film.handle(code,click,pos)
-	elif spar:
-		spar.handle(code,click,pos)
-	elif board:
-		board.handle(code,click,pos)
 	elif decision != "":
 		if click:
 			for i in 2:
@@ -471,13 +465,13 @@ func _guide() -> void:
 		"lights":
 			tips = ["看灯焰和穗子，找出与风向相反的两盏。","点灯或按 1 至 5 熄灯，选错会重新点亮。"]
 		"ready":
-			tips = ["K 选两式上阵，J 看山下的经历如何助战。","点东边石阶登楼。钟若响了，还有机会截信。"]
+			tips = ["K 选两式上阵，四回合内取胜，钟就不会响。","点东边石阶登楼。钟若响了，还有机会截信。"]
 		"move":
 			tips[1] = "去灶台和东巷送走两户人家，再开油账。"
 		"sword":
 			tips[1] = "去解剑亭还剑。"
 		"end":
-			tips = ["与知客会武，或沿石桥下山。","山门弟子护送，再战时架势上限多 12 点。" if s.verdict == "publish" else "按 G 开舆图，循后山双灯往西去听钟岭。"]
+			tips = ["与知客会武，或沿石桥下山。","按 G 开舆图，沿雁回渡往东去洛阳。" if s.verdict == "publish" else "按 G 开舆图，循后山双灯往西去听钟岭。"]
 	Ink.wash(_scene,Rect2(1156,820,742,146),Paint.DARK)
 	for i in tips.size():
 		Ink.write(_scene,Vector2(1201,881+i*50),tips[i],26,Ink.SILK,-1,true)

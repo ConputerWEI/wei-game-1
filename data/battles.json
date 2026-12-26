@@ -1,0 +1,394 @@
+{
+  "hero": {
+    "id": "mc_shen",
+    "name": "沈清尘",
+    "cell": [
+      4,
+      4
+    ]
+  },
+  "fighters": {
+    "ally_lu": {
+      "id": "ally_lu",
+      "name": "陆铮",
+      "hp": 86,
+      "steps": 5,
+      "art": {
+        "id": "lu_sweep",
+        "name": "截流",
+        "kind": "sword",
+        "power": 24,
+        "reach": 2,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "teacher_lu": {
+      "id": "ally_lu",
+      "name": "陆铮",
+      "hp": 86,
+      "steps": 5,
+      "art": {
+        "id": "lu_spear",
+        "name": "杨家枪法",
+        "kind": "sword",
+        "power": 24,
+        "reach": 2,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "ally_su": {
+      "id": "ally_su",
+      "name": "苏晚晴",
+      "hp": 75,
+      "steps": 4,
+      "art": {
+        "id": "su_needle",
+        "name": "金针渡穴",
+        "kind": "finger",
+        "power": 20,
+        "reach": 4,
+        "area": 0,
+        "heal": 5,
+        "note": "命中后自身回复 5 点气血"
+      }
+    },
+    "ferry_hook": {
+      "id": "enemy_hook",
+      "name": "钩手",
+      "hp": 42,
+      "steps": 4,
+      "art": {
+        "id": "hook",
+        "name": "锁腕",
+        "kind": "palm",
+        "power": 13,
+        "reach": 1,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "ferry_bearer": {
+      "id": "enemy_bearer",
+      "name": "押匣人",
+      "hp": 55,
+      "steps": 3,
+      "art": {
+        "id": "slash",
+        "name": "截浪刀",
+        "kind": "sword",
+        "power": 16,
+        "reach": 2,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "ferry_bow": {
+      "id": "enemy_crossbow",
+      "name": "弩手",
+      "hp": 35,
+      "steps": 2,
+      "art": {
+        "id": "bolt",
+        "name": "弩箭",
+        "kind": "finger",
+        "power": 12,
+        "reach": 5,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "cart_hook": {
+      "id": "enemy_hook",
+      "name": "索钩手",
+      "hp": 46,
+      "steps": 4,
+      "art": {
+        "id": "hook",
+        "name": "擒肩",
+        "kind": "palm",
+        "power": 16,
+        "reach": 1,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "cart_leader": {
+      "id": "enemy_bearer",
+      "name": "哨卫领队",
+      "hp": 62,
+      "steps": 3,
+      "art": {
+        "id": "slash",
+        "name": "压阵刀",
+        "kind": "sword",
+        "power": 18,
+        "reach": 1,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "cart_bow": {
+      "id": "enemy_crossbow",
+      "name": "伏弩",
+      "hp": 38,
+      "steps": 2,
+      "art": {
+        "id": "bolt",
+        "name": "伏弩",
+        "kind": "finger",
+        "power": 13,
+        "reach": 5,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "pole": {
+      "id": "pole",
+      "name": "假香客",
+      "hp": 58,
+      "steps": 3,
+      "art": {
+        "id": "pole",
+        "name": "挑杆",
+        "kind": "sword",
+        "power": 16,
+        "reach": 2,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "courier": {
+      "id": "courier",
+      "name": "放鸽人",
+      "hp": 45,
+      "steps": 4,
+      "art": {
+        "id": "dart",
+        "name": "袖镖",
+        "kind": "finger",
+        "power": 13,
+        "reach": 4,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "host": {
+      "id": "host",
+      "name": "武当知客",
+      "hp": 88,
+      "steps": 5,
+      "art": {
+        "id": "host_palm",
+        "name": "穿云掌",
+        "kind": "palm",
+        "power": 26,
+        "reach": 2,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "chief_monk": {
+      "id": "chief_monk",
+      "name": "少林来使",
+      "hp": 75,
+      "steps": 3,
+      "art": {
+        "id": "sweep",
+        "name": "伏虎横扫",
+        "kind": "sword",
+        "power": 18,
+        "reach": 1,
+        "area": 1,
+        "heal": 0,
+        "note": "目标相邻的敌人同受半伤"
+      }
+    },
+    "left_monk": {
+      "id": "left_monk",
+      "name": "左棍僧",
+      "hp": 52,
+      "steps": 4,
+      "art": {
+        "id": "staff",
+        "name": "挑棍",
+        "kind": "sword",
+        "power": 15,
+        "reach": 2,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    },
+    "right_monk": {
+      "id": "right_monk",
+      "name": "右棍僧",
+      "hp": 50,
+      "steps": 4,
+      "art": {
+        "id": "staff",
+        "name": "压棍",
+        "kind": "sword",
+        "power": 15,
+        "reach": 2,
+        "area": 0,
+        "heal": 0,
+        "note": ""
+      }
+    }
+  },
+  "encounters": {
+    "ferry": [
+      {
+        "unit": "companion",
+        "side": 0,
+        "cell": [
+          4,
+          6
+        ]
+      },
+      {
+        "unit": "ferry_hook",
+        "side": 1,
+        "cell": [
+          8,
+          4
+        ]
+      },
+      {
+        "unit": "ferry_bearer",
+        "side": 1,
+        "cell": [
+          10,
+          3
+        ]
+      },
+      {
+        "unit": "ferry_bow",
+        "side": 1,
+        "cell": [
+          11,
+          5
+        ]
+      }
+    ],
+    "cart": [
+      {
+        "unit": "companion",
+        "side": 0,
+        "cell": [
+          4,
+          6
+        ]
+      },
+      {
+        "unit": "cart_hook",
+        "side": 1,
+        "cell": [
+          9,
+          4
+        ]
+      },
+      {
+        "unit": "cart_leader",
+        "side": 1,
+        "cell": [
+          9,
+          5
+        ]
+      },
+      {
+        "unit": "cart_bow",
+        "side": 1,
+        "cell": [
+          11,
+          2
+        ]
+      }
+    ],
+    "tower": [
+      {
+        "unit": "pole",
+        "side": 1,
+        "cell": [
+          8,
+          4
+        ]
+      },
+      {
+        "unit": "courier",
+        "side": 1,
+        "cell": [
+          10,
+          5
+        ]
+      }
+    ],
+    "sect": [
+      {
+        "unit": "host",
+        "side": 0,
+        "cell": [
+          4,
+          6
+        ]
+      },
+      {
+        "unit": "chief_monk",
+        "side": 1,
+        "cell": [
+          9,
+          4
+        ]
+      },
+      {
+        "unit": "left_monk",
+        "side": 1,
+        "cell": [
+          9,
+          3
+        ]
+      },
+      {
+        "unit": "right_monk",
+        "side": 1,
+        "cell": [
+          10,
+          6
+        ]
+      }
+    ],
+    "ally_lu": [
+      {
+        "unit": "teacher_lu",
+        "side": 1,
+        "cell": [
+          9,
+          4
+        ]
+      }
+    ],
+    "ally_su": [
+      {
+        "unit": "ally_su",
+        "side": 1,
+        "cell": [
+          9,
+          4
+        ]
+      }
+    ]
+  }
+}

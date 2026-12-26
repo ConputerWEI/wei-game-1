@@ -1,6 +1,7 @@
 extends SceneTree
 ## 标题、舆图、两种裁决及重读均从实际场景进入。只在一次性目录读写。
 const Case := preload("res://systems/wudang_case.gd")
+const Arts := preload("res://systems/plain_arts.gd")
 var main: Node
 var stage: Control
 var gs: Node
@@ -34,9 +35,9 @@ func _measure() -> void:
 		phases[phase].append((now-last)/1000.0)
 		if now-last > 25000:
 			var detail: String = stage.line if is_instance_valid(stage) else ""
-			if is_instance_valid(stage) and is_instance_valid(stage.board):
-				var b: Node = stage.board
-				detail = "wave=%d left=%d elapsed=%.3f duration=%.3f fly=%s reading=%s" % [b.model.wave,b.model.left,b.elapsed,b.duration,b._flying,b.reading]
+			if is_instance_valid(stage) and (is_instance_valid(stage.board) or is_instance_valid(stage.spar)):
+				var b: Node = stage.board if stage.board else stage.spar
+				detail = "%s round=%d actor=%d %s %.3f" % [b.kind,b.battle.round_no,b._actor,b.phase,b._time]
 			print("WUDANG_PEAK %.2fms frame=%d %s %s %s" % [(now-last)*0.001,Engine.get_process_frames(),phase,gs.wudang.get("stage",""),detail])
 	last = now
 
@@ -125,7 +126,9 @@ func _chapter(ledger: bool) -> bool:
 		var old: Dictionary = gs.serialize_state()
 		old.current_map = "posthouse"
 		old.schema_version = 4
-		old.erase("wudang")
+		for field: String in ["wudang","luoyang","record_book","loadout"]:
+			old.erase(field)
+		old.equipped_arts = ["skill_guifan","skill_koumen"]
 		old.road_memories = {"bell":"rung"}
 		old.victory_notes.ferry = {"skill_guifan":2}
 		var f := FileAccess.open(scratch.path_join("old.json"),FileAccess.WRITE)
@@ -148,7 +151,8 @@ func _chapter(ledger: bool) -> bool:
 		if not _check(gs.current_map == "wudang" and gs.study_rank("skill_guifan") == 3,"travel up mountain"):
 			return false
 		stage = main._current_scene
-		_check(gs.equip_art(0,"skill_guifan"),"equip old art")
+		_check(gs.loadout.size() == 4 and gs.loadout.slice(0,2) == old.equipped_arts
+				and gs.record_book.is_empty(), "old active pair migrated without invented wins")
 	phase = "gate"
 	_check(stage.line == ("ledger" if ledger else "rescue"),"first line")
 	await _frames(30)
@@ -217,144 +221,13 @@ func _chapter(ledger: bool) -> bool:
 		return false
 	phase = "battle"
 	var b: Node = stage.board
-	_check(b.model.arts[1].rank == (3 if ledger else 1),"rank reaches board")
-	await _frames(10)
-	_shot("06_tower")
-	_check(not b.reading,"no forced lesson")
-	for art_id: String in ["skill_boyu","skill_koumen","skill_guifan"]:
-		if art_id not in gs.equipped_arts:
-			for wave in 3:
-				_check(not str(b._tactic(wave,false)).contains(root.get_node("DataLoader").martial_arts[art_id].name),"guide follows loadout")
-	var hands: int = b.model.left
-	_tap(KEY_R)
-	_tap(KEY_F1)
-	_tap(KEY_SPACE)
-	await _frames(55)
-	_check(b.reading and b.auto and b.duration == 0 and b.model.left == hands,"tactics pauses auto")
-	_shot("06b_help")
-	_click(b,b._point(Vector2i(5,4)))
-	_tap(KEY_R)
-	_check(not b.auto and not b.reading and b.duration == 0 and b.model.hero.cell == Vector2i(4,4),"no move through hint")
-	_click(b,b.GUIDE.get_center())
-	_check(b.reading,"mouse can open tactics")
-	_tap(KEY_ESCAPE)
-	_check(not b.reading,"keyboard can dismiss tactics")
-	_check(b.model.BOARD.size == Vector2i(15,9) and b.model.can_fly(),"folded eaves learned on both routes")
-	for tile in b.model.POSTS:
-		_check(tile not in b.paths and tile not in b.landings,"posts block paths and landings")
-	for y in b.model.BOARD.size.y:
-		for x in b.model.BOARD.size.x:
-			var tile := Vector2i(x,y)
-			_check(b._tile(b._point(tile)) == tile,"cell center maps to itself")
-	_tap(KEY_2)
-	_tap(KEY_Q)
-	await _frames(4)
-	var target := Vector2i(9,4) if ledger else Vector2i(8,3)
-	_check(b.aiming and b.landing == target,"return behind, rain across pole line")
-	_shot("06c_flight")
-	_tap(KEY_UP)
-	_check(b.landing == target+Vector2i.UP,"arrow aims without moving")
-	_tap(KEY_F1)
-	_tap(KEY_E)
-	_tap(KEY_ESCAPE)
-	_check(not b.reading and b.aiming and b.model.left == hands,"reading preserves aim")
-	for cell in [Vector2i(6,3),Vector2i(8,4),Vector2i(14,8)]:
-		_click(b,b._point(cell))
-		_check(b.aiming and b.model.can_fly() and b.model.steps == b.model.max_steps,"reject blocked target")
-	_tap(KEY_ESCAPE)
-	_check(not b.aiming and b.model.hero.cell == Vector2i(4,4),"cancel free")
-	_click(b,b._slot(4).get_center())
-	_check(b.aiming,"click light step")
-	_click(b,b._slot(4).get_center())
-	_check(not b.aiming,"click cancel")
-	var distant := Vector2i(11,4)
-	_click(b,b._point(distant))
-	_check(b.aiming and b.landing == distant and b.model.can_fly(),"distant click previews without spending")
-	_tap(KEY_ESCAPE)
-	_check(not b.aiming and b.model.left == hands,"decline distant leap")
-	_tap(KEY_1)
-	if ledger:
-		for i in 3:
-			_tap(KEY_SPACE)
-			await _idle(b)
-		_check(b.model.chase and b.ring >= 0,"pursuit starts")
-		_check(not b._air or not b._air.playing,"wind stops when bell rings")
-		_shot("12_chase")
-		for i in 4:
-			if b.model.result != "":
-				break
-			_tap(KEY_SPACE)
-			await _idle(b)
-		_check(b.model.result == "lost","missed bird")
-		_tap(KEY_E)
-		await _frames(4)
-		_check(b.model.result == "" and not b.model.chase and b.ring < 0,"retry resets")
-		_check(not b._air or b._air.playing,"retry restarts wind")
-		for i in 3:
-			_tap(KEY_SPACE)
-			await _idle(b)
-	else:
-		_tap(KEY_D)
-		_tap(KEY_F1)
-		await _idle(b)
-		_check(b.reading and b.model.hero.cell == Vector2i(5,4),"wait until step ends")
-		_tap(KEY_F1)
-		_tap(KEY_Q)
-		_check(not b.aiming and b.model.flight_ready,"walking locks this hand")
-		_click(b,b._point(Vector2i(7,4)))
-		await _idle(b)
-		_tap(KEY_3)
-		_tap(KEY_E)
-		await _frames(17)
-		_shot("07_impact")
-		await _frames(26)
-		_shot("07b_fall")
-		await _idle(b)
-		_check(b.selected == 2,"retain choice after attack")
-		if b.model.wave == 0:
-			_tap(KEY_1)
-			_tap(KEY_E)
-			await _idle(b)
-		_check(b.model.wave == 1,"manual first wave")
-		# 第二拨从上方正面削架，最后一拨再验副索确实拦住单发叩门。
-		_tap(KEY_Q)
-		_click(b,b._point(Vector2i(10,6)))
-		_check(b._flying and b.model.steps == 0 and not b.model.flight_ready,"lift off")
-		await _frames(8 if not timed else 15)
-		_shot("07d_air")
-		await _idle(b)
-		_check(b.model.hero.cell == Vector2i(10,6) and b.model.left == 2,"land without consuming strike")
-		_tap(KEY_3)
-		_tap(KEY_E)
-		await _idle(b)
-		if b.model.wave == 1:
-			_tap(KEY_E)
-			await _idle(b)
-		_check(b.model.wave == 2 and not b.model.chase,"manual second wave")
-		_check(b.model.can_fly(),"new wave refreshes light step")
-		_tap(KEY_Q)
-		_click(b,b._point(Vector2i(7,1)))
-		await _idle(b)
-		_tap(KEY_3)
-		await _frames(2)
-		_shot("07c_tether")
-		_tap(KEY_E)
-		await _idle(b)
-		_check(b.model.wave == 2 and b.model.result == "" and not b.model.foe.guard,"third wave tether holds")
-		_tap(KEY_1)
-		_tap(KEY_E)
-		await _idle(b)
-	_tap(KEY_R)
-	for i in 2000:
-		await process_frame
-		if b.model.result != "" and b.duration == 0:
-			break
-	if not _check(b.model.result == ("chased" if ledger else "held"),"auto win"):
+	if not await _tower(b,ledger):
 		return false
-	_check(not b._air or not b._air.playing,"wind stops at verdict")
 	phase = "verdict"
 	_tap(KEY_E)
 	await _frames(4)
+	_check(stage.board == null and gs.wudang.result == ("chased" if ledger else "held")
+			and stage.line == gs.wudang.result, "tower rounds select the story outcome")
 	await _talk()
 	phase = "gate"
 	if not _check(stage.decision == "decide" and not gs.in_combat(),"court reconvenes"):
@@ -380,7 +253,8 @@ func _chapter(ledger: bool) -> bool:
 		return false
 	_tap(KEY_G)
 	await _frames(6)
-	_check(main._atlas.visible,"return to map")
+	_check(main._atlas.visible and main._atlas._signs[7].visible and main._atlas._suggested == 7,
+			"return to map with Luoyang open")
 	_shot("15_shortcut" if ledger else "15_sealed")
 	_tap(KEY_G)
 	await _frames(6)
@@ -393,47 +267,50 @@ func _chapter(ledger: bool) -> bool:
 	await _frames(5)
 	_shot("14_arts")
 	_check(main._arts_panel.visible,"K opens")
+	_tap(KEY_TAB)
+	await _frames(3)
+	_check(main._arts_panel._history and main._arts_panel._state.record_book == gs.record_book, "battle record tab")
+	_shot("14b_history")
 	_tap(KEY_ESCAPE)
 	await _frames(6)
 	phase = "spar"
+	var ruling: Dictionary = gs.wudang.duplicate(true)
 	await _visit("tower")
 	if not _check(stage.board != null,"spar"):
 		return false
 	b = stage.board
-	_check(b.model.max_posture == (80 if ledger else 77),"escort reward or secret route")
-	_tap(KEY_Q)
-	_tap(KEY_E)
-	await _frames(8 if not timed else 14)
-	_shot("14b_cross")
-	await _idle(b)
-	_check(b.model.hero.cell == Vector2i(9,4) and not b.aiming,"keyboard vaults through foe")
-	_tap(KEY_2)
-	await _frames(3)
-	_shot("14c_back")
-	_tap(KEY_4)
-	await _idle(b)
-	_check(b.model.wave == 1 and not b.model.brace,"new guard")
+	_check(b.battle.units[0].arts == Arts.build(gs).arts, "replay uses the current loadout")
 	_tap(KEY_R)
-	for i in 1300:
-		await process_frame
-		if b.model.result != "" and b.duration == 0:
-			break
+	if not await _settled(b,"win"):
+		return false
+	_shot("14c_replay")
+	_check(_record("tower",2,int(ledger)), "another tower victory")
 	_tap(KEY_E)
 	await _frames(6)
+	_check(stage.board == null and not gs.in_combat() and gs.wudang == ruling and stage.line == "",
+			"replay keeps the original verdict")
 	if not timed or "--team" in OS.get_cmdline_user_args():
 		if not await _extras(ledger):
 			return false
 	phase = "restore"
 	var before: Dictionary = gs.wudang.duplicate(true)
-	_check(gs.load_slot("wick").ok and gs.wudang.out == ["5"] and not gs.learned_skills.has(Case.ART),"rewind puzzle")
-	_check(gs.load_slot("auto_tower").ok and gs.wudang.stage == "ready","combat checkpoint")
-	_check(gs.load_slot("final").ok and gs.wudang == before,"permanent verdict")
+	var history: Dictionary = gs.record_book.duplicate(true)
+	_check(gs.save_slot("latest").ok, "save after practice")
+	_check(gs.load_slot("wick").ok and gs.wudang.out == ["5"] and not gs.learned_skills.has(Case.ART)
+			and gs.record_book.is_empty(), "rewind puzzle")
+	_check(gs.load_slot("auto_tower").ok and gs.wudang.stage == "ready" and gs.record_book.is_empty(), "combat checkpoint")
+	_check(gs.load_slot("final").ok and gs.wudang == before and _record("tower",1,int(ledger))
+			and not gs.record_book.has("sect"), "permanent verdict before practice")
+	_check(gs.load_slot("latest").ok and gs.record_book == history, "records survive save and load")
 	var bad: Dictionary = gs.serialize_state()
 	bad.wudang.clues = ["rope","oil","rope"]
 	_check(not gs._valid_snapshot(bad),"duplicate clues rejected")
 	bad = gs.serialize_state()
 	bad.learned_skills.erase(Case.ART)
 	_check(not gs._valid_snapshot(bad),"missing teaching rejected")
+	bad = gs.serialize_state()
+	bad.record_book.tower.losses = -1
+	_check(not gs._valid_snapshot(bad), "negative losses rejected")
 	await _frames(2)
 	phase = ""
 	return failures == 0
@@ -445,6 +322,112 @@ func _progress() -> Dictionary:
 	return record
 
 
+func _record(kind: String, wins: int, losses: int) -> bool:
+	return gs.record_book.get(kind,{}) == {"wins":wins,"losses":losses}
+
+
+func _until_manual(b: Node) -> bool:
+	for frame in 1200:
+		if b.phase == "ready" and b._actor == 0 and not b.auto:
+			return true
+		if b.phase == "end":
+			break
+		await process_frame
+	return _check(false,"did not reach a manual turn")
+
+
+# 按实际界面时钟等到可结算，不假定固定帧数。被动路线每轮仅让清尘待机。
+func _settled(b: Node, outcome: String, passive := false) -> bool:
+	for frame in 5200:
+		if b.phase == "end":
+			if b._time < 0.22:
+				_tap(KEY_E)
+				_check(b.phase == "end", "settlement cannot bleed through a key press")
+				while b._time < 0.23:
+					await process_frame
+			return _check(b.battle.result == outcome and not b.auto,b.kind+" "+outcome)
+		if passive and b.phase == "ready" and b._actor == 0:
+			_tap(KEY_SPACE)
+		if frame == 145 and b.kind == "sect" and not passive:
+			_shot("17_action")
+		await process_frame
+	return _check(false, b.kind+" result timeout")
+
+
+func _tower(b: Node, ledger: bool) -> bool:
+	var kit := Arts.build(gs)
+	var hero: Dictionary = b.battle.units[0]
+	_check(b.kind == "tower" and b.battle.units.size() == 3 and b.battle.current == 0, "tower formation")
+	_check(hero.arts == kit.arts and hero.hp == kit.hp and hero.steps == kit.steps, "battle uses the previewed build")
+	_check(b.phase == "ready" and not b.auto and not b._ask, "start in player control")
+	await _frames(10)
+	_shot("06_tower")
+	for y in b.battle.BOARD.size.y:
+		for x in b.battle.BOARD.size.x:
+			var tile := Vector2i(x,y)
+			_check(Vector2i((b._foot(tile)-b.FIELD.position)/b.TILE) == tile,"cell center maps to itself")
+	_tap(KEY_R)
+	_tap(KEY_ESCAPE)
+	_tap(KEY_SPACE)
+	_tap(KEY_R)
+	await _frames(42)
+	_check(b._ask and b.auto and b.phase == "ready" and not b.battle.moved, "withdrawal pauses auto and swallows wait")
+	_shot("06b_confirm")
+	_tap(KEY_ESCAPE)
+	_tap(KEY_R)
+	_check(not b._ask and not b.auto and gs.record_book.is_empty(), "resume without forfeiting")
+	if ledger:
+		if not await _settled(b,"loss",true):
+			return false
+		_check(_record("tower",0,1) and gs.wudang.stage == "ready", "losing records one defeat without advancing story")
+		_shot("12_loss")
+		_tap(KEY_R)
+		await _frames(3)
+		_check(b.phase == "ready" and b.battle.round_no == 1 and b.battle.units[0].hp == kit.hp
+				and not b.auto and _record("tower",0,1), "retry resets the board and preserves losses")
+		_tap(KEY_SPACE)
+		if not await _until_manual(b):
+			return false
+		_check(b.battle.round_no == 2 and b.battle.units[0].hp < kit.hp, "waiting gives both opponents a turn")
+	else:
+		_click(b._view,b._foot(Vector2i(14,8)))
+		_check(b.phase == "ready" and not b.battle.moved and b._hint != "", "distant click is free")
+		_click(b._view,b._foot(Vector2i(4,4)))
+		for i in 3:
+			_tap(KEY_D)
+		_check(b.cursor == Vector2i(7,4) and hero.cell == Vector2i(4,4), "keyboard aims first")
+		_tap(KEY_ENTER)
+		_tap(KEY_SPACE)
+		_check(b.phase == "walk" and b.battle.moved, "walking ignores other actions")
+		if not await _until_manual(b):
+			return false
+		_check(hero.cell == Vector2i(7,4) and b.battle.paths.size() == 1, "one move, then select a target")
+		_click(b._view,b._slot(0).get_center())
+		var first: Vector2i = b.cursor
+		_tap(KEY_TAB)
+		_check(b.cursor != first and b.battle.at(b.cursor) > 0, "cycle the two targets in reach")
+		_tap(KEY_2)
+		var target: int = b.battle.at(b.cursor)
+		var forecast: Dictionary = b.battle.preview(1,target)
+		if not _check(target == 1 and not forecast.is_empty(), "aim the close-range palm"):
+			return false
+		var hp: int = b.battle.units[target].hp
+		_click(b._view,b._foot(b.cursor))
+		_check(b.phase == "attack" and b.battle.units[target].hp == hp, "start without early damage")
+		for frame in 160:
+			if not b._hit.is_empty():
+				break
+			await process_frame
+		_check(b._hit == forecast and b.battle.units[target].hp == hp - forecast.hits[0].damage, "contact matches forecast")
+		_shot("07_impact")
+	_tap(KEY_R)
+	if not await _settled(b,"win"):
+		return false
+	_check(_record("tower",1,int(ledger)) and gs.wudang.stage == "ready", "settled exactly once before closing")
+	_shot("12_chase" if ledger else "07b_win")
+	return _check((b.battle.round_no > 4) == ledger, "both sides of the four-round cutoff")
+
+
 func _extras(ledger: bool) -> bool:
 	var old := _progress()
 	phase = "assembly"
@@ -453,32 +436,37 @@ func _extras(ledger: bool) -> bool:
 	if not _check(stage.spar != null and gs.tower_active,"team opens from court"):
 		return false
 	var duel: Node = stage.spar
+	_check(duel.kind == "sect" and duel.battle.units.size() == 5 and duel.battle.units[1].id == "host", "two against three")
 	_tap(KEY_ESCAPE)
 	_tap(KEY_SPACE)
-	if not _check(stage.spar == duel and duel._leaving,"wait never confirms withdrawal"):
+	if not _check(stage.spar == duel and duel._ask,"wait never confirms withdrawal"):
 		return false
 	_tap(KEY_ESCAPE)
-	_tap(KEY_F1)
-	_tap(KEY_R)
-	_check(duel.reading and not duel.auto,"team F1 consumes autoplay")
-	_tap(KEY_F1)
-	_shot("16_assembly")
-	_tap(KEY_R)
-	for i in 4100:
-		await process_frame
-		if i == 145:
-			_shot("17_action")
-		if duel.model.result != "" and duel.duration == 0:
-			break
-	if not _check(duel.model.result == "win","team made it"):
+	_check(not duel._ask and duel.phase == "ready", "Esc resumes")
+	_click(duel._view,duel.LEAVE.get_center())
+	_tap(KEY_ENTER)
+	await _frames(2)
+	if not _check(stage.spar == null and not gs.tower_active and old == _progress(), "confirmed withdrawal is unranked"):
 		return false
+	await _visit("assembly")
+	await _talk()
+	duel = stage.spar
+	_shot("16_assembly")
+	_click(duel._view,duel.AUTO.get_center())
+	if not await _settled(duel,"win"):
+		return false
+	_check(_record("sect",1,0), "win counted once")
 	_shot("18_result")
 	_tap(KEY_E)
 	await _frames(43)
 	_check(stage.line == "team_win","salute clear of results")
 	_shot("18_salute")
 	await _talk()
-	_check(not gs.tower_active and stage.spar == null and old == _progress(),"practice keeps ending")
+	old.record_book.sect = {"wins":1,"losses":0}
+	for id: String in Arts.build(gs).loadout:
+		old.lineage.wins[id] = mini(3,old.lineage.wins.get(id,0)+1)
+	_check(not gs.tower_active and stage.spar == null and old == _progress(),"practice changes only records and active arts")
+	_check(Arts.valid(["skill_boyu","skill_koumen","skill_yijin","skill_caoshangfei"],Arts.snapshot(gs)), "sect victory unlocks inner art")
 	phase = "bridge"
 	await _visit("bridge")
 	if not _check(stage.film != null,"bridge live"):
@@ -504,15 +492,6 @@ func _extras(ledger: bool) -> bool:
 			if ledger:
 				_tap(KEY_F)
 	return _check(at == 14 and stage.film == null and old == _progress(),"bridge done without state mutation")
-
-
-func _idle(board: Node) -> void:
-	await _frames(2)
-	for i in 300:
-		if board.duration == 0:
-			return
-		await process_frame
-	_check(false,"animation timed out")
 
 
 func _run() -> void:

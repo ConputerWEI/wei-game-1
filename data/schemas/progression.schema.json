@@ -71,6 +71,10 @@
             "minProperties": 1,
             "additionalProperties": false,
             "properties": {
+              "power": {
+                "type": "integer",
+                "minimum": 1
+              },
               "hp": {
                 "type": "integer",
                 "minimum": 0,
@@ -128,12 +132,24 @@
         "hp_per_level"
       ],
       "additionalProperties": false
+    },
+    "teaching_gear": {
+      "type": "object",
+      "required": [
+        "skill_hengjianglan",
+        "skill_xudengzhen"
+      ],
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
     }
   },
   "required": [
     "rewards",
     "gear",
-    "growth"
+    "growth",
+    "teaching_gear"
   ],
   "additionalProperties": false
 }

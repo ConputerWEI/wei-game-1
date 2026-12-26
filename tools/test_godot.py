@@ -47,16 +47,20 @@ def run():
                'AUTO_BATTLE_PASS')
         invoke(['--fixed-fps', '60', '--quit-after', '6000', '--script', str(ROOT / 'tests/cart_guard.gd')],
                'CART_GUARD_PASS')
-        invoke(['--fixed-fps', '60', '--quit-after', '3600', '--script', str(ROOT / 'tests/chapter_demo.gd')],
+        invoke(['--fixed-fps', '60', '--quit-after', '14000', '--script', str(ROOT / 'tests/chapter_demo.gd')],
                'CHAPTER_DEMO_PASS')
         invoke(['--fixed-fps', '60', '--quit-after', '1600', '--script', str(ROOT / 'tests/strike_presentation.gd')],
                'STRIKE_PRESENTATION_PASS')
         invoke(['--fixed-fps', '60', '--quit-after', '1000', '--script', str(ROOT / 'tests/place_title.gd')],
                'PLACE_TITLE_PASS')
         for name in ('map_return', 'combat_review', 'extra_path'):
-            invoke(['--fixed-fps', '60', '--quit-after', '1800', '--script', str(ROOT / f'tests/{name}.gd')],
+            invoke(['--fixed-fps', '60', '--quit-after', '3600', '--script', str(ROOT / f'tests/{name}.gd')],
                    name.upper() + '_PASS')
-        for name, frames in [('wudang_journey', 18500), ('wudang_hit_test', 400), ('wudang_battle_test', 400),
+        for teacher in ('lu', 'su'):
+            invoke(['--fixed-fps', '60', '--quit-after', '2400', '--script', str(ROOT / 'tests/mentor_journey.gd'),
+                    '--', teacher], 'MENTOR_JOURNEY_PASS')
+        for name, frames in [('lineage_test',500), ('plain_battle_test', 500), ('plain_arts_test', 500), ('luoyang_journey',6200),
+                             ('wudang_journey', 18500), ('wudang_hit_test', 400), ('wudang_battle_test', 400),
                              ('mentor_paths_test', 500), ('sect_moves_test', 450), ('sect_battle_test', 600), ('night_opening', 9400), ('bell_trial_test', 600), ('victory_notes', 4000),
                              ('lesson_book', 3000), ('road_walk', 3000), ('river_events', 4600)]:
             marker = 'BELL_TRIAL_PASS' if name == 'bell_trial_test' else name.removesuffix('_test').upper() + '_PASS'

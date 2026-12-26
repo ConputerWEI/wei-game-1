@@ -137,23 +137,49 @@ func _check_departure(main: Node, route: String, use_key: bool) -> void:
 	var battle: Node = main._current_scene
 	check(main._departing and not battle._in_battle and gs.ferry_choice == route and gs.in_combat(),
 		"departure commits route before battle")
-	check(not battle._dock_ui.visible and not battle._battle_ui.visible and not main._hud_bar.visible
+	check(not battle._dock_ui.visible and battle.board == null and not main._hud_bar.visible
 		and not main._ferry_modal.visible, "departure locks dock and battle controls")
 	check(gs.save_slot("slot_1").get("error_code") == "BATTLE_ACTIVE", "cannot save during departure")
 	for code: Key in [KEY_I, KEY_G, KEY_ESCAPE, KEY_F5, KEY_F9, KEY_R]:
 		_key(code)
 	check(main._current_scene == battle and main._departing and not main._hero_panel.visible
-		and not main._save_modal.visible and not battle._auto_enabled and not battle._in_battle,
+		and not main._save_modal.visible and battle.board == null and not battle._in_battle,
 		"menus, quickload and autoplay blocked before landing")
 	if use_key:
 		_key(KEY_E)
 	else:
 		battle.skip_departure()
-	check(not main._departing and battle._in_battle and battle._battle_route == route
-		and battle._battle_ui.visible and not battle._dock_root.visible, "skip enters the selected battle")
-	var hero: Node = battle._unit_actors.get("mc_shen")
+	var board: Node = battle.board
+	var friend := "ally_su" if route == "rescue" else "ally_lu"
+	check(not main._departing and battle._in_battle and board.kind == "ferry"
+		and board.is_visible_in_tree() and not battle._dock_root.visible, "skip enters the selected battle")
+	check(board.battle.units[1].id == friend and board.phase == "ready" and not board.auto,
+		"route selects companion and manual control")
+	_key(KEY_2)
 	battle.skip_departure()
-	check(hero != null and battle._unit_actors.get("mc_shen") == hero, "second skip cannot restart battle")
+	check(battle.board == board and board.selected == 1, "second skip cannot restart battle")
+
+
+func _resolve_board(board: Node, win: bool) -> void:
+	var before: Dictionary = gs.record_book.get(board.kind, {"wins":0, "losses":0}).duplicate()
+	if win:
+		_key(KEY_R)
+		check(board.auto, "autoplay owns this battle")
+	# 沿用实际决策、行动、受击和战绩入口，仅快进画面时间。
+	for frame: int in 1800:
+		if board.phase == "end":
+			break
+		if not win and board.phase == "ready" and board._actor == 0:
+			_key(KEY_SPACE)
+		board._process(0.05)
+	check(board.phase == "end" and board.battle.result == ("win" if win else "loss"),
+		board.kind + " expected outcome")
+	_key(KEY_E)
+	check(board.phase == "end" and board.visible, "last blow cannot dismiss result")
+	board._process(0.24)
+	var record: Dictionary = gs.record_book.get(board.kind, {})
+	check(record.get("wins") == before.wins + int(win) and record.get("losses") == before.losses + int(not win),
+		board.kind + " result counted exactly once")
 
 
 func _check_preparation(route: String) -> void:
@@ -186,24 +212,30 @@ func _check_preparation(route: String) -> void:
 		await root.get_tree().process_frame
 		var battle: Node = main._current_scene
 		check(battle._in_battle and not main._departing, "scene re-entry does not repeat departure")
+		var board: Node = battle.board
 		for attempt: int in range(2):
-			var bearer: Dictionary = battle._get_unit("enemy_bearer")
-			var victim: Dictionary = battle._get_unit("npc_ajiu" if route == "rescue" else "mc_shen")
-			var bow: Dictionary = battle._get_unit("enemy_crossbow")
-			var hit := 20 if route == "rescue" else 16
-			check(bearer.posture == (60 if cover else 50) and bearer.max_posture == 60, "rope once per try")
-			for shot: int in range(2):
-				var hp: int = victim.hp
-				battle._run_enemy_turn(bow)
-				check(bow.aiming and victim.hp == hp, "aim before shot")
-				battle._run_enemy_turn(bow)
-				check(not bow.aiming and victim.hp == hp - (0 if cover and shot == 0 else hit), "only first shot caught")
-			battle._finish_battle(false, "test")
+			var units: Array = board.battle.units
+			check(board.phase == "ready" and board.battle.round_no == 1 and not board._lesson
+				and not board.auto and not board.battle.moved, "fresh board without replaying tutorial")
+			check(units[2].id == "enemy_hook" and units[2].hp == 32 and units[2].max_hp == 42, "parry once per try")
+			check(units[3].id == "enemy_bearer" and units[3].hp == (55 if cover else 45)
+				and units[3].max_hp == 55, "rope once per try")
+			check(units[4].id == "enemy_crossbow" and units[4].arts[0].power == (7 if cover else 12),
+				"canvas once per try")
+			check(units[0].hp == units[0].max_hp and units[1].hp == units[1].max_hp, "both allies reset")
+			# 苏晚晴可能独自打赢。构造我方濒危局面，让敌方正常行动完成败局。
+			units[0].hp = 1
+			units[1].hp = 1
+			_resolve_board(board, false)
+			check(gs.quest_stage == "ferry_chosen" and gs.ferry_tactic == tactic
+				and gs.cultivation_points == 0, "loss preserves route without rewards")
 			if attempt == 0:
-				battle._btn_retry.pressed.emit()
+				_key(KEY_R)
 		preparations += 1
 		if not via_ui:
-			battle._btn_reload_auto.pressed.emit()
+			_key(KEY_ESCAPE)
+			check(main._current_scene != battle and not main._current_scene._in_battle
+				and gs.record_book.get("ferry",{}).get("losses") == 2, "reload dock and keep both losses")
 			check(gs.flags.umbrella_clue and gs.ferry_tactic.is_empty() and gs.cultivation_points == 0 and gs.quest_stage == "ambush_done", "reload retains clue only")
 	main.free()
 
@@ -392,13 +424,14 @@ func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
 	check(gs.quest_stage == "ambush_done" and gs.ferry_choice == "", "no choice before player confirms")
 	check(_press_button(main._ferry_modal, "选择守渡" if route == "rescue" else "选择截账"), "route button")
 	_check_departure(main, route, false)
-	check(main._drill.visible and bamboo.process_mode == Node.PROCESS_MODE_DISABLED, "pause first fight for practice")
+	var board: Node = bamboo.board
+	check(board._lesson and board.battle.round_no == 1 and board.can_process(), "teach on the first live board")
 	_key(KEY_F)
-	check(not main._drill.visible and bamboo.process_mode == Node.PROCESS_MODE_INHERIT and not bamboo._auto_enabled, "return to manual battle")
+	check(board.phase == "ready" and not board.auto and board.battle.current == 0, "skip key cannot spend the first turn")
 	check(bamboo._in_battle and gs.ferry_choice == route, "chosen battle")
-	# Full battle is covered separately. Drive the actual inn and both follow-up conversations.
-	gs.complete_ferry_battle(route, true)
-	main._switch_scene("qixi_town", "inn")
+	_resolve_board(board, true)
+	_key(KEY_E)
+	check(gs.quest_stage == "battle_won" and gs.current_map == "qixi_town", "victory returns to inn")
 	await root.get_tree().process_frame
 	var town: Node = main._current_scene
 	for actor: String in ["su", "lu"]:
@@ -511,26 +544,22 @@ func _choose(main: Node, label: String) -> void:
 	check(_press_button(main._dlg_btn_box, label), "choice " + label + " after " + main._dlg_text.text)
 
 
-func _exchange(main: Node, keys: Array) -> void:
+func _exchange(main: Node, win: bool) -> void:
 	var duel: Node = main._mentor
 	check(duel.visible and not main._dlg_panel.visible and not main._hud_bar.visible,"duel owns input")
 	if not duel.visible:
 		return
-	_key(KEY_SPACE)
+	var records: Dictionary = gs.record_book.duplicate(true)
 	_key(KEY_5)
 	_key(KEY_F5)
-	check(not duel.busy and duel.session.round == 1 and not main._save_modal.visible,"no unintended move or surrender")
-	for code: Key in keys:
-		_key(code)
-		check(duel.busy, "animated blow")
-		_key(code)
-		for i in 136:
-			duel._process(1.0/60)
-			if not duel.busy:
-				break
-		if duel.session.finished:
-			break
-	check(duel.session.finished,"six-round resolution")
+	check(duel.phase == "ready" and duel.battle.round_no == 1 and duel.battle.units.size() == 2
+		and duel.battle.units[1].id == duel.kind and not main._save_modal.visible, "manual one-on-one duel")
+	_key(KEY_ESCAPE)
+	_key(KEY_SPACE)
+	check(duel._ask and duel.visible and duel.phase == "ready", "space cannot concede")
+	_key(KEY_ESCAPE)
+	check(not duel._ask and duel.visible and gs.record_book == records, "cancel exit without a result")
+	_resolve_board(duel, win)
 	_key(KEY_E)
 	check(not duel.visible and main._dlg_panel.visible,"teacher feedback")
 
@@ -554,14 +583,14 @@ func _check_training() -> void:
 	check(gs.flags.gifted_ally_lu and gs.affection.ally_lu == 90 and "item_spear_tassel" not in gs.inventory, "Lu gift")
 	check(not gs.give_gift("ally_lu", "item_spear_tassel").ok, "no gift farming")
 	_choose(main, "观察")
-	check("横江拦" in main._dlg_text.text, "Lu observation")
+	check("杨家枪法" in main._dlg_text.text, "Lu observation")
 	_choose(main, "请教")
 	check("skill_hengjianglan" not in gs.learned_skills, "no lesson before win")
 	var before: Dictionary = gs.affection.duplicate()
-	_exchange(main,[KEY_1,KEY_1,KEY_1,KEY_1,KEY_1,KEY_1])
+	_exchange(main, false)
 	check(not gs.flags.spar_won_ally_lu and gs.affection == before, "loss is safe")
 	_choose(main, "切磋")
-	_exchange(main,[KEY_3,KEY_4,KEY_3,KEY_2,KEY_4,KEY_2])
+	_exchange(main, true)
 	check(gs.flags.spar_won_ally_lu and gs.affection == before, "Lu training victory")
 	_choose(main, "请教")
 	check(gs.flags.taught_ally_lu_skill_hengjianglan, "Lu teaches")
@@ -594,7 +623,7 @@ func _check_training() -> void:
 	_choose(main, "赠予竹针筒")
 	check(gs.affection.ally_su == 100 and "item_needle_case" not in gs.inventory, "Su gift capped")
 	_choose(main, "请教")
-	_exchange(main,[KEY_3,KEY_3,KEY_4,KEY_2,KEY_3,KEY_2])
+	_exchange(main, true)
 	check(gs.flags.spar_won_ally_su, "Su training victory")
 	check(gs.flags.taught_ally_su_skill_xudengzhen and "skill_xudengzhen" in gs.learned_skills, "Su teaches")
 	_choose(main, "告辞")
@@ -608,12 +637,16 @@ func _check_training() -> void:
 	for flag: String in gs.TRAINING_DEFAULTS:
 		legacy.flags.erase(flag)
 	legacy.learned_skills.erase("skill_xudengzhen")
+	# v1 从未发过请教兵器。迁移只能按该档已学招式补发。
+	legacy.inventory.erase("item_wax_spear")
+	legacy.inventory.erase("item_needle_set")
 	var file := FileAccess.open("user://saves/legacy.json", FileAccess.WRITE)
 	file.store_string(JSON.stringify(legacy))
 	file.close()
 	check(gs.load_slot("legacy").ok and not gs.flags.spar_won_ally_lu, "migrate without fictitious win")
 	check("item_spear_tassel" in gs.inventory and "item_needle_case" in gs.inventory, "legacy gift availability")
 	check(gs.request_lesson("ally_lu").get("already_learned", false) and "skill_xudengzhen" not in gs.learned_skills, "retain legacy spear only")
+	check(gs.inventory.count("item_wax_spear")==1 and "item_needle_set" not in gs.inventory,"only replace earned gear")
 	legacy.schema_version = 99
 	file = FileAccess.open("user://saves/future.json", FileAccess.WRITE)
 	file.store_string(JSON.stringify(legacy))

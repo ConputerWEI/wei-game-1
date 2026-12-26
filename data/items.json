@@ -66,5 +66,13 @@
   "item_seal2": {
     "id": "item_seal2",
     "name": "白鹭返印"
+  },
+  "item_wax_spear": {
+    "id": "item_wax_spear",
+    "name": "白蜡枪"
+  },
+  "item_needle_set": {
+    "id": "item_needle_set",
+    "name": "银针匣"
   }
 }

@@ -43,6 +43,35 @@ func key(m: Node, code: Key) -> void:
 	m._unhandled_input(press)
 
 
+func first_turn(board: Node, prints: bool) -> void:
+	var units: Array = board.battle.units
+	var hook: Dictionary = units[2]
+	check(board.kind == "ferry" and board._lesson and board.can_process() and not board.auto
+		and board.phase == "ready" and board.battle.current == 0, "teach on first manual turn")
+	check(units[1].id == "ally_su" and hook.id == "enemy_hook" and hook.hp == (32 if prints else 42),
+		"covering the wrist changes the real hook's starting health")
+	check(units[3].hp == 55 and units[4].arts[0].power == (7 if prints else 12), "canvas weakens bolts only")
+	for step: int in 3:
+		board.handle(KEY_D, false, Vector2.ZERO)
+	board.handle(KEY_E, false, Vector2.ZERO)
+	check(board.phase == "walk" and board.battle.moved and units[0].cell == Vector2i(7,4), "move into range")
+	board.handle(KEY_SPACE, false, Vector2.ZERO)
+	board._process(0.32)
+	check(board.phase == "ready" and board.battle.current == 0, "cannot wait during movement")
+	board.handle(KEY_2, false, Vector2.ZERO)
+	check(board.selected == 1 and board.cursor == hook.cell, "select a move and target")
+	var hp: int = hook.hp
+	var damage := mini(hp, units[0].arts[1].power)
+	board.handle(KEY_E, false, Vector2.ZERO)
+	board._process(0.19)
+	check(board.phase == "attack" and hook.hp == hp, "no premature hit")
+	board.handle(KEY_E, false, Vector2.ZERO)
+	board._process(0.04)
+	check(hook.hp == hp - damage and board.battle.current == 1, "one hit hands the turn to Su")
+	board._process(0.60)
+	check(board.phase == "ready" and board._actor == 1 and hook.hp == hp - damage, "no duplicate strike")
+
+
 func run() -> void:
 	gs = root.get_node("GameState")
 	var path := "user://case_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()]
@@ -215,14 +244,8 @@ func story(branch: int) -> void:
 	m._select_ferry_route("ledger")
 	check(gs.ferry_choice == "rescue","second request ignored")
 	key(m,KEY_E)
-	check(b._in_battle and not m._departing and b._get_unit("enemy_hook").posture == (30 if prints else 40),"parried wrist")
-	check(m._drill.visible and not b.can_process(),"lesson freezes live enemies")
-	m._drill._leave(false)
-	check(b.can_process() and not b._auto_enabled,"resume by hand")
-	var bow: Dictionary = b._get_unit("enemy_crossbow")
-	for i in 4:
-		b._run_enemy_turn(bow)
-	check(b._get_unit("npc_ajiu").hp == (40 if prints else 30),"two arrows, bandage or canvas")
+	check(b._in_battle and not m._departing and not gs.flags.has("first_drill_pending"),"arrival consumes first lesson")
+	first_turn(b.board, prints)
 	var flags: Dictionary = gs.flags.duplicate()
 	check(gs.load_slot("auto_pre_ferry").ok and gs.flags.post_response == flags.post_response and gs.flags.first_question == flags.first_question and gs.flags.bowl_clue == flags.bowl_clue,"save retains evidence")
 	check(gs.quest_stage == "ambush_done" and gs.ferry_choice == "" and gs.flags.umbrella_clue == prints,"restore before choice")
@@ -235,7 +258,9 @@ func story(branch: int) -> void:
 	m._select_ferry_route("ledger")
 	var other: Node = m._current_scene
 	key(m,KEY_F)
-	check(not m._drill.visible,"retry does not repeat tutorial")
-	check(other._get_unit("enemy_bearer").posture == (50 if prints else 60) and not other._bandaged and not other._canvas_ready,"no carryover when changing routes")
+	var units: Array = other.board.battle.units
+	check(not other.board._lesson and not other.board.auto and other.board.phase == "ready","retry does not repeat tutorial")
+	check(units[1].id == "ally_lu" and units[2].hp == (32 if prints else 42) and units[3].hp == (45 if prints else 55)
+		and units[4].arts[0].power == 12, "rope replaces canvas without carrying over combat damage")
 	m.free()
 	await process_frame

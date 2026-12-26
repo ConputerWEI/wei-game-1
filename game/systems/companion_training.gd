@@ -29,7 +29,7 @@ const COMPANION_PROFILES: Dictionary = {
 		"defense": 6,
 		"element": "阴柔",
 		"signature_skills": ["skill_xudengzhen"],
-		"observe_hint": "第二回合若气血不满会试施续灯针回血，第三回合蓄势寒针点脉；以叩门破防可打断调息，守势卸下重针后可绕侧反击。"
+		"observe_hint": "苏姑娘的针能打四格，命中就能给自己疗伤。"
 	},
 	"ally_lu": {
 		"name": "陆铮",
@@ -45,14 +45,14 @@ const COMPANION_PROFILES: Dictionary = {
 		"defense": 8,
 		"element": "阳刚",
 		"signature_skills": ["skill_jieliu", "skill_hengjianglan"],
-		"observe_hint": "第二、五回合会挥出重式横江拦；提前守势卸力会露出背门，再以叩门或拨雨乘势破防。"
+		"observe_hint": "陆铮的枪有两格长，贴身用拳，或隔远用指法。"
 	}
 }
 
 const DEFAULT_SKILLS: Dictionary = {
 	"attack": {"id": "attack", "name": "普攻", "damage": 20, "posture": 15, "element": "调和"},
-	"skill_boyu": {"id": "skill_boyu", "name": "拨雨", "damage": 22, "posture": 15, "element": "调和"},
-	"skill_koumen": {"id": "skill_koumen", "name": "叩门", "damage": 18, "posture": 30, "element": "调和"}
+	"skill_boyu": {"id": "skill_boyu", "name": "基础剑法", "damage": 22, "posture": 15, "element": "调和"},
+	"skill_koumen": {"id": "skill_koumen", "name": "基础长拳", "damage": 18, "posture": 30, "element": "调和"}
 }
 
 
@@ -404,7 +404,7 @@ static func step_spar(session: Dictionary, action_id: String, martial_arts: Dict
 			s.missed = true
 			var before_hp: int = int(opp["hp"])
 			opp["hp"] = mini(int(opp["max_hp"]), before_hp + int(intent["heal"]))
-			logs.append("第 %d 回合：%s运起【续灯针】自愈 +%d 气血。" % [round_num, str(opp["name"]), int(opp["hp"]) - before_hp])
+			logs.append("第 %d 回合：%s运起【金针渡穴】自愈 +%d 气血。" % [round_num, str(opp["name"]), int(opp["hp"]) - before_hp])
 
 		var atk_skill: Dictionary = {
 			"name": str(intent["name"]),
@@ -537,7 +537,7 @@ static func _opponent_intent(companion_id: String, round_num: int, hp: int, max_
 		if cycle == 1:
 			var heng: Dictionary = martial_arts.get("skill_hengjianglan", {}) if typeof(martial_arts.get("skill_hengjianglan")) == TYPE_DICTIONARY else {}
 			return {
-				"name": str(heng.get("name", "横江拦")),
+				"name": str(heng.get("name", "杨家枪法")),
 				"damage": 42,
 				"posture": 28,
 				"heal": 0,
@@ -567,7 +567,7 @@ static func _opponent_intent(companion_id: String, round_num: int, hp: int, max_
 			"label": "截流试手"
 		}
 
-	# ally_su：第二、五回合优先续灯针调息（可被破防打断），第三、六回合寒针重击
+	# ally_su：第二、五回合优先金针渡穴调息（可被破防打断），第三、六回合寒针重击
 	var su_cycle: int = (round_num - 1) % 3
 	if su_cycle == 1:
 		var heal_val: int = 24 if hp < max_hp else 0

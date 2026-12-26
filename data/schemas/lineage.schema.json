@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["太极拳", "神门十三剑", "纯阳无极功", "罗汉拳", "大力金刚掌", "一苇渡江", "全真剑法", "金雁功"],
+  "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S"}
+}

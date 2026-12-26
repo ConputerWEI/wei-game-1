@@ -3,20 +3,19 @@ extends Node
 ## 游戏根场景控制器：统一管理场景切换、固定主角与开局路线、HUD、对白框、渡口二选一、队伍经脉与存档面板。
 
 const SCENE_PATHS: Dictionary = {
+	"luoyang": preload("res://world/luoyang.tscn"),
 	"wudang": preload("res://world/wudang.tscn"),
 	"posthouse": preload("res://world/posthouse.tscn"),
-	"post_battle": preload("res://world/qixi_bamboo.tscn"),
+	"post_battle": preload("res://world/dock_encounter.tscn"),
 	"qixi_town": preload("res://world/qixi_town.tscn"),
-	"qixi_bamboo": preload("res://world/qixi_bamboo.tscn"),
+	"qixi_bamboo": preload("res://world/dock_encounter.tscn"),
 	"world_map_mini": preload("res://world/world_map_mini.tscn")
 }
 
 var _world_container: Node
 var _current_scene: Node
 var _ferry_stage: Node3D
-var _workshop: Node3D
 var _waiting_room: Control
-var _prepare_in := 0.0
 var _atlas: Control
 var _paused_scene: Node
 var _origin := ""
@@ -24,8 +23,7 @@ var _ui_root: Control
 
 const Scroll := preload("res://ui/scroll.gd")
 var _title_overlay: PanelContainer
-var _mentor := preload("res://world/mentor_duel.gd").new()
-var _drill := preload("res://world/first_drill.gd").new()
+var _mentor := preload("res://world/plain_board.gd").new()
 var _teach_first_fight := false
 var _intro := preload("res://world/night_opening.gd").new()
 var _arts_panel := preload("res://world/arts_panel.gd").new()
@@ -86,46 +84,14 @@ func _prepare_ferry() -> void:
 	warmup.add_child(_ferry_stage)
 
 
-# 驿馆是纯画布，主世界此时没有其他相机。在对白期间一次搭好院子，
-# 开战时无需整棵棋盘换世界。隐藏的 CanvasLayer 与相机要分别停用。
-func _prepare_workshop() -> void:
-	_prepare_in = 0.0
-	if _workshop:
-		return
-	_workshop = SCENE_PATHS.post_battle.instantiate()
-	_workshop.chapter_battle = true
-	_workshop.warming = true
-	_workshop.process_mode = Node.PROCESS_MODE_DISABLED
-	_world_container.add_child(_workshop)
-	_workshop._battle_ui.hide()
-	_workshop.camera.clear_current(false)
-	_workshop._battle_root.show()
-	for part: String in ["cart", "rope", "whistle"]:
-		preload("res://world/workshop_props.gd").sprite(part)
-
-
-func _forget_workshop() -> void:
-	_prepare_in = 0.0
-	if _workshop:
-		_world_container.remove_child(_workshop)
-		_workshop.queue_free()
-		_workshop = null
-
-
 func _enter_workshop() -> void:
-	# 到这里战前档已经落盘。快进跳过准备期也走同一条启动路径。
-	_prepare_workshop()
 	_waiting_room = _current_scene as Control
 	_waiting_room.set_input_locked(true)
 	_waiting_room.process_mode = Node.PROCESS_MODE_DISABLED
 	_waiting_room.hide()
-	_current_scene = _workshop
-	_workshop = null
-	_current_scene.warming = false
-	_current_scene.process_mode = Node.PROCESS_MODE_INHERIT
-	_current_scene.show()
-	_current_scene.camera.make_current()
-	_current_scene.start_ferry_battle("rescue" if GameState.deployed_ally() == "ally_su" else "ledger")
+	_current_scene = SCENE_PATHS.post_battle.instantiate()
+	_current_scene.chapter_battle = true
+	_world_container.add_child(_current_scene)
 	_refresh_hud()
 
 
@@ -193,13 +159,13 @@ func _prime_pages(c: Control) -> void:
 	c.draw_set_transform(Vector2.ZERO)
 	# 首次查看卷宗时复用相同字号的字形缓存。
 	for pt in [22,23,24,25,26,27,28,32,34,40]:
-		Paint.Ink.write(c,Vector2(14,86),"武当山门 守渡截账 架势 123",pt,Paint.GOLD,-1,true)
+		Paint.Ink.write(c,Vector2(14,86),"武当山门 守渡截账 招式 123",pt,Paint.GOLD,-1,true)
 		Paint.Ink.write(c,Vector2(14,86),"江湖纪事 合卷 随手记",pt)
 	# 题签、追踪键与卷首字号跟各自面板一致，避免翻页时才建立独立的字号图集。
 	Paint.Ink.write(c,Vector2(0,124),"江湖纪事 不许鸣的钟 第七碗素面",33,Paint.GOLD)
 	Paint.Ink.write(c,Vector2(0,163),"点选追踪 ↑ ↓ 选择 E 确定 J 合卷　「青溪留评」",23,Paint.GOLD,-1,true)
-	Paint.Ink.write(c,Vector2(0,173),"守渡救人 截账夺印 驿簿藏名具保 武当钟楼 架势气血上限",25,Paint.GOLD,-1,true)
-	Paint.Ink.write(c,Vector2(0,180),"两式上阵 拨雨推离 叩门破守 缴杆 归帆侧击 半响钟 削架",22,Paint.GOLD,-1,true)
+	Paint.Ink.write(c,Vector2(0,173),"守渡救人 截账夺印 驿簿藏名具保 武当钟楼 招式气血上限",25,Paint.GOLD,-1,true)
+	Paint.Ink.write(c,Vector2(0,180),"基础剑法 基础长拳 武当绵掌 太极剑法 一阳指 梯云纵",22,Paint.GOLD,-1,true)
 	c.draw_string(WuxiaTheme.serif_font(),Vector2(0,131),"武学 随身招式 招式谱 其余武学",HORIZONTAL_ALIGNMENT_LEFT,-1,36)
 	_hud_bar.prime_pages(c)
 	_arts_panel.prime_pages(c)
@@ -213,21 +179,9 @@ func _hide_initial_atlas() -> void:
 func _process(delta: float) -> void:
 	if _intro.visible:
 		return
-	if _prepare_in > 0 and _current_scene != _atlas:
-		_prepare_in -= delta
-		if _prepare_in <= 0:
-			_prepare_workshop()
-	if _workshop and _current_scene != _atlas:
-		_workshop.prepare_cast()
-		# 确定战术后先在不透明的作坊画布后准备 3D。资源已在树上，
-		# 此时尚不启用战斗和输入。战前存档失败时立即退回纯画布。
-		if not _current_scene._pending.is_empty() and not _workshop.camera.current:
-			_workshop.camera.make_current()
-		elif _current_scene._pending.is_empty() and _workshop.camera.current:
-			_workshop.camera.clear_current(false)
 	if _current_scene == _atlas and _paused_scene != null:
 		_place_title.visit(_paused_scene,_origin,0.0,true)
-	elif _title_overlay.visible or _on_board() or (GameState.current_map == "wudang" and _current_scene.line in ["reveal","raid","held","chased"]):
+	elif _title_overlay.visible or _on_board() or _rescuing() or (GameState.current_map == "wudang" and "line" in _current_scene and _current_scene.line in ["reveal","raid","held","chased"]):
 		if _place_title.visible:
 			_place_title.clear()
 	else:
@@ -245,6 +199,8 @@ func _process(delta: float) -> void:
 			_reading_time -= delta
 			if _reading_time <= 0.0:
 				_advance_dialogue()
+	if _rescuing() and _toast_label.visible:
+		_toast_label.hide()
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0 and _toast_label != null:
@@ -252,7 +208,11 @@ func _process(delta: float) -> void:
 
 
 func _overlay_open() -> bool:
-	return _mentor.visible or _drill.visible or (_current_scene != null and _current_scene.has_method("speaking") and _current_scene.speaking()) or _intro.visible or (_current_scene == _atlas and _atlas != null and _atlas._events.active()) or _departing or _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
+	return _mentor.visible or (_current_scene != null and _current_scene.has_method("speaking") and _current_scene.speaking()) or _intro.visible or (_current_scene == _atlas and _atlas != null and _atlas._events.active()) or _departing or _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
+
+
+func _rescuing() -> bool:
+	return GameState.current_map=="luoyang" and is_instance_valid(_current_scene) and "fire" in _current_scene and _current_scene.fire!=null
 
 
 func _on_board() -> bool:
@@ -322,14 +282,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if code == KEY_ESCAPE and (_party_modal.visible or _save_modal.visible):
 			_close_book()
-			get_viewport().set_input_as_handled()
-			return
-		if code == KEY_T and _arts_panel.visible:
-			_arts_panel.practice()
-			get_viewport().set_input_as_handled()
-			return
-		if code == KEY_K and _arts_panel.visible and _arts_panel._lesson.visible:
-			_arts_panel._return_to_book()
 			get_viewport().set_input_as_handled()
 			return
 		if code in [KEY_ESCAPE, KEY_K, KEY_I] and (_arts_panel.visible or _hero_panel.visible):
@@ -424,8 +376,6 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 		return
 	_departing = false
 	if scene_id == "world_map_mini":
-		if GameState.current_map == "world_map_mini":
-			_forget_workshop() # 从存档直接读入舆图，不再保留原驿馆的布景。
 		if _current_scene == _atlas:
 			# 读盘替换了原先打开的地图，不能再接回读盘以前的现场。
 			if _paused_scene:
@@ -444,8 +394,7 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 	if scene_id == "post_battle" and _current_scene is Control:
 		_enter_workshop()
 		return
-	var victory: bool = _current_scene != null and _current_scene.has_method("start_ferry_battle") and _current_scene._battle_over and _current_scene._btn_return_town.visible
-	_forget_workshop()
+	var victory: bool = _current_scene != null and _current_scene.has_method("start_ferry_battle") and _current_scene._battle_over
 	if _current_scene != null:
 		_world_container.remove_child(_current_scene)
 		_current_scene.queue_free()
@@ -482,8 +431,6 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 		_current_scene = packed.instantiate()
 	if scene_id == "post_battle":
 		_current_scene.chapter_battle = true
-	elif scene_id == "posthouse" and GameState.chapter.get("tactic", "") == "":
-		_prepare_in = 0.45
 	GameState.current_map = "posthouse" if scene_id == "post_battle" else scene_id
 	_world_container.add_child(_current_scene)
 	if scene_id == "qixi_town":
@@ -497,13 +444,12 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 		_study_toast()
 
 
-func _begin_mentor(actor_id: String, session: Dictionary, teaching: bool) -> void:
+func _begin_mentor(actor_id: String, _session: Dictionary, teaching: bool) -> void:
 	if _mentor.visible or GameState.current_map != "qixi_town":
 		return
 	_toast_label.hide()
 	_mentor.finished.connect(_finish_mentor.bind(_current_scene,actor_id,teaching),CONNECT_ONE_SHOT)
-	_mentor.teaching = teaching
-	_mentor.begin(session)
+	_mentor.begin(actor_id)
 	_set_active_scene_locked(true)
 
 
@@ -518,16 +464,10 @@ func _practice_in_yard() -> void:
 	if not _can_leave_scene() or GameState.current_map != "posthouse" or GameState.chapter.stage != "plan":
 		return
 	_open_sheet(_arts_panel)
-	_arts_panel.practice()
 
 
 func _study_toast() -> void:
-	var notes := GameState.last_study()
-	var marks := PackedStringArray()
-	for skill: String in notes:
-		marks.append("%s +%d" % [DataLoader.martial_arts[skill].name,notes[skill]])
-	_show_toast("此战研习　%s　·　K 看心得" % "　".join(marks) if not marks.is_empty() else "此战未以随身招式命中敌手　·　K 可试招")
-	_toast_timer = 4.6
+	_show_toast("胜负已记　·　K 查看武学和战绩")
 
 
 func _set_active_scene_locked(locked: bool) -> void:
@@ -564,7 +504,7 @@ func _shortcut(index: int) -> void:
 func _show_toast(msg: String) -> void:
 	if _toast_label == null:
 		return
-	if _on_board() or _save_modal.visible:
+	if _on_board() or _rescuing() or _save_modal.visible:
 		return
 	_toast_label.text = msg
 	_toast_label.visible = true
@@ -683,7 +623,7 @@ func _close_dialogue() -> void:
 	if finish.is_valid():
 		finish.call()
 	if taught and "skill_guifan" in GameState.learned_skills:
-		_show_toast("习得「归帆」")
+		_show_toast("习得「武当绵掌」")
 		_toast_timer = 5.0
 
 
@@ -760,21 +700,8 @@ func _arrive(dock: Node, choice: String) -> void:
 	if dock != _current_scene or not _departing:
 		return
 	_departing = false
-	dock.start_ferry_battle(choice)
-	if _teach_first_fight:
-		_teach_first_fight = false
-		dock.process_mode = Node.PROCESS_MODE_DISABLED
-		_drill.finished.connect(_resume_ferry.bind(dock),CONNECT_ONE_SHOT)
-		_drill.begin()
-	_sync_hud_visibility()
-
-
-func _resume_ferry(automate: bool, dock: Node) -> void:
-	if dock != _current_scene:
-		return
-	dock.process_mode = Node.PROCESS_MODE_INHERIT
-	if automate and not dock._auto_enabled:
-		dock._toggle_auto()
+	dock.start_ferry_battle(choice,_teach_first_fight)
+	_teach_first_fight = false
 	_sync_hud_visibility()
 
 
@@ -830,8 +757,8 @@ func _render_meridians() -> void:
 	_party_body.add_child(HSeparator.new())
 	var bottom := HBoxContainer.new()
 	_party_body.add_child(bottom)
-	var stats := GameState.hero_sheet()
-	bottom.add_child(Scroll.caption("气血 %d　　移动 %d 格　　削架 %+d　　治疗 %+d" % [stats.hp,stats.move,stats.posture,stats.heal],24,Scroll.PINE))
+	var stats := preload("res://systems/plain_arts.gd").build(GameState)
+	bottom.add_child(Scroll.caption("气血 %d　　移动 %d 格　　两招威力 %d / %d" % [stats.hp,stats.steps,stats.arts[0].power,stats.arts[1].power],24,Scroll.PINE))
 	var reset := Scroll.action("散功 · 返还修为",_reset_points,238)
 	reset.disabled = GameState.unlocked_meridians.is_empty()
 	bottom.add_child(reset)
@@ -995,7 +922,6 @@ func _build_ui_layer() -> void:
 		_ui_root.add_child(sheet)
 		sheet.closed.connect(_set_active_scene_locked.bind(false))
 	_ui_root.add_child(_mentor)
-	_ui_root.add_child(_drill)
 	for sheet: Control in [_arts_panel,_hero_panel,_save_modal,_party_modal,_dlg_panel,_ferry_modal]:
 		sheet.visibility_changed.connect(_sync_hud_visibility)
 

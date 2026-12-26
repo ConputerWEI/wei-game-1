@@ -6,12 +6,13 @@ func _init() -> void:
 	if args.size() != 3 or not ProjectSettings.load_resource_pack(args[0]):
 		quit(1)
 		return
-	for scene: String in ["main", "qixi_town", "world_map_mini", "qixi_bamboo", "posthouse", "wudang"]:
+	for scene: String in ["main", "dock_encounter", "qixi_town", "world_map_mini", "qixi_bamboo", "posthouse", "wudang", "luoyang"]:
 		if not FileAccess.file_exists("res://world/" + scene + ".tscn.remap"):
 			printerr("Missing packed scene: " + scene)
 			quit(1)
 			return
-	for asset: String in ["world/travellers.png", "world/sang_he.png", "world/portraits.png", "world/posthouse_portraits.png", "world/reactions.png",
+	for asset: String in ["world/travellers.png", "world/arena_cart.png", "world/arena_ferry.png",
+			"audio/plain/sword.wav","audio/plain/palm.wav","audio/plain/finger.wav", "world/sang_he.png", "world/portraits.png", "world/posthouse_portraits.png", "world/reactions.png",
 			"world/blink.png", "world/shops.png", "world/garden.png", "world/stone.png",
 			"world/night_ferry.png", "world/riverlands.png", "world/river_props.png", "world/road_scenes.png",
 			"world/prologue/beacons.png", "world/prologue/obituary.png", "world/prologue/rescue.png",
@@ -20,6 +21,7 @@ func _init() -> void:
 			"audio/duel43/spear.wav", "audio/duel43/needle.wav",
 			"audio/team/brush_trace.wav", "audio/team/join.wav", "audio/team/paper_rail.wav",
 			"audio/team/salute.wav", "audio/team/sweep.wav", "audio/team/ward.wav",
+			"world/luoyang_bank.png", "world/luoyang_vault.png", "audio/luoyang/ember.wav", "audio/luoyang/stamp.wav", "audio/luoyang/water.wav",
 			"world/wudang_gate.png", "world/wudang_tower.png",
 			"audio/flight33/lift.wav", "audio/flight33/land.wav", "audio/flight33/staff_whoosh.wav", "audio/flight33/tower_air.wav",
 			"audio/wudang32/wick.wav", "audio/wudang32/sleeve.wav", "audio/wudang32/pole.wav",
@@ -46,7 +48,7 @@ func _init() -> void:
 	if typeof(index) != TYPE_DICTIONARY or index.get("schema_version") != 1:
 		quit(1)
 		return
-	for table: String in ["items", "martial_arts", "meridians", "npcs", "maps", "dialogues", "quests", "progression", "first_chapter", "wudang"]:
+	for table: String in ["items", "martial_arts", "meridians", "npcs", "maps", "dialogues", "quests", "progression", "first_chapter", "wudang", "luoyang", "arts", "battles", "lineage"]:
 		var source: String = args[1].path_join(table + ".json")
 		var packed: String = index.get("tables", {}).get(table, "")
 		if not FileAccess.file_exists(packed) or not FileAccess.file_exists(source) or FileAccess.get_file_as_bytes(source) != FileAccess.get_file_as_bytes(packed):

@@ -282,31 +282,25 @@ func _street() -> bool:
 func _fight(workshop: bool) -> bool:
 	var b: Node = main._current_scene
 	var label := "18_cart" if workshop else "10_ferry"
-	if not _check(b._in_battle and not b._auto_enabled and b.chapter_battle == workshop,label+" ready"):
+	var d: Node = b.board
+	if not _check(b._in_battle and not d.auto and b.chapter_battle == workshop,label+" ready"):
 		return false
 	await _shot(label)
 	if watch:
 		await _frames(84)
 	_tap(KEY_R)
-	if not _check(b._auto_enabled,label+" R starts auto"):
+	if not _check(d.auto,label+" R starts auto"):
 		return false
 	await _frames(60)
 	await _shot(label+"_auto")
-	if not (await _wait(func() -> bool: return b._battle_over and b._end_modal.visible,2400,label+" auto battle")):
+	if not await _wait(func() -> bool: return d.phase=="end" and d._time>0.25,2800,label+" auto battle"):
 		return false
-	if not _check(not b._auto_enabled and b._btn_return_town.is_visible_in_tree() and not b._btn_retry.visible,
-			label+" victory "+b._end_text.text):
-		return false
-	if workshop:
-		if not _check(b._fittings == 3 and b._get_unit("cart").alive,"cart survived all repairs"):
-			return false
-	elif not _check(gs.quest_stage == "battle_won","ferry won"):
+	if not _check(not d.auto and d.battle.result=="win" and gs.record_book[d.kind].wins==1,label+" victory"):
 		return false
 	await _shot(label+"_won")
 	if watch:
 		await _frames(158)
-	if not _click(b._btn_return_town,label+" return"):
-		return false
+	_tap(KEY_E)
 	await _frames(4)
 	return _check(gs.chapter.get("stage") == "sign" if workshop else gs.current_map == "qixi_town",label+" settlement")
 
@@ -335,32 +329,25 @@ func _ferry() -> bool:
 	await _shot("09_depart")
 	if not (await _wait(func() -> bool: return dock._in_battle,240,"boat arrival")):
 		return false
-	var d: Node = main._drill
-	if not _check(d.visible and not dock.can_process(),"lesson only at first landing"):
+	var d: Node = dock.board
+	if not _check(d._lesson and d.phase=="ready" and not d.auto,"first hint never blocks"):
 		return false
-	if route == "ledger":
-		_tap(KEY_R)
-		if not _check(d.visible and not dock._auto_enabled,"skip cannot silently set auto"):
+	if route=="rescue":
+		_tap(KEY_D)
+		_tap(KEY_D)
+		_tap(KEY_E)
+		await _frames(19)
+		_tap(KEY_1)
+		if not _check(d.battle.moved and d.battle.at(d.cursor)==2,"manual approach and aim"):
 			return false
-		_tap(KEY_ESCAPE)
-	else:
-		var inputs := [KEY_D,KEY_1,KEY_4,KEY_3,KEY_1]
-		for i in inputs.size():
-			if not (await _wait(func() -> bool: return d.step == i and not d.busy and d.elapsed >= 0.3,390,"drill "+str(i))):
-				return false
-			_tap(inputs[i])
-			if i == 0:
-				_tap(KEY_RIGHT)
-				if not _check(d._marked and not d.busy,"D and right select before commit"):
-					return false
-				await _shot("09_marked")
-				_tap(KEY_E)
-			await _frames(47)
-			await _shot("09_drill"+str(i))
-		if not (await _wait(func() -> bool: return not d.visible,780,"drill finish")):
-			return false
-	if not _check(dock.can_process() and not d.visible and not dock._auto_enabled,"hand control to player"):
-		return false
+		await _shot("09_marked")
+		var hp: int = d.battle.units[2].hp
+		_tap(KEY_E)
+		await _frames(5)
+		_check(d.battle.units[2].hp==hp,"windup leaves hp intact")
+		await _frames(12)
+		_check(d.battle.units[2].hp<hp,"sword hits on contact")
+		await _shot("09_impact")
 	return await _fight(false)
 
 
@@ -599,13 +586,14 @@ func _mountain() -> void:
 	await _read_lines(stage)
 	if not (await _visit(stage,"tower")) or not _check(stage.board != null,"enter battle from actual first chapter"):
 		return
+	var loadout := preload("res://systems/plain_arts.gd").build(gs)
 	for i in 2:
-		var attack: Dictionary = stage.board.model.arts[i+1]
-		_check(attack.id == before.equipped_arts[i] and attack.rank == gs.study_rank(attack.id),"transfer learned ranks")
+		var attack: Dictionary = stage.board.battle.units[0].arts[i]
+		_check(attack.id==loadout.arts[i].id and attack.power==loadout.arts[i].power,"transfer equipment")
 	_tap(KEY_R)
-	if not await _wait(func() -> bool: return stage.board.model.result != "" and stage.board.duration == 0,1800,"tower"):
+	if not await _wait(func() -> bool: return stage.board.phase=="end" and stage.board._time>0.25,2200,"tower"):
 		return
-	if not _check(stage.board.model.result in ["held","chased"],"defend with actual loadout"):
+	if not _check(stage.board.battle.result=="win" and gs.record_book.tower.wins==1,"tower record"):
 		return
 	_tap(KEY_E)
 	await _frames(4)

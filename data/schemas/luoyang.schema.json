@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "lines"
+  ],
+  "properties": {
+    "lines": {
+      "type": "object",
+      "required": [
+        "rescue",
+        "ledger",
+        "ask",
+        "board",
+        "hesitate",
+        "name",
+        "answer",
+        "who",
+        "father",
+        "open",
+        "print",
+        "wood",
+        "doubt",
+        "stranger",
+        "rip",
+        "fire",
+        "shoulder",
+        "help",
+        "choose",
+        "keep",
+        "release",
+        "after",
+        "teacher",
+        "letter",
+        "admit",
+        "where",
+        "hand",
+        "which",
+        "right",
+        "close"
+      ],
+      "maxProperties": 30,
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 12,
+            "pattern": "^[^{}\\n\\r]+$"
+          },
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 38,
+            "pattern": "^[^{}\\n\\r]+$"
+          }
+        ]
+      }
+    }
+  }
+}

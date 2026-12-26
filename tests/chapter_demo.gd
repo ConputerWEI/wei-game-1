@@ -315,7 +315,7 @@ func _play(route: String) -> void:
 	_press(main._hud_bar,"武学")
 	var arts: Node = main._arts_panel
 	arts._art_buttons[2].pressed.emit()
-	check(gs.equipped_arts[0] == "skill_guifan", "equip learned sword")
+	check(gs.loadout[0] == "skill_guifan", "equip learned sword")
 	await _shot("05_arts",120)
 	arts.close()
 	_press(main._hud_bar,"经脉")
@@ -359,7 +359,7 @@ func _play(route: String) -> void:
 	check(gs.save_slot("chapter").ok,"save before choice")
 	var snap: Dictionary = gs.chapter.duplicate(true)
 	gs.reset_new_game()
-	check(gs.load_slot("chapter").ok and gs.chapter == snap and gs.equipped_arts[0] == "skill_guifan" and id in gs.party, "load chapter, skills, ally")
+	check(gs.load_slot("chapter").ok and gs.chapter == snap and gs.loadout[0] == "skill_guifan" and id in gs.party, "load chapter, skills, ally")
 	if failed:
 		return
 	var tactic := "rope" if rescue else "whistle"
@@ -367,87 +367,35 @@ func _play(route: String) -> void:
 	if not check(gs.in_combat() and main._current_scene.chapter_battle,"arena opened"):
 		return
 	var b: Node = main._current_scene
-	check(b._get_unit("ally").sprite_role == id and b._skill_buttons.has("guifan") and not b._skill_buttons.has("boyu"),"selected party and moves")
-	check(b._get_unit("mc_shen").hp == gs.hero_sheet().hp and b._bonuses.posture == 4,"hp and weapon applied")
+	var duel: Node = b.board
+	var units: Array = duel.battle.units
+	check(units[1].id == id and units[0].arts[0].id == "skill_guifan","selected party and moves")
+	check(units[0].hp == gs.hero_sheet().hp and units[0].arts[1].power == 33, "hp and sword applied")
 	check(not gs.equip_art(0,"skill_boyu") and not gs.equip_gear("item_huilan") and not gs.save_slot("chapter").ok, "battle locked")
-	if rescue:
-		var rope: Dictionary = b._get_unit("rope_0")
-		check(b._assist_at(rope,b._get_unit("ally").cell).is_empty() and b._assist_ready,"rope cannot spend companion assist")
-	if not movie:
-		# 在本来就会回档的失败局中摆好边界距离，执行真实出招与同伴判定。
-		var hero_unit: Dictionary = b._get_unit("mc_shen")
-		var helper: Dictionary = b._get_unit("ally")
-		if rescue:
-			var line: Dictionary = b._get_unit("rope_0")
-			hero_unit.cell = Vector2i(5,3)
-			helper.cell = Vector2i(5,4)
-			# 无剑加成时正面拨雨只打掉 22 气血和 15 架势，吊索还在。
-			gs.equipped_arts[0] = "skill_boyu"
-			b._bonuses.posture = 0
-			b._execute_skill_on(hero_unit,line,"boyu")
-			check(line.hp == 1 and line.posture == 3 and line.alive and b._assist_ready,"no assist on damaged rope")
-			gs.equipped_arts[0] = "skill_guifan"
-			b._bonuses.posture = 4
-		else:
-			var captain: Dictionary = b._get_unit("enemy_bearer")
-			hero_unit.cell = Vector2i(7,4)
-			helper.cell = Vector2i(7,6)
-			b._preview_cell(captain.cell)
-			check("过江刀" not in b._hud_stats.text and b._assist_ready,"no river bonus in inn")
-			helper.cell = Vector2i(7,5)
-			b._preview_cell(captain.cell)
-			check("过江刀" in b._hud_stats.text,"Lu previews at two tiles")
-			b._execute_skill_on(hero_unit,captain,"attack")
-			check(not b._assist_ready and captain.hp == 100,"Lu actually follows at two tiles")
-		for tick in 14:
-			if b._battle_over:
-				break
-			b._wait.pressed.emit()
-		check(b._battle_over and b._btn_reload_auto.visible,"deliberate defeat")
-		b._btn_reload_auto.pressed.emit()
-		if not check(gs.chapter == snap and not gs.in_combat(), "tactical checkpoint"):
-			return
-		await _settle()
-		await _path(tactic)
-		b = main._current_scene
 	await _shot("06_battle",100)
-	for turn in 12:
-		if b._battle_over:
+	if not movie:
+		for t in 3000:
+			if duel.phase=="end":
+				break
+			if duel.phase=="ready" and duel._actor==0:
+				_tap(KEY_SPACE)
+			await process_frame
+		check(duel.battle.result=="loss" and gs.record_book.cart.losses==1, "loss recorded once")
+		for tick in 20:
+			await process_frame
+		_tap(KEY_R)
+		check(duel.phase=="ready" and duel.battle.units[0].hp==gs.hero_sheet().hp,"retry restores team")
+	_tap(KEY_R)
+	for tick in 2400:
+		if duel.phase=="end":
 			break
-		var who: String = b._clock.active_unit_id
-		if who == "mc_shen":
-			if rescue and b._get_unit("rope_0").alive:
-				b._on_grid_cell_clicked(Vector2i(6,4))
-				b._skill_buttons.guifan.pressed.emit()
-				b._preview_cell(Vector2i(6,3))
-				await _shot("07_aim",68)
-				b._on_grid_cell_clicked(Vector2i(6,3))
-			elif rescue and b._get_unit("rope_1").alive:
-				b._on_grid_cell_clicked(Vector2i(6,6))
-				b._skill_buttons.koumen.pressed.emit()
-				b._on_grid_cell_clicked(Vector2i(7,6))
-			elif not rescue and b._get_unit("enemy_bearer").alive:
-				b._on_grid_cell_clicked(Vector2i(7,4))
-				b._skill_buttons.koumen.pressed.emit()
-				b._preview_cell(Vector2i(8,4))
-				await _shot("07_aim",64)
-				b._on_grid_cell_clicked(Vector2i(8,4))
-			else:
-				b._wait.pressed.emit()
-		else:
-			b._wait.pressed.emit()
-		await _shot("08_turn%d"%turn,34)
-	for tick in 45:
 		await process_frame
-	if not check(b._battle_over and b._btn_return_town.visible, "battle won "+b._hud_log.text):
+	if not check(duel.battle.result=="win" and gs.record_book.cart.wins==1,"cart victory"):
 		return
-	for frame: int in 150:
-		if b._end_modal.visible:
-			break
-		await process_frame
-	check(b._end_modal.visible and b._shown_pins == 3 and not b._telegraph_line.visible, "victory after final hammer without crossbow line")
 	await _shot("09_win",78)
-	b._btn_return_town.pressed.emit()
+	for tick in 15:
+		await process_frame
+	_tap(KEY_E)
 	await _settle()
 	await _shot("10_choice",116)
 	if not check(gs.chapter.stage == "sign" and gs.chapter.identity == "", "fast forward stops before signature"):

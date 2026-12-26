@@ -327,7 +327,7 @@ func _preview_execution_consistency() -> void:
 	_hover(_screen_of(hook.cell))
 	await process_frame
 	var preview_push: String = str(battle._hud_stats.text)
-	_check("拨雨 · 可出手" in preview_push, "boyu preview shows castable: " + preview_push)
+	_check("基础剑法 · 可出手" in preview_push, "boyu preview shows castable: " + preview_push)
 	_check(("预计伤害 %d，削架 %d" % [expected_boyu.damage, expected_boyu.posture_loss]) in preview_push, "boyu preview matches Combat.strike: " + preview_push)
 	_check("击退后超出追击范围" in preview_push and "＋过江刀" not in preview_push, "boyu preview warns knockback leaves Lu assist range: " + preview_push)
 

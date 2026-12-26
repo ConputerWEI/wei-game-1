@@ -17,7 +17,7 @@ def test_runtime_copy(tmp_path, source):
     index = sync(source, target)
     assert set(index['tables']) == set(TABLES) == {
         'martial_arts', 'meridians', 'items', 'npcs', 'maps', 'dialogues', 'quests',
-        'progression', 'first_chapter', 'wudang',
+        'progression', 'first_chapter', 'wudang', 'luoyang', 'arts', 'lineage', 'battles',
     }
     for name, uri in index['tables'].items():
         assert uri == f'res://generated/data/{name}.json'
@@ -29,6 +29,12 @@ def test_runtime_copy(tmp_path, source):
 
 
 @pytest.mark.parametrize('table,keys,new', [
+    ('battles', ('encounters', 'sect', 0, 'cell'), [4, 4]),
+    ('battles', ('encounters', 'sect', 1, 'cell'), [15, 7]),
+    ('battles', ('encounters', 'sect', 1, 'unit'), 'mistyped'),
+    ('arts', ('outer', 1, 'grade'), '珍稀'),
+    ('arts', ('pairs', 0, 'partner'), 'skill_missing'),
+    ('lineage', ('太极拳',), ''),
     ('martial_arts', ('skill_boyu', 'damage'), -1),
     ('meridians', (1, 'requires'), 'mer_atk_2'),
     ('meridians', (0, 'bonus'), {'hp': 5}),
@@ -56,6 +62,8 @@ def test_runtime_copy(tmp_path, source):
     ('progression', ('rewards', 'swallow', 'arts', 0), 'skill_missing'),
     ('progression', ('rewards', 'start', 'arts', 1), 'skill_boyu'),
     ('progression', ('rewards', 'q_spear_turnin', 'items'), []),
+    ('progression', ('teaching_gear', 'skill_xudengzhen'), 'item_cuff'),
+    ('progression', ('teaching_gear', 'skill_xudengzhen'), 'item_wax_spear'),
     ('progression', ('gear', 'item_huilan', 'id'), 'item_cuff'),
     ('progression', ('gear', 'item_cuff', 'name'), '错名护腕'),
     ('progression', ('gear', 'item_saddle', 'slot'), 'mount'),
@@ -201,3 +209,23 @@ def test_chapter_actions_and_rewards():
     assert 'skill_guifan' in rewards['e04_ambush_jade']['arts']
     assert 'skill_zhiyan' in rewards['swallow']['arts']
     assert 'skill_zheyan' in rewards['chapter']['arts']
+
+
+def test_martial_catalog_matches_rewards():
+    tables = validate()
+    arts, lessons = tables['arts'], tables['lineage']
+    rows = [row for key in ('outer', 'inner', 'light') for row in arts[key]]
+    assert len(rows) == len({row['id'] for row in rows})
+    assert set(lessons) <= {row['name'] for row in rows if row['unlock'] == 'learned'}
+    outer = {row['id']: row for row in arts['outer']}
+    for pair in arts['pairs']:
+        assert {pair['partner'], pair['action']} <= outer.keys()
+        assert pair['partner'] != pair['action']
+    rules = tables['progression']
+    for skill, item in rules['teaching_gear'].items():
+        assert arts['weapons'][item]['type'] == outer[skill]['type']
+        assert arts['weapons'][item]['power'] == rules['gear'][item]['bonus']['power']
+    for item, weapon in arts['weapons'].items():
+        gear = rules['gear'][item]
+        assert gear['slot'] == 'weapon' and gear['name'] == weapon['name']
+        assert str(weapon['power']) in gear['desc']

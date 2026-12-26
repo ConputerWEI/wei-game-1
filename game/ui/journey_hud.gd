@@ -97,7 +97,7 @@ func _layout() -> void:
 	_bar.position = Vector2(size.x-568,18.0)
 	_map.position = Vector2(size.x-341,size.y-213)
 	coach.position = Vector2(size.x-265,139)
-	_tracker.size.y = 158 if GameState.current_map in ["posthouse","wudang"] else 129
+	_tracker.size.y = 158 if GameState.current_map in ["posthouse","wudang","luoyang"] else 129
 	_tracker.queue_redraw()
 
 
@@ -105,12 +105,14 @@ func refresh(scene: Node) -> void:
 	var previous := _row
 	var old_place := _place
 	_home = GameState.current_map == "qixi_town"
-	_town = scene if _home and is_instance_valid(scene) and "_interactables" in scene else null
+	_town = scene if _home and is_instance_valid(scene) and "_interactables" in scene and "player_body" in scene else null
 	_place = "青溪镇" if _home else "雁回渡"
 	if GameState.current_map == "posthouse" and not GameState.in_combat():
 		_place = "三汊驿  ·  " + str(GameState.chapter_view().get("place","驿馆"))
 	elif GameState.current_map == "wudang":
 		_place = Guide.wudang_place()
+	elif GameState.current_map == "luoyang":
+		_place = "洛阳票号"
 	_map.visible = _home
 	coach.visible = "item_road" in GameState.inventory and GameState.current_map in ["qixi_town","posthouse"]
 	coach.text = "快行 · 三汊驿" if _home else "快行 · 青溪"
@@ -131,7 +133,7 @@ func refresh(scene: Node) -> void:
 				_target = entry.node
 	_pin.visible = is_instance_valid(_target)
 	if previous != _row or old_place != _place:
-		_tracker.size.y = 158 if GameState.current_map in ["posthouse","wudang"] else 129
+		_tracker.size.y = 158 if GameState.current_map in ["posthouse","wudang","luoyang"] else 129
 		_tracker.queue_redraw()
 	if _home:
 		_last = Vector3.INF
@@ -207,7 +209,7 @@ func _draw_tracker() -> void:
 	Ink.rule(b,Vector2(99,68),285,Color("#f3d69799"))
 	Ink.write(b,Vector2(text_end+7,52),"〔J〕",19,Color.WHITE if b.is_hovered() else Color("#cfbc97"),-1,true,3)
 	Ink.write(b,Vector2(101,103),_row.goal,25,Color("#fff6e1"),-1,true,4)
-	if GameState.current_map in ["posthouse","wudang"]:
+	if GameState.current_map in ["posthouse","wudang","luoyang"]:
 		Ink.wash(b,Rect2(-15,113,376,44),Color("#1a1712b6"),true)
 		Ink.write(b,Vector2(50,142),_row.note if _row.progress.is_empty() else _row.progress,22,Ink.GOLD,-1,true,3)
 
@@ -376,12 +378,12 @@ func prime_pages(c: Control) -> void:
 		c.draw_string(label.get_theme_font("font"),Vector2(0,149),label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size"))
 	Ink.write(c,Vector2.ZERO,"合卷 Esc 追踪中",26)
 	Ink.write(c,Vector2.ZERO,"主支",28)
-	Ink.write(c,Vector2.ZERO,"武当山门 三汊驿 青溪镇 雁回渡",40)
+	Ink.write(c,Vector2.ZERO,"武当山门 三汊驿 青溪镇 雁回渡 洛阳票号",40)
 	for entry in _entries:
 		Ink.write(c,Vector2.ZERO,entry.title,33)
 		Ink.write(c,Vector2.ZERO,entry.goal,27,Ink.GOLD,-1,true)
 		Ink.write(c,Vector2.ZERO,entry.note,23,Ink.GOLD,-1,true)
-	Ink.write(c,Vector2.ZERO,"上钟楼时 气血上限多 16 点 守钟每拨多一手 首拨 后两拨各 截信 余 0123456789 。 ，",25,Ink.GOLD,-1,true)
+	Ink.write(c,Vector2.ZERO,"上钟楼时 点青格走位 选好武功后点对手出招 轻功已算入步数 0123456789 。 ，",25,Ink.GOLD,-1,true)
 
 
 func _draw_entry(b: Button, index: int) -> void:

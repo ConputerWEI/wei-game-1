@@ -7,7 +7,7 @@ from jsonschema import Draft202012Validator, ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ('martial_arts', 'meridians', 'items', 'npcs', 'maps', 'dialogues', 'quests',
-          'progression', 'first_chapter', 'wudang')
+          'progression', 'first_chapter', 'wudang', 'luoyang', 'arts', 'lineage', 'battles')
 
 
 def require(cond, message):
@@ -52,11 +52,37 @@ def validate(src=ROOT / 'data'):
             Draft202012Validator(schema).validate(value)
         except ValidationError as e:
             raise ValueError(f'{name}{e.json_path}: {e.message}') from e
-        if isinstance(value, dict):
+        if isinstance(value, dict) and name not in ('lineage', 'arts', 'battles'):
             for key, row in value.items():
                 require((name == "wudang" and key == "tactics") or key == row.get('id', key), f'{name}.{key}: id does not match key')
         tables[name] = value
 
+    arts, battles = tables['arts'], tables['battles']
+    moves = {entry['id'] for entry in arts['outer']}
+    rows = [row for group in ('outer', 'inner', 'light') for row in arts[group]]
+    require(len(rows) == len({row['id'] for row in rows}), 'duplicate martial id')
+    require(set(tables['lineage']) <= {r['name'] for r in rows if r['unlock'] == 'learned'},
+            'unknown lineage skill')
+    for link in arts['pairs']:
+        require({link['action'], link['partner']} <= moves and link['action'] != link['partner'],
+                'invalid martial pair')
+    require(set(arts['records']) == set(battles['encounters']), 'missing battle record')
+    for battle, units in battles['encounters'].items():
+        occupied = {tuple(battles['hero']['cell'])}
+        require(any(u['side'] == 1 for u in units), f'{battle}: no opponent')
+        for unit in units:
+            cell = tuple(unit['cell'])
+            require(cell not in occupied, f'{battle}: occupied starting cell')
+            occupied.add(cell)
+            if unit['unit'] == 'companion':
+                require(unit['side'] == 0, f'{battle}: companion on wrong side')
+            else:
+                require(unit['unit'] in battles['fighters'], f'{battle}: unknown fighter')
+
+    for name, pair in tables['luoyang']['lines'].items():
+        require(all(part.strip() for part in pair), f'luoyang.lines.{name}: blank text')
+    for a, b in [('keep', 'release'), ('rescue', 'ledger')]:
+        require(tables['luoyang']['lines'][a][1] != tables['luoyang']['lines'][b][1], 'luoyang: repeated branch')
     _validate_wudang(tables['wudang']['lines'])
     for group in ('bridge','assembly'):
         for key, pair in tables['wudang'][group].items():
@@ -78,10 +104,15 @@ def validate(src=ROOT / 'data'):
             ref('items', item, key)
         for art in reward['arts']:
             ref('martial_arts', art, key)
+    teaching = rules['teaching_gear']
+    require(len(set(teaching.values())) == len(teaching), 'duplicate teaching weapon')
+    for skill, item in teaching.items():
+        ref('martial_arts', skill, 'teaching_gear')
+        require(rules['gear'].get(item, {}).get('slot') == 'weapon', 'invalid teaching weapon')
     for key, piece in rules['gear'].items():
         ref('items', key, 'gear')
         require(piece['id'] == key and piece['name'] == tables['items'][key]['name'], 'gear id or name mismatch')
-        require(any(key in r['items'] for r in rules['rewards'].values()), 'unobtainable equipment')
+        require(key in teaching.values() or any(key in r['items'] for r in rules['rewards'].values()), 'unobtainable equipment')
     for key, page in tables['first_chapter'].items():
         if key in ('tables', 'kitchen', 'child', 'hidden', 'guarantor', 'end_rescue', 'end_ledger'):
             require('record' in page, f'missing journal record at {key}')

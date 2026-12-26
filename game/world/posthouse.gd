@@ -183,7 +183,7 @@ func _build_panel() -> void:
 	_body.add_theme_constant_override("line_spacing", 4)
 	# 选项绢底与按钮分层，切换焦点不重绘整个驿馆。
 	_link(_practice,Rect2(1393,655,423,62),_ask_practice)
-	_practice.text = "T　随桑禾试招　·　可略过"
+	_practice.text = "T　查看与搭配武学"
 	_link(_next, Rect2(1490,985,330,62), _advance.bind(false))
 	_link(_pause, Rect2(905,985,246,62), _toggle_pause)
 	_link(_skip, Rect2(1170,985,300,62), _advance.bind(true))

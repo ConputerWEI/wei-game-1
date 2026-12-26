@@ -90,8 +90,5 @@ func _paint_route(b: Button,i: int) -> void:
 	if on:
 		Ink.diamond(b,Vector2(38,62),7,Ink.GOLD,Ink.SILK)
 	Ink.write(b,Vector2(27,53),"逆流守渡  ·  护阿九上船" if i == 0 else "顺流截账  ·  追上黑篷船",34,Ink.SILK,504)
-	var clue: bool = GameState.flags.umbrella_clue
-	var detail := "与苏晚晴护住阿九，撑过四声梆响" if i == 0 else "与陆铮合击，四声梆响前破敌架势"
-	if clue:
-		detail = "苏晚晴随行，秦婆挑篷挡下首箭" if i == 0 else "陆铮随行，秦婆勾绳牵制押匣人"
+	var detail := "苏晚晴随行，以针法迎敌" if i == 0 else "陆铮随行，刀枪开路"
 	Ink.write(b,Vector2(28,93),detail,24,Ink.GOLD,505,true)

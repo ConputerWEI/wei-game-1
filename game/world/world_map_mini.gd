@@ -6,21 +6,24 @@ signal wudang_requested()
 const Ink := preload("res://ui/ink.gd")
 const Scroll := preload("res://ui/scroll.gd")
 const Road := preload("res://world/road_walk.gd")
+const Boat := preload("res://world/night_boat.gd")
 const Street := preload("res://world/qixi_street.gd")
 const SCENERY := preload("res://world/riverlands.png")
 const DESIGN := Vector2(1920,1080)
-enum Site { TOWN, FERRY, POST, REED, WICK, BELL, WUDANG }
-const ORIGINS := {"qixi_town":Site.TOWN,"qixi_bamboo":Site.FERRY,"posthouse":Site.POST,"wudang":Site.WUDANG}
+enum Site { TOWN, FERRY, POST, REED, WICK, BELL, WUDANG, LUOYANG }
+const ORIGINS := {"qixi_town":Site.TOWN,"qixi_bamboo":Site.FERRY,"posthouse":Site.POST,
+	"wudang":Site.WUDANG,"luoyang":Site.LUOYANG}
 const EVENTS := ["reed","wick","bell"]
-const LABELS := ["青溪镇","雁回渡","三汊驿","芦花汀","留灯祠","听钟岭","武当山"]
+const LABELS := ["青溪镇","雁回渡","三汊驿","芦花汀","留灯祠","听钟岭","武当山","洛阳"]
 const SIGNS := [
 	Vector2(509,793),Vector2(1399,754),Vector2(1225,136),
-	Vector2(170,423),Vector2(828,350),Vector2(350,39),Vector2(743,40)
+	Vector2(170,423),Vector2(828,350),Vector2(350,39),Vector2(743,40),Vector2(1524,146)
 ]
 # 点建筑走到门口，点城名则直达。只圈院墙或屋身，给道路留出落脚点。
 const LANDMARKS := [
 	Rect2(345,582,339,162),Rect2(1282,562,160,84),Rect2(1088,208,264,96),
-	Rect2(111,486,123,66),Rect2(788,389,86,80),Rect2(265,79,166,107),Rect2(689,77,112,105)
+	Rect2(111,486,123,66),Rect2(788,389,86,80),Rect2(265,79,166,107),Rect2(689,77,112,105),
+	Rect2(1433,193,224,158)
 ]
 const REACH := 54.0
 const GOLD := Color("#ffdb86")
@@ -41,6 +44,7 @@ var _first_dot := 0
 var _route_start := 0.0
 var _pass_open := false
 var _bridge_open := false
+var _river_open := false
 var _travel := Control.new()
 var _traveller_feet := PackedVector2Array()
 var _order: Array[int] = []
@@ -115,12 +119,14 @@ func unfold(from_map: String, track: String) -> void:
 	_notice_time = 0.0
 	_notice = ""
 	var unlocked := bool(GameState.chapter.get("finished",false))
-	var bridge: bool = unlocked and GameState.wudang.get("stage","") == "end" and GameState.wudang.get("verdict","") == "conceal"
-	if unlocked != _pass_open or bridge != _bridge_open:
+	var river: bool = unlocked and GameState.wudang.get("stage","") == "end"
+	var bridge: bool = river and GameState.wudang.get("verdict","") == "conceal"
+	if unlocked != _pass_open or bridge != _bridge_open or river != _river_open:
 		_pass_open = unlocked
 		_bridge_open = bridge
+		_river_open = river
 		_terrain.queue_redraw()
-	_walk.reset(ORIGINS.get(origin,Site.TOWN),_pass_open,_bridge_open)
+	_walk.reset(ORIGINS.get(origin,Site.TOWN),_pass_open,_bridge_open,_river_open)
 	_waymarks.hide()
 	set_input_locked(false)
 	refresh_from_state()
@@ -186,10 +192,13 @@ func _visit(id: int) -> void:
 		Site.FERRY: EventBus.scene_change_requested.emit("qixi_bamboo","entry")
 		Site.POST: GameState.enter_posthouse()
 		Site.WUDANG: wudang_requested.emit()
+		Site.LUOYANG:
+			if not GameState.enter_luoyang():
+				_hint("暂时无法进入洛阳票号")
 
 
 func _destination(id: int) -> bool:
-	return id < Site.REED or id == Site.WUDANG
+	return id < Site.REED or id in [Site.WUDANG,Site.LUOYANG]
 
 
 func _reason(id: int) -> String:
@@ -200,9 +209,12 @@ func _reason(id: int) -> String:
 		Site.POST:
 			if GameState.quest_stage != "reported":
 				return "渡口事了，回青溪镇交差后再去"
-		Site.BELL:
+		Site.BELL,Site.WUDANG:
 			if not GameState.chapter.get("finished",false):
 				return "山门未开，三汊驿结案后再来"
+		Site.LUOYANG:
+			if not _river_open:
+				return "武当结案后，雁回渡有船去洛阳"
 	return ""
 
 
@@ -294,7 +306,7 @@ func _paint_insight() -> void:
 	Ink.rule(c,Vector2(21,4),c.size.x-21,GOLD)
 	Ink.diamond(c,Vector2(27,36),10,Ink.CINNABAR,GOLD)
 	Ink.write(c,Vector2(51,47),_insight_text,29,GOLD)
-	var keys := "K  翻阅行路心得" + ("　　 F5  快存" if _offer_save else "")
+	var keys := "K  查看武学" + ("　　 F5  快存" if _offer_save else "")
 	Ink.write(c,Vector2(51,85),keys,24,Ink.SILK,-1,true)
 
 
@@ -367,6 +379,15 @@ func _itinerary() -> String:
 					if not GameState.wudang.is_empty():
 						return "回武当山，继续查访"
 					return "过三汊驿石桥，向西北上武当山" if GameState.road_memories.has("bell") else "上武当山，或先去西北听钟岭查探"
+				if GameState.luoyang.get("stage") != "end":
+					_suggested = Site.LUOYANG
+					var goal := "从雁回渡乘船东行，去洛阳票号" if GameState.luoyang.is_empty() else "回洛阳票号，续查领条"
+					if origin == "wudang":
+						goal += "　·　西边一高一低两盏灯通听钟岭" if _bridge_open else "　·　武当后山已封"
+					return goal
+				if GameState.road_memories.has("bell"):
+					_suggested = Site.TOWN
+					return "洛阳案已结，可回青溪访友，或重游各地"
 				_suggested = Site.BELL
 				if _bridge_open:
 					return "顾守拙的灯一高一低，沿后山栈桥往西直抵听钟岭"
@@ -381,6 +402,8 @@ func refresh_from_state() -> void:
 	_sites[Site.POST].text = "第一章 · 三汊驿" if GameState.chapter.is_empty() else "回到三汊驿"
 	_signs[Site.WUDANG].visible = _pass_open
 	_signs[Site.WUDANG].text = "第二章 · 武当山" if GameState.wudang.is_empty() else "回到武当山"
+	_signs[Site.LUOYANG].visible = _river_open
+	_signs[Site.LUOYANG].text = "第三章 · 洛阳" if GameState.luoyang.is_empty() else "回到洛阳"
 	_btn_departure.disabled = not GameState.flags.get("departure_unlocked",false)
 	_btn_departure.visible = not _btn_departure.disabled and not _ending_panel.visible
 	_reload.visible = GameState.chapter.is_empty()
@@ -402,7 +425,7 @@ func _build_ui() -> void:
 		var b := Button.new()
 		Ink.bare(b)
 		b.text = LABELS[i]
-		b.size = Vector2([194,348,308,163,163,163,308][i],64 if _destination(i) else 52)
+		b.size = Vector2([194,348,308,163,163,163,308,260][i],64 if _destination(i) else 52)
 		b.position = (SIGNS[i]*Road.SCALE-b.size*0.5).round()
 		if _destination(i):
 			b.pressed.connect(_visit.bind(i))
@@ -487,8 +510,52 @@ func _paint_terrain() -> void:
 	_terrain.draw_multiline(light,Color("#fff3beb0"),2)
 	if _bridge_open:
 		_paint_bridge()
+	if _river_open:
+		_paint_bank()
 	var gate := Rect2(Vector2(689,77)*Road.SCALE,Vector2(112,108)*Road.SCALE)
 	_terrain.draw_texture_rect_region(Street.GARDEN,gate,Street.GARDEN_RECTS[Street.GATE])
+
+
+func _paint_bank() -> void:
+	# 东岸票号和栈埠。用原画坐标排屋檐、两侧货栈和下船的石阶。
+	var c := _terrain
+	c.draw_set_transform(Vector2.ZERO,0,Road.SCALE)
+	var rim := PackedVector2Array([Vector2(1435,339),Vector2(1548,371),Vector2(1632,371),Vector2(1658,339)])
+	c.draw_polyline(rim,Color("#0c403d95"),19,true)
+	c.draw_multiline(PackedVector2Array([Vector2(1464,350),Vector2(1493,353),
+			Vector2(1509,365),Vector2(1552,368),Vector2(1546,375),Vector2(1577,375),
+			Vector2(1572,370),Vector2(1626,370),Vector2(1611,381),Vector2(1632,381)]),Color("#abecd9"),2)
+	c.draw_texture_rect_region(Street.GARDEN,Rect2(1418,260,138,98),Street.GARDEN_RECTS[Street.ROCK])
+	c.draw_colored_polygon(PackedVector2Array([Vector2(1432,279),Vector2(1658,279),
+			Vector2(1658,344),Vector2(1630,364),Vector2(1547,364),Vector2(1432,337)]),Color("#534136"))
+	c.draw_colored_polygon(PackedVector2Array([Vector2(1432,279),Vector2(1658,279),
+			Vector2(1658,331),Vector2(1625,352),Vector2(1547,352),Vector2(1432,325)]),Color("#ebce98"))
+	# 台面错缝石砖，边角让岩石和水草盖住。
+	for row in 7:
+		var y := 300+row*7
+		for x in range(1472+row*12,1618,18):
+			var light := (x+row*3)%5
+			c.draw_rect(Rect2(x,y,17,6),Color("#e1b785") if light < 3 else Color("#fee1b7"))
+			c.draw_line(Vector2(x,y),Vector2(x+16,y),Color("#b4896b"),1)
+	for i in 7:
+		var x := 1445+i*15
+		var y := 329+i*3
+		c.draw_line(Vector2(x,y),Vector2(x,y+8),Color("#ab8266"),12)
+		c.draw_line(Vector2(x-6,y-1),Vector2(x+6,y+2),Color("#ffecbd"),2)
+	for i in 5:
+		var y := 346+i*5
+		c.draw_rect(Rect2(1548-i,y,76+i*2,4),Color("#b79373"))
+		c.draw_rect(Rect2(1548-i,y,76+i*2,2),Color("#fae6be"))
+		c.draw_line(Vector2(1567+i%2*19,y),Vector2(1567+i%2*19,y+4),Color("#725548"),1)
+	c.draw_texture_rect_region(Street.GARDEN,Rect2(1478,324,67,42),Street.GARDEN_RECTS[Street.ROCK])
+	c.draw_texture_rect_region(Street.GARDEN,Rect2(1626,321,49,43),Street.GARDEN_RECTS[Street.ROCK])
+	c.draw_texture_rect_region(Street.GARDEN,Rect2(1545,200,115,108),Street.GARDEN_RECTS[Street.WILLOW])
+	c.draw_texture_rect_region(Street.SHOPS,Rect2(1452,186,168,115),Street.SHOP_RECTS[0])
+	c.draw_texture_rect_region(Street.SHOPS,Rect2(1423,253,122,67),Street.SHOP_RECTS[1])
+	c.draw_texture_rect_region(Street.SHOPS,Rect2(1553,261,110,61),Street.SHOP_RECTS[1])
+	c.draw_texture_rect_region(Street.GARDEN,Rect2(1447,300,54,39),Street.GARDEN_RECTS[Street.CART])
+	c.draw_texture_rect_region(Street.GARDEN,Rect2(1596,310,56,37),Street.GARDEN_RECTS[Street.FENCE])
+	c.draw_set_transform(Vector2.ZERO)
 
 
 func _paint_bridge() -> void:
@@ -653,6 +720,9 @@ func _site_seal(c: Control, at: Vector2, id: int, warm: bool) -> void:
 			c.draw_polyline(PackedVector2Array([Vector2(-11,6),Vector2(-4,-7),Vector2(3,6)]),paper,3)
 			c.draw_polyline(PackedVector2Array([Vector2(0,0),Vector2(5,-7),Vector2(11,6)]),paper,3)
 			c.draw_line(Vector2(-9,8),Vector2(10,8),paper,2)
+		Site.LUOYANG:
+			c.draw_arc(Vector2.ZERO,10,0,TAU,22,paper,2.5,true)
+			c.draw_rect(Rect2(-4,-4,8,8),paper,false,2)
 		_:
 			c.draw_polyline(PackedVector2Array([Vector2(-11,-2),Vector2(0,-9),Vector2(11,-2)]),paper,3)
 			c.draw_line(Vector2(-10,0),Vector2(10,0),paper,2)
@@ -727,19 +797,31 @@ func _by_depth(a: int, b: int) -> bool:
 func _paint_travel() -> void:
 	var c := _travel
 	var front := _walk.feet.round()
+	var aboard := _walk.afloat(_walk.feet)
 	if _order.size() != GameState.party.size():
 		_order.clear()
 		_traveller_feet.resize(GameState.party.size())
 		for i: int in GameState.party.size():
 			_order.append(i)
+	var facing := -1 if _walk.bearing.x < 0.0 else 1
+	if aboard:
+		c.draw_set_transform(front+Vector2(0,12),0,Vector2(facing*0.23,0.23))
+		Boat.draw_boat(c,Vector2.ZERO,_air_time)
+		c.draw_set_transform(Vector2.ZERO)
 	for i: int in GameState.party.size():
-		_traveller_feet[i] = _walk.follower(i)
+		var foot := _walk.follower(i)
+		if aboard:
+			foot = front + Vector2(facing*(39-33*i),-3-i*3)
+		elif _walk.afloat(foot):
+			# 靠岸后一同下船，不让还在跟随旧脚印的同伴踩进水里。
+			foot = Road.stop(Site.LUOYANG) - Vector2(i*53,i*3) if front.y < 500 else Vector2(1379+i*15,662+i*5)*Road.SCALE
+		_traveller_feet[i] = foot
 	if _order.size() > 1:
 		_order.sort_custom(_by_depth)
 	for i: int in _order:
-		_traveller(i)
+		_traveller(i,aboard)
 	# 金色路引只占头顶一小角，组队时仍能认清领队。
-	var tip := front-Vector2(0,96)
+	var tip := front+Vector2(facing*39,-69) if aboard else front-Vector2(0,96)
 	c.draw_colored_polygon(PackedVector2Array([tip+Vector2(-13,-3),tip,tip+Vector2(13,-3),tip+Vector2(0,15)]),Ink.BLACK)
 	c.draw_colored_polygon(PackedVector2Array([tip+Vector2(-9,0),tip+Vector2(0,2),tip+Vector2(9,0),tip+Vector2(0,11)]),GOLD)
 	_pointer = Rect2()
@@ -762,10 +844,12 @@ func _paint_travel() -> void:
 		Ink.write(c,p+Vector2(0,32),line,25,Ink.SILK,width,true,4)
 
 
-func _traveller(index: int) -> void:
+func _traveller(index: int, aboard: bool) -> void:
 	var at := _traveller_feet[index].round()
 	var heading := _walk.bearing
-	if index > 0:
+	if aboard:
+		heading = Vector2.LEFT if heading.x < 0.0 else Vector2.RIGHT
+	elif index > 0:
 		heading = at.direction_to(_walk.follower(index-0.3))
 	var c := _travel
 	var role: String = GameState.party[index]
@@ -777,22 +861,25 @@ func _traveller(index: int) -> void:
 	var step := posmod(floori(_walk.distance/15.0)-index*2,Hd2dActor.STEPS)
 	var columns := 8
 	if index == 0:
-		if _walk.moving:
+		if _walk.moving and not aboard:
 			frame = Hd2dActor.RUN_SIDE if side else (Hd2dActor.RUN_AWAY if heading.y < 0 else Hd2dActor.RUN_FRONT)
 			frame += step
 		else:
 			frame = Hd2dActor.STAND_SIDE if side else (Hd2dActor.STAND_BACK if heading.y < 0 else frame)
-	elif _walk.moving and Hd2dActor.HEMS.has(frame):
+	elif _walk.moving and not aboard and Hd2dActor.HEMS.has(frame):
 		var gait := Hd2dActor._gait(frame)
 		if gait:
 			columns = Hd2dActor.STEPS
 			sheet = gait
 			frame = step if side else columns+step
-	c.draw_set_transform(at,0,Vector2(1.0,0.28))
-	c.draw_circle(Vector2.ZERO,27,Color("#140e0c82"))
-	if index == 0:
-		c.draw_arc(Vector2.ZERO,28,0,TAU,36,GOLD,3,true)
+	if not aboard:
+		c.draw_set_transform(at,0,Vector2(1.0,0.28))
+		c.draw_circle(Vector2.ZERO,27,Color("#140e0c82"))
+		if index == 0:
+			c.draw_arc(Vector2.ZERO,28,0,TAU,36,GOLD,3,true)
 	var scale_factor := 1.05 if index == 0 else 0.96
+	if aboard:
+		scale_factor *= 0.68
 	c.draw_set_transform(at,0,Vector2(-1 if heading.x < 0 else 1,1)*scale_factor)
 	var source := Rect2((frame%columns)*128,floori(float(frame)/columns)*80,128,80)
 	c.draw_texture_rect_region(sheet,Rect2(-64,-76,128,80),source)

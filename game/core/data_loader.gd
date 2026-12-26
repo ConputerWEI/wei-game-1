@@ -1,6 +1,6 @@
 extends Node
 
-## 十张表整批加载。缺表或损坏时回退到内置序章，未加载的章节不可进入。
+## 十一张表整批加载。缺表或损坏时回退到内置序章，未加载的章节不可进入。
 
 const GENERATED_INDEX_PATH: String = "res://generated/data/index.json"
 const WUDANG_LINES := [
@@ -25,6 +25,7 @@ var maps: Dictionary = {}
 var items: Dictionary = {}
 var progression: Dictionary = {}
 var first_chapter: Dictionary = {}
+var luoyang: Dictionary = {}
 var wudang: Dictionary = {"lines": {}, "battle": {}}
 
 
@@ -51,12 +52,16 @@ func _try_load_generated(index_path: String) -> bool:
 		return false
 	# 一次性替换，避免混用旧数据和本次导表结果。
 	var batch: Dictionary = {}
-	for key: String in ["martial_arts", "npcs", "dialogues", "quests", "maps", "items", "meridians", "progression", "first_chapter", "wudang"]:
+	for key: String in ["martial_arts", "npcs", "dialogues", "quests", "maps", "items", "meridians", "progression", "first_chapter", "wudang", "luoyang"]:
 		if not tables.has(key):
 			return false
 		var raw: Variant = _load_json_file(_normalize_table_path(str(tables[key])))
 		if key == "meridians":
 			batch[key] = _coerce_dict_array(raw)
+		elif key == "luoyang":
+			if not raw is Dictionary or not _pairs(raw.get("lines"), ["rescue", "ledger", "ask", "board", "hesitate", "name", "answer", "who", "father", "open", "print", "wood", "doubt", "stranger", "rip", "fire", "shoulder", "help", "choose", "keep", "release", "after", "teacher", "letter", "admit", "where", "hand", "which", "right", "close"]):
+				return false
+			batch[key] = raw.lines
 		elif key == "wudang":
 			batch[key] = _coerce_wudang(raw)
 		else:
@@ -71,6 +76,7 @@ func _try_load_generated(index_path: String) -> bool:
 	items = batch.items
 	progression = batch.progression
 	first_chapter = batch.first_chapter
+	luoyang = batch.luoyang
 	wudang = batch.wudang
 	meridians = batch.meridians
 	return true
@@ -212,6 +218,7 @@ func get_npc_name(npc_id: String, player_name: String = "沈清尘") -> String:
 
 
 func _init_fallback_data() -> void:
+	luoyang = {}
 	wudang = {"lines": {}, "battle": {}}
 	progression = {}
 	first_chapter = {}
@@ -221,27 +228,27 @@ func _init_fallback_data() -> void:
 	martial_arts = {
 		"assist_yinzhen": {"id": "assist_yinzhen", "name": "银针破隙", "category": "奇门", "posture": 10, "damage": 10, "range": 3, "push": 0, "desc": "守渡时，主角击中敌人，苏晚晴可在三格内追针一次。"},
 		"assist_guojiang": {"id": "assist_guojiang", "name": "过江刀", "category": "刀法", "posture": 10, "damage": 12, "range": 2, "push": 0, "desc": "截账时，主角击中敌人，陆铮可在两格内追刀一次，过河后多一格。"},
-		"skill_boyu": {"id": "skill_boyu", "name": "拨雨", "category": "剑法", "posture": 15, "damage": 22, "range": 1, "push": 1, "desc": "青溪剑式，轻挑雨幕，可击退邻格敌人 1 格。"},
+		"skill_boyu": {"id": "skill_boyu", "name": "基础剑法", "category": "剑法", "posture": 15, "damage": 22, "range": 1, "push": 1, "desc": "起手剑式，两格内可出手。"},
 		"skill_fenxi": {"id": "skill_fenxi", "name": "分溪", "category": "剑法", "posture": 20, "damage": 28, "range": 2, "push": 0, "desc": "直刺穿流，兼顾破防与直线压制。"},
-		"skill_guifan": {"id": "skill_guifan", "name": "归帆", "category": "剑法", "posture": 24, "damage": 34, "range": 1, "push": 0, "desc": "回身收剑势，侧击背击增益显著。"},
+		"skill_guifan": {"id": "skill_guifan", "name": "武当绵掌", "category": "剑法", "posture": 24, "damage": 34, "range": 1, "push": 0, "desc": "贴身运掌，击中时给自己回血。"},
 		"skill_jieliu": {"id": "skill_jieliu", "name": "截流", "category": "刀法", "posture": 22, "damage": 28, "range": 1, "push": 0, "desc": "陆铮常用刀式，斩断敌方前冲势头。"},
 		"skill_yanluo": {"id": "skill_yanluo", "name": "雁落", "category": "刀法", "posture": 26, "damage": 36, "range": 1, "push": 0, "desc": "凌空劈落，对破防目标有重击加成。"},
-		"skill_koumen": {"id": "skill_koumen", "name": "叩门", "category": "拳掌", "posture": 30, "damage": 18, "range": 1, "push": 0, "desc": "重掌叩心，专门震散护体架势（-30 架势）。"},
+		"skill_koumen": {"id": "skill_koumen", "name": "基础长拳", "category": "拳掌", "posture": 30, "damage": 18, "range": 1, "push": 0, "desc": "贴身出拳，配武当九阳功时劲力更足。"},
 		"skill_baoshi": {"id": "skill_baoshi", "name": "抱石", "category": "拳掌", "posture": 18, "damage": 20, "range": 1, "push": 0, "desc": "稳扎稳打，施展后自身小幅减伤。"},
-		"skill_hengjianglan": {"id": "skill_hengjianglan", "name": "横江拦", "category": "枪法", "posture": 28, "damage": 30, "range": 2, "push": 1, "desc": "铁枪横扫两格，击退并稳守桥口。"},
-		"skill_xudengzhen": {"id": "skill_xudengzhen", "name": "续灯针", "category": "奇门", "posture": 0, "damage": 0, "heal": 25, "range": 3, "push": 0, "desc": "隔岸施针止血，回复目标 25 点气血。"},
-		"skill_tingchaojue": {"id": "skill_tingchaojue", "name": "听潮诀", "category": "内功", "posture": 0, "damage": 0, "range": 0, "push": 0, "desc": "主修入门内功，平和稳气，集气稳定。"},
+		"skill_hengjianglan": {"id": "skill_hengjianglan", "name": "杨家枪法", "category": "枪法", "posture": 28, "damage": 30, "range": 2, "push": 1, "desc": "长枪直进，三格之内都能出手。"},
+		"skill_xudengzhen": {"id": "skill_xudengzhen", "name": "金针渡穴", "category": "奇门", "posture": 0, "damage": 0, "heal": 25, "range": 3, "push": 0, "desc": "隔空施针，命中后自身回复气血。"},
+		"skill_tingchaojue": {"id": "skill_tingchaojue", "name": "武当九阳功", "category": "内功", "posture": 0, "damage": 0, "range": 0, "push": 0, "desc": "拳掌威力提高，同门武功另有加成。"},
 		"skill_shuzhuogong": {"id": "skill_shuzhuogong", "name": "守拙功", "category": "内功", "posture": 0, "damage": 0, "range": 0, "push": 0, "desc": "厚重守势内功，提升气血与抗震。"},
 		"skill_lueshuibu": {"id": "skill_lueshuibu", "name": "掠水步", "category": "轻功", "posture": 0, "damage": 0, "range": 0, "push": 0, "desc": "渡水轻身步法，增强跨格机动。"}
 	}
 
 	meridians = [
-		{"id": "mer_atk_1", "branch": "攻", "tier": 1, "name": "曲池 · 破锋", "cost": 1, "requires": "", "effect": "削架势 +5", "bonus": {"posture": 5}},
+		{"id": "mer_atk_1", "branch": "攻", "tier": 1, "name": "曲池 · 破锋", "cost": 1, "requires": "", "effect": "两招威力 +5", "bonus": {"posture": 5}},
 		{"id": "mer_atk_2", "branch": "攻", "tier": 2, "name": "合谷 · 锐意", "cost": 1, "requires": "mer_atk_1", "effect": "攻击 +4"},
 		{"id": "mer_atk_3", "branch": "攻", "tier": 3, "name": "肩髃 · 贯虹", "cost": 1, "requires": "mer_atk_2", "effect": "背击倍率 +10%"},
 		{"id": "mer_def_1", "branch": "防", "tier": 1, "name": "足三里 · 固元", "cost": 1, "requires": "", "effect": "气血上限 +10", "bonus": {"hp": 10}},
 		{"id": "mer_def_2", "branch": "防", "tier": 2, "name": "血海 · 沉岳", "cost": 1, "requires": "mer_def_1", "effect": "防御 +4"},
-		{"id": "mer_def_3", "branch": "防", "tier": 3, "name": "气海 · 回澜", "cost": 1, "requires": "mer_def_2", "effect": "架势上限 +15"},
+		{"id": "mer_def_3", "branch": "防", "tier": 3, "name": "气海 · 回澜", "cost": 1, "requires": "mer_def_2", "effect": "气血上限 +15"},
 		{"id": "mer_agi_1", "branch": "灵", "tier": 1, "name": "涌泉 · 轻澜", "cost": 1, "requires": "", "effect": "移动 +1 格", "bonus": {"move": 1}},
 		{"id": "mer_agi_2", "branch": "灵", "tier": 2, "name": "阳陵泉 · 逐风", "cost": 1, "requires": "mer_agi_1", "effect": "闪避 +5%"},
 		{"id": "mer_agi_3", "branch": "灵", "tier": 3, "name": "承山 · 掠影", "cost": 1, "requires": "mer_agi_2", "effect": "初始集气 +100"},
@@ -350,7 +357,7 @@ func _init_fallback_data() -> void:
 			"speaker_name": "陆铮",
 			"lines": [
 				"陆铮接过长枪，眉眼一亮：“老周手艺一点没退！谢了{player_name}，这枪正趁手。”",
-				"“有空咱们过两招，我把这式‘横江拦’教给你！”（陆铮好感 +40）"
+				"“有空咱们过两招，我把这式‘杨家枪法’教给你！”（陆铮好感 +40）"
 			]
 		},
 		"e05_ferry_intro": {

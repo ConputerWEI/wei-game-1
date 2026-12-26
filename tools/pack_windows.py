@@ -65,7 +65,7 @@ def run():
             if z.testzip() is not None:
                 raise ValueError("Corrupt ZIP")
         archive.replace(out / archive.name)
-        print(f"PASS x86_64 header, PCK scenes and 10 tables, host boot, ZIP: {out / archive.name}")
+        print(f"PASS x86_64 header, PCK scenes and 14 tables, host boot, ZIP: {out / archive.name}")
 
 
 if __name__ == "__main__":

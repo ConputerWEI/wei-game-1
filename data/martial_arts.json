@@ -1,13 +1,13 @@
 {
   "skill_boyu": {
     "id": "skill_boyu",
-    "name": "拨雨",
+    "name": "基础剑法",
     "category": "剑法",
     "posture": 15,
     "damage": 22,
     "range": 1,
     "push": 1,
-    "desc": "青溪剑式，轻挑雨幕，可击退邻格敌人 1 格。"
+    "desc": "起手剑式，两格内可出手。"
   },
   "skill_fenxi": {
     "id": "skill_fenxi",
@@ -21,13 +21,13 @@
   },
   "skill_guifan": {
     "id": "skill_guifan",
-    "name": "归帆",
+    "name": "武当绵掌",
     "category": "剑法",
     "posture": 24,
     "damage": 34,
     "range": 1,
     "push": 0,
-    "desc": "回身收剑势，侧击背击增益显著。"
+    "desc": "贴身运掌，击中时给自己回血。"
   },
   "skill_jieliu": {
     "id": "skill_jieliu",
@@ -51,13 +51,13 @@
   },
   "skill_koumen": {
     "id": "skill_koumen",
-    "name": "叩门",
+    "name": "基础长拳",
     "category": "拳掌",
     "posture": 30,
     "damage": 18,
     "range": 1,
     "push": 0,
-    "desc": "重掌叩心，专门震散护体架势（-30 架势）。"
+    "desc": "贴身出拳，配武当九阳功时劲力更足。"
   },
   "skill_baoshi": {
     "id": "skill_baoshi",
@@ -71,34 +71,34 @@
   },
   "skill_hengjianglan": {
     "id": "skill_hengjianglan",
-    "name": "横江拦",
+    "name": "杨家枪法",
     "category": "枪法",
     "posture": 28,
     "damage": 30,
     "range": 2,
     "push": 1,
-    "desc": "铁枪横扫两格，击退并稳守桥口。"
+    "desc": "长枪直进，三格之内都能出手。"
   },
   "skill_xudengzhen": {
     "id": "skill_xudengzhen",
-    "name": "续灯针",
+    "name": "金针渡穴",
     "category": "奇门",
     "posture": 0,
     "damage": 0,
     "heal": 25,
     "range": 3,
     "push": 0,
-    "desc": "隔岸施针止血，回复目标 25 点气血。"
+    "desc": "隔空施针，命中后自身回复气血。"
   },
   "skill_tingchaojue": {
     "id": "skill_tingchaojue",
-    "name": "听潮诀",
+    "name": "武当九阳功",
     "category": "内功",
     "posture": 0,
     "damage": 0,
     "range": 0,
     "push": 0,
-    "desc": "主修入门内功，平和稳气，集气稳定。"
+    "desc": "拳掌威力提高，同门武功另有加成。"
   },
   "skill_shuzhuogong": {
     "id": "skill_shuzhuogong",
@@ -148,16 +148,16 @@
     "damage": 0,
     "range": 0,
     "push": 0,
-    "desc": "纸扎铺学得。步行加一格，与折檐步不叠加。钟楼飞掠多一格。"
+    "desc": "纸扎铺学得。移动多一格，指、针威力提高。"
   },
   "skill_zheyan": {
     "id": "skill_zheyan",
-    "name": "折檐步",
+    "name": "梯云纵",
     "category": "轻功",
     "posture": 0,
     "damage": 0,
     "range": 0,
     "push": 0,
-    "desc": "桑禾所授。步行加一格。武当钟楼走位前按 Q，可越人越桩，落地还能出招。"
+    "desc": "桑禾所授。移动多一格，拳掌威力提高。"
   }
 }

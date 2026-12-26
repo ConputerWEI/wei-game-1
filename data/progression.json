@@ -93,7 +93,7 @@
       "id": "item_huilan",
       "name": "回澜剑",
       "slot": "weapon",
-      "desc": "出招额外削减 4 点架势",
+      "desc": "剑法威力增加 4 点",
       "source": "青溪 · 替周铁匠还枪",
       "bonus": {
         "posture": 4
@@ -113,7 +113,7 @@
       "id": "item_token",
       "name": "印花铜筹",
       "slot": "accessory",
-      "desc": "额外削减 2 点架势",
+      "desc": "两门外功威力各增加 2 点",
       "source": "三汊驿 · 分开礼账",
       "bonus": {
         "posture": 2
@@ -123,10 +123,30 @@
       "id": "item_saddle",
       "name": "稳鞍",
       "slot": "accessory",
-      "desc": "气血上限 +8，免一次钩退",
+      "desc": "气血上限增加 8 点",
       "source": "三汊驿 · 赶回双马",
       "bonus": {
         "hp": 8
+      }
+    },
+    "item_wax_spear": {
+      "id": "item_wax_spear",
+      "name": "白蜡枪",
+      "slot": "weapon",
+      "desc": "枪法威力增加 3 点",
+      "source": "青溪 · 陆铮授枪",
+      "bonus": {
+        "power": 3
+      }
+    },
+    "item_needle_set": {
+      "id": "item_needle_set",
+      "name": "银针匣",
+      "slot": "weapon",
+      "desc": "针法威力增加 3 点",
+      "source": "青溪 · 苏晚晴授针",
+      "bonus": {
+        "power": 3
       }
     }
   },
@@ -138,5 +158,9 @@
       120
     ],
     "hp_per_level": 5
+  },
+  "teaching_gear": {
+    "skill_hengjianglan": "item_wax_spear",
+    "skill_xudengzhen": "item_needle_set"
   }
 }

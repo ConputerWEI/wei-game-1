@@ -124,7 +124,7 @@ func _page(id: String) -> void:
 			_hint = "槌到金印时按 E，或让它撞钟。落定前可以重试。"
 		"swing":
 			_speech = ["沈清尘","收腕，往回一带。"]
-			_do.text = "E　归帆卸力"
+			_do.text = "E　绵掌托槌"
 		"struck":
 			_speech = ["灰衣道人","山道空了。樵夫背着他娘，正往下跑。"]
 			_do.text = "E　目送他们下山"

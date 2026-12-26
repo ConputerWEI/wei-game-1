@@ -1,0 +1,381 @@
+{
+  "hp": 120,
+  "steps": 3,
+  "same_school": 3,
+  "pairs": [
+    {
+      "action": "skill_banxiangzhong",
+      "partner": "skill_guifan",
+      "heal": 4,
+      "name": "武当剑掌"
+    },
+    {
+      "action": "skill_hengjianglan",
+      "partner": "skill_xudengzhen",
+      "heal": 3,
+      "name": "枪针互济"
+    }
+  ],
+  "weapons": {
+    "item_huilan": {
+      "name": "回澜剑",
+      "type": "剑",
+      "power": 4
+    },
+    "item_wax_spear": {
+      "name": "白蜡枪",
+      "type": "枪",
+      "power": 3
+    },
+    "item_needle_set": {
+      "name": "银针匣",
+      "type": "针",
+      "power": 3
+    }
+  },
+  "accessories": {
+    "item_token": {
+      "name": "印花铜筹",
+      "power": 2
+    }
+  },
+  "records": {
+    "ferry": "雁回渡",
+    "cart": "驿路护车",
+    "tower": "武当钟楼",
+    "sect": "山门会武",
+    "ally_lu": "切磋 · 陆铮",
+    "ally_su": "切磋 · 苏晚晴"
+  },
+  "outer": [
+    {
+      "id": "skill_boyu",
+      "name": "基础剑法",
+      "school": "江湖",
+      "type": "剑",
+      "unlock": "learned",
+      "source": "初入青溪",
+      "kind": "sword",
+      "power": 29,
+      "reach": 2,
+      "area": 0,
+      "heal": 0,
+      "seal": "basic",
+      "grade": "入门"
+    },
+    {
+      "id": "skill_koumen",
+      "name": "基础长拳",
+      "school": "江湖",
+      "type": "拳",
+      "unlock": "learned",
+      "source": "初入青溪",
+      "kind": "palm",
+      "power": 32,
+      "reach": 1,
+      "area": 0,
+      "heal": 0,
+      "seal": "skill_koumen",
+      "grade": "入门"
+    },
+    {
+      "id": "skill_guifan",
+      "name": "武当绵掌",
+      "school": "武当",
+      "type": "掌",
+      "unlock": "learned",
+      "source": "在驿站听陈伯托付",
+      "kind": "palm",
+      "power": 29,
+      "reach": 1,
+      "area": 0,
+      "heal": 4,
+      "seal": "skill_guifan",
+      "grade": "上乘"
+    },
+    {
+      "id": "skill_hengjianglan",
+      "name": "杨家枪法",
+      "school": "杨家",
+      "type": "枪",
+      "unlock": "learned",
+      "source": "还枪后，陆铮好感40，切磋胜后请教",
+      "kind": "sword",
+      "power": 35,
+      "reach": 3,
+      "area": 0,
+      "heal": 0,
+      "seal": "skill_hengjianglan",
+      "grade": "上乘"
+    },
+    {
+      "id": "skill_xudengzhen",
+      "name": "金针渡穴",
+      "school": "百草谷",
+      "type": "针",
+      "unlock": "learned",
+      "source": "交差后，苏晚晴好感60，切磋胜后请教",
+      "kind": "finger",
+      "power": 25,
+      "reach": 4,
+      "area": 0,
+      "heal": 8,
+      "seal": "skill_xudengzhen",
+      "grade": "上乘"
+    },
+    {
+      "id": "skill_yiyangzhi",
+      "name": "一阳指",
+      "school": "大理",
+      "type": "指",
+      "unlock": "chapter",
+      "source": "第一章结案",
+      "kind": "finger",
+      "power": 32,
+      "reach": 5,
+      "area": 0,
+      "heal": 0,
+      "seal": "skill_xudengzhen",
+      "grade": "绝学"
+    },
+    {
+      "id": "skill_banxiangzhong",
+      "name": "太极剑法",
+      "school": "武当",
+      "type": "剑",
+      "unlock": "learned",
+      "source": "向顾守拙学剑",
+      "kind": "sword",
+      "power": 32,
+      "reach": 2,
+      "area": 1,
+      "heal": 0,
+      "seal": "skill_boyu",
+      "grade": "绝学"
+    },
+    {
+      "id": "skill_xianglong",
+      "name": "降龙十八掌",
+      "school": "丐帮",
+      "type": "掌",
+      "unlock": "luoyang",
+      "source": "洛阳票号事了",
+      "kind": "palm",
+      "power": 42,
+      "reach": 2,
+      "area": 1,
+      "heal": 0,
+      "seal": "skill_koumen",
+      "grade": "绝学"
+    },
+    {
+      "id": "skill_taiji_quan",
+      "name": "太极拳",
+      "school": "武当",
+      "unlock": "learned",
+      "source": "武当拜师",
+      "type": "拳",
+      "kind": "palm",
+      "power": 30,
+      "reach": 1,
+      "area": 1,
+      "heal": 3,
+      "seal": "skill_koumen",
+      "grade": "绝学"
+    },
+    {
+      "id": "skill_shenmen",
+      "name": "神门十三剑",
+      "school": "武当",
+      "unlock": "learned",
+      "source": "武当剑谱",
+      "type": "剑",
+      "kind": "sword",
+      "power": 35,
+      "reach": 2,
+      "area": 0,
+      "heal": 1,
+      "seal": "skill_boyu",
+      "grade": "上乘"
+    },
+    {
+      "id": "skill_luohan",
+      "name": "罗汉拳",
+      "school": "少林",
+      "unlock": "learned",
+      "source": "少林拜师",
+      "type": "拳",
+      "kind": "palm",
+      "power": 29,
+      "reach": 1,
+      "area": 0,
+      "heal": 5,
+      "seal": "skill_koumen",
+      "grade": "入门"
+    },
+    {
+      "id": "skill_dali",
+      "name": "大力金刚掌",
+      "school": "少林",
+      "unlock": "learned",
+      "source": "少林掌谱",
+      "type": "掌",
+      "kind": "palm",
+      "power": 40,
+      "reach": 1,
+      "area": 0,
+      "heal": 1,
+      "seal": "skill_koumen",
+      "grade": "上乘"
+    },
+    {
+      "id": "skill_quanzhen_jian",
+      "name": "全真剑法",
+      "school": "全真",
+      "unlock": "learned",
+      "source": "全真剑谱",
+      "type": "剑",
+      "kind": "sword",
+      "power": 32,
+      "reach": 2,
+      "area": 0,
+      "heal": 2,
+      "seal": "skill_boyu",
+      "grade": "上乘"
+    }
+  ],
+  "inner": [
+    {
+      "id": "skill_tingchaojue",
+      "name": "武当九阳功",
+      "school": "武当",
+      "unlock": "learned",
+      "source": "初入青溪",
+      "hp": 0,
+      "boost": "palm",
+      "power": 3,
+      "heal": 0,
+      "seal": "skill_tingchaojue",
+      "grade": "上乘"
+    },
+    {
+      "id": "skill_quanzhen",
+      "name": "全真心法",
+      "school": "全真",
+      "unlock": "reported",
+      "source": "渡口交差",
+      "hp": 16,
+      "boost": "sword",
+      "power": 2,
+      "heal": 0,
+      "seal": "skill_guifan",
+      "grade": "上乘"
+    },
+    {
+      "id": "skill_yijin",
+      "name": "易筋经",
+      "school": "少林",
+      "unlock": "sect",
+      "source": "山门会武取胜一次",
+      "hp": 8,
+      "boost": "none",
+      "power": 0,
+      "heal": 4,
+      "seal": "skill_banxiangzhong",
+      "grade": "绝学"
+    },
+    {
+      "id": "skill_zhenwu",
+      "name": "纯阳无极功",
+      "school": "武当",
+      "unlock": "learned",
+      "source": "武当心诀",
+      "hp": 12,
+      "boost": "palm",
+      "power": 2,
+      "heal": 2,
+      "seal": "skill_tingchaojue",
+      "grade": "绝学"
+    }
+  ],
+  "light": [
+    {
+      "id": "skill_caoshangfei",
+      "name": "草上飞",
+      "school": "江湖",
+      "unlock": "start",
+      "source": "初入青溪",
+      "move": 0,
+      "boost": "none",
+      "power": 0,
+      "heal": 1,
+      "seal": "flight",
+      "grade": "入门"
+    },
+    {
+      "id": "skill_zhiyan",
+      "name": "纸燕翻墙",
+      "school": "江湖",
+      "unlock": "learned",
+      "source": "三汊驿向纸扎铺学艺",
+      "move": 1,
+      "boost": "finger",
+      "power": 3,
+      "heal": 0,
+      "seal": "flight",
+      "grade": "入门"
+    },
+    {
+      "id": "skill_zheyan",
+      "name": "梯云纵",
+      "school": "武当",
+      "unlock": "learned",
+      "source": "第一章结案",
+      "move": 1,
+      "boost": "palm",
+      "power": 2,
+      "heal": 0,
+      "seal": "flight",
+      "grade": "上乘"
+    },
+    {
+      "id": "skill_lingbo",
+      "name": "凌波微步",
+      "school": "逍遥",
+      "unlock": "luoyang",
+      "source": "洛阳票号事了",
+      "move": 2,
+      "boost": "none",
+      "power": 0,
+      "heal": 0,
+      "seal": "flight",
+      "grade": "绝学"
+    },
+    {
+      "id": "skill_yiduwei",
+      "name": "一苇渡江",
+      "school": "少林",
+      "unlock": "learned",
+      "source": "少林身法谱",
+      "move": 1,
+      "boost": "none",
+      "power": 0,
+      "heal": 3,
+      "seal": "flight",
+      "grade": "上乘"
+    },
+    {
+      "id": "skill_jinyan",
+      "name": "金雁功",
+      "school": "全真",
+      "unlock": "learned",
+      "source": "全真身法谱",
+      "move": 1,
+      "boost": "sword",
+      "power": 2,
+      "heal": 0,
+      "seal": "flight",
+      "grade": "上乘"
+    }
+  ]
+}

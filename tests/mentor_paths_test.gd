@@ -240,7 +240,8 @@ func _rewards(id: String) -> void:
 	var lesson: Dictionary = gs.request_lesson(id)
 	gifted.flags["taught_" + id + "_" + SKILLS[id]] = true
 	gifted.learned_skills.append(SKILLS[id])
-	_check(lesson.ok and not lesson.already_learned and gifted == _snapshot(gs), "teach only the promised skill")
+	gifted.inventory.append("item_wax_spear" if id==LU else "item_needle_set")
+	_check(lesson.ok and not lesson.already_learned and gifted == _snapshot(gs), "teach and pass on a matching weapon")
 	var again := _rounds(gs, id, ROUTES[id])
 	var known: Dictionary = gs.request_lesson(id)
 	_check(again.outcome == "win" and not again.first_win and known.already_learned and known.state_delta.is_empty(),

@@ -12,7 +12,15 @@ const TRAINING_DEFAULTS := {
 	"spar_won_ally_lu": false, "spar_won_ally_su": false,
 	"taught_ally_lu_skill_hengjianglan": false, "taught_ally_su_skill_xudengzhen": false
 }
-const SAVE_SCHEMA_VERSION: int = 5
+const SAVE_SCHEMA_VERSION: int = 6
+const PlainArts := preload("res://systems/plain_arts.gd")
+const BANK_STAGES := ["queue","print","alarm","won","testimony","end"]
+const MATCHES := ["ferry","cart","tower","sect","ally_lu","ally_su"]
+const Lineage := preload("res://systems/lineage.gd")
+var lineage := Lineage.fresh()
+var loadout: Array[String] = []
+var record_book: Dictionary = {}
+var luoyang: Dictionary = {}
 const Wudang := preload("res://systems/wudang_case.gd")
 const Journey := preload("res://systems/progression.gd")
 const FirstChapter := preload("res://systems/first_chapter.gd")
@@ -68,6 +76,10 @@ func reset_new_game() -> void:
 	road_memories = {}
 	chapter = {}
 	wudang = {}
+	lineage = Lineage.fresh()
+	loadout.clear()
+	record_book.clear()
+	luoyang.clear()
 	tower_active = false
 	equipment = {"weapon":"", "armor":"", "accessory":""}
 	current_map = "qixi_town"
@@ -171,7 +183,11 @@ func get_dialogue_vars() -> Dictionary:
 
 
 func get_quest_objective() -> String:
+	if current_map == "luoyang":
+		return {"queue":"到矮窗前替婆婆念号","print":"去账台验手印","alarm":"进后库救人","won":"找阮小秤商量总账","testimony":"到闸门前问墨渊","end":"案已结，按 G 回舆图"}.get(luoyang.get("stage",""),"查访票号")
 	if current_map == "wudang":
+		if wudang.get("stage") == "end" and luoyang.get("stage") != "end":
+			return "按 G，从雁回渡乘船去洛阳"
 		return Wudang.goal(wudang)
 	if current_map == "posthouse" and not chapter.is_empty():
 		return "三汊驿 · 木车脱围" if chapter.stage == "battle" else str(chapter_view().get("goal","查访驿馆"))
@@ -190,8 +206,8 @@ func get_quest_objective() -> String:
 			return "经东头或舆图前往青溪竹林 · 雁回渡"
 		"ferry_chosen":
 			if ferry_choice == "rescue":
-				return "守渡：保护阿九撑过四声梆响或击退敌军"
-			return "截账：在第四声梆响前破防押匣人"
+				return "守渡 · 和苏晚晴一起击退追兵"
+			return "截账 · 和陆铮一起击退押匣人一行"
 		"battle_won":
 			return "向陶掌柜交差" if current_map == "qixi_town" else "返回青溪镇陶记客栈交差"
 		"reported":
@@ -516,7 +532,11 @@ func request_lesson(actor_id: String) -> Dictionary:
 	var result := Training.attempt_teach(actor_id, _training_state(), DataLoader.martial_arts)
 	if result.ok and not result.already_learned:
 		flags.merge(result.state_delta.flags, true)
-		_learn_skill_once(result.state_delta.learn_skill)
+		var skill: String = result.state_delta.learn_skill
+		_learn_skill_once(skill)
+		var weapon: String = DataLoader.progression.get("teaching_gear",{}).get(skill,"")
+		if not weapon.is_empty():
+			_add_item_once(weapon)
 		EventBus.state_changed.emit()
 	return result
 
@@ -589,6 +609,10 @@ func serialize_state() -> Dictionary:
 		"equipment": equipment.duplicate(),
 		"chapter": chapter.duplicate(true),
 		"wudang": wudang.duplicate(true),
+		"luoyang": luoyang.duplicate(true),
+		"record_book": record_book.duplicate(true),
+		"loadout": loadout.duplicate(),
+		"lineage": lineage.duplicate(true),
 		"inventory": inventory.duplicate(),
 		"clue_unlocked": clue_unlocked
 	}
@@ -640,7 +664,7 @@ func save_slot(slot_id: String) -> Dictionary:
 func _valid_snapshot(data: Dictionary) -> bool:
 	var shape: Dictionary = serialize_state()
 	for key: String in shape:
-		if key in ["chapter", "victory_notes", "road_memories", "wudang"]:
+		if key in ["chapter", "victory_notes", "road_memories", "wudang", "luoyang", "record_book", "lineage"]:
 			continue
 		var value: Variant = data.get(key)
 		if typeof(shape[key]) == TYPE_INT:
@@ -669,6 +693,10 @@ func _valid_snapshot(data: Dictionary) -> bool:
 		return false
 	if ("skill_guifan" in data.learned_skills) != (data.quest_stage in ["ambush_done", "battle_won", "reported", "ferry_chosen"]):
 		return false
+	var teaching: Dictionary = DataLoader.progression.get("teaching_gear",{})
+	for skill: String in teaching:
+		if data.inventory.count(teaching[skill]) > int(skill in data.learned_skills):
+			return false
 	if not Journey.allowed(data.equipment, data.inventory, DataLoader.progression) or not data.get("chapter") is Dictionary:
 		return false
 	if not data.chapter.is_empty():
@@ -679,6 +707,8 @@ func _valid_snapshot(data: Dictionary) -> bool:
 	if not data.get("wudang") is Dictionary or (data.current_map == "wudang" and data.wudang.is_empty()):
 		return false
 	if not data.wudang.is_empty() and (not data.chapter.get("finished",false) or not Wudang.valid(data.wudang) or DataLoader.wudang.lines.is_empty()):
+		return false
+	if not _valid_journey(data) or not Lineage.valid(data) or not PlainArts.valid(data.loadout, data):
 		return false
 	if data.learned_skills.count(Wudang.ART) != int(data.wudang.get("stage","") in ["ending","end"]):
 		return false
@@ -703,7 +733,7 @@ func _valid_snapshot(data: Dictionary) -> bool:
 		for skill: String in rule.arts:
 			if (skill in arts) != (skill in data.learned_skills):
 				return false
-	if data.current_map not in ["qixi_town", "world_map_mini", "qixi_bamboo", "posthouse", "wudang"] or data.combat_mode not in ["TURN_BASED", "REAL_TIME"]:
+	if data.current_map not in ["qixi_town", "world_map_mini", "qixi_bamboo", "posthouse", "wudang", "luoyang"] or data.combat_mode not in ["TURN_BASED", "REAL_TIME"]:
 		return false
 	if data.quest_stage in ["start", "letter_received", "inn_delivered", "ambush_done"]:
 		return data.ferry_choice == ""
@@ -755,7 +785,7 @@ func _read_slot(slot_id: String) -> Dictionary:
 				if data.flags.get(key, false) == true and not data.flags["gifted_" + companion] and item_id not in data.inventory:
 					data.inventory.append(item_id)
 		data.schema_version = 2
-	# 旧存档保留线索、礼物、同伴和已学招式。已过驿站者补领归帆。
+	# 旧存档保留线索、礼物、同伴和已学招式。已过驿站者补领武当绵掌。
 	if data.schema_version == 2 and data.get("learned_skills") is Array:
 		if not (data.get("player_name") is String) or data.player_name.strip_edges().is_empty() or data.player_name.length() > 12:
 			return {"ok": false, "slot_id": slot_id, "error_code": "SAVE_CORRUPTED"}
@@ -777,6 +807,17 @@ func _read_slot(slot_id: String) -> Dictionary:
 	if data.schema_version == 4:
 		data.wudang = {}
 		data.schema_version = 5
+	if data.schema_version == 5:
+		data.luoyang = {}
+		data.record_book = {}
+		data.lineage = Lineage.fresh()
+		data.loadout = PlainArts.migrated(data, data.equipped_arts) if data.get("equipped_arts") is Array else []
+		if data.get("inventory") is Array and data.get("learned_skills") is Array:
+			var teaching: Dictionary = DataLoader.progression.get("teaching_gear",{})
+			for skill: String in teaching:
+				if skill in data.learned_skills and teaching[skill] not in data.inventory:
+					data.inventory.append(teaching[skill])
+		data.schema_version = 6
 	if not data.has("road_memories"):
 		data.road_memories = {}
 	if data.get("flags") is Dictionary:
@@ -798,6 +839,15 @@ func load_slot(slot_id: String) -> Dictionary:
 	equipment = data.equipment.duplicate()
 	chapter = data.chapter.duplicate(true)
 	wudang = data.wudang.duplicate(true)
+	lineage = data.lineage.duplicate(true)
+	for skill: String in lineage.wins:
+		lineage.wins[skill] = int(lineage.wins[skill])
+	loadout.assign(data.loadout)
+	luoyang = data.luoyang.duplicate(true)
+	record_book = data.record_book.duplicate(true)
+	for row: Dictionary in record_book.values():
+		row.wins = int(row.wins)
+		row.losses = int(row.losses)
 	tower_active = false
 	_victory_notes = data.victory_notes.duplicate(true)
 	road_memories = data.road_memories.duplicate()
@@ -845,7 +895,9 @@ func list_save_summary(slot_id: String) -> String:
 	var d: Dictionary = parsed
 	var place: String = {"start": "青溪镇口", "letter_received": "一纸讣闻", "inn_delivered": "碎碗与空伞",
 		"ambush_done": "渡前一诺", "battle_won": "归镇", "reported": "话别"}.get(d.get("quest_stage", ""), "游历")
-	if d.get("current_map") == "wudang":
+	if d.get("current_map") == "luoyang":
+		place = "第三章 · 洛阳票号"
+	elif d.get("current_map") == "wudang":
 		place = "第二章 · 武当山"
 	elif d.get("current_map") == "posthouse":
 		place = "第一章 · 三汊驿"
@@ -1037,5 +1089,82 @@ func wudang_step(action: String) -> bool:
 		_learn_skill_once(Wudang.ART)
 	if action in ["truth","copy"]:
 		cultivation_points += 1
+	EventBus.state_changed.emit()
+	return true
+
+
+func _valid_journey(data: Dictionary) -> bool:
+	if not data.get("record_book") is Dictionary or not data.get("luoyang") is Dictionary:
+		return false
+	for id: String in data.record_book:
+		var row: Variant = data.record_book[id]
+		if id not in MATCHES or not row is Dictionary or row.size() != 2:
+			return false
+		for key in ["wins","losses"]:
+			var n: Variant = row.get(key)
+			if typeof(n) not in [TYPE_FLOAT, TYPE_INT] or n < 0 or n > 999999 or n != int(n):
+				return false
+	var bank: Dictionary = data.luoyang
+	if bank.is_empty():
+		return data.current_map != "luoyang"
+	if data.wudang.get("stage") != "end" or bank.size() != 2 or bank.get("stage") not in BANK_STAGES:
+		return false
+	return bank.get("ledger") in ["keep","release"] if bank.stage in ["testimony","end"] else bank.get("ledger") == ""
+
+
+func _art_context() -> Dictionary:
+	return {"lineage":lineage,"record_book":record_book,"wudang":wudang,"chapter":chapter,"quest_stage":quest_stage}
+
+
+func art_source(id: String) -> String:
+	if id in lineage.learned or in_combat():
+		return ""
+	return Lineage.source(_art_context(),id)
+
+
+func study_art(id: String) -> String:
+	if in_combat():
+		return ""
+	var response := Lineage.learn(_art_context(),id)
+	if not response.is_empty():
+		EventBus.state_changed.emit()
+	return response
+
+
+func record_match(id: String, won: bool, active: Array = []) -> void:
+	if id not in MATCHES:
+		return
+	var row: Dictionary = record_book.get(id,{"wins":0,"losses":0})
+	var key := "wins" if won else "losses"
+	row[key] = mini(999999, row[key]+1)
+	record_book[id] = row
+	if won and active.size()==4 and PlainArts.valid(active,PlainArts.snapshot(self)):
+		Lineage.train(lineage,active)
+	if won and id in ["ally_lu","ally_su"] and current_map == "qixi_town":
+		flags["spar_won_"+id] = true
+	EventBus.state_changed.emit()
+
+
+func enter_luoyang() -> bool:
+	if in_combat() or wudang.get("stage") != "end" or DataLoader.luoyang.is_empty():
+		return false
+	if luoyang.is_empty():
+		luoyang = {"stage":"queue","ledger":""}
+	EventBus.scene_change_requested.emit("luoyang","")
+	return true
+
+
+func luoyang_step(next_stage: String, ledger: String = "") -> bool:
+	if current_map != "luoyang" or luoyang.is_empty() or next_stage not in BANK_STAGES:
+		return false
+	if BANK_STAGES.find(next_stage) != BANK_STAGES.find(luoyang.stage)+1:
+		return false
+	if next_stage == "testimony":
+		if ledger not in ["keep","release"]:
+			return false
+		luoyang.ledger = ledger
+	elif ledger != "":
+		return false
+	luoyang.stage = next_stage
 	EventBus.state_changed.emit()
 	return true

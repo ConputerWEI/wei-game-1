@@ -80,7 +80,7 @@ func _build_summary() -> void:
 		var x := 54 + 201 * (i % 2)
 		var y := 493 if i < 2 else 538
 		var key: String = ["hp", "move", "posture", "heal"][i]
-		_label(_page, Rect2(x, y, 94, 44), ["气血", "移动", "削架", "治疗"][i], 23, MUTED)
+		_label(_page, Rect2(x, y, 94, 44), ["气血", "移动", "一式", "二式"][i], 23, MUTED)
 		_summary[key] = _label(_page, Rect2(x + 94, y, 86, 44), "", 25, JADE, true)
 	var row := 0
 	for slot: String in SLOT_NAMES:
@@ -130,10 +130,11 @@ func _refresh() -> void:
 	_summary.xp.text = "阅历  %d / %d" % [sheet.xp, sheet.next_xp] if sheet.next_xp > 0 else "阅历  %d · 满级" % sheet.xp
 	_experience.max_value = maxi(1, sheet.next_xp)
 	_experience.value = sheet.xp if sheet.next_xp > 0 else _experience.max_value
-	_summary.hp.text = str(sheet.hp)
-	_summary.move.text = "%d 格" % sheet.move
-	_summary.posture.text = "%+d" % sheet.posture
-	_summary.heal.text = "%+d" % sheet.heal
+	var kit := preload("res://systems/plain_arts.gd").build(GameState)
+	_summary.hp.text = str(kit.hp)
+	_summary.move.text = "%d 格" % kit.steps
+	_summary.posture.text = str(kit.arts[0].power)
+	_summary.heal.text = str(kit.arts[1].power)
 	for slot: String in SLOT_NAMES:
 		_summary[slot].text = "未装备"
 	for item: Dictionary in sheet.gear:

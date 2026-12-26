@@ -1,10 +1,10 @@
 extends RefCounted
-## 小径用底图原像素标定。前七处对应舆图题签，最后两处是西岔口和驿桥北口。
+## 小径用底图原像素标定。前八处对应舆图题签，8 是驿桥北口，9 是西岔口。
 const SCALE := Vector2(1920.0/1672.0,1080.0/941.0)
 const STOPS := [
 	Vector2(704,560),Vector2(1308,658),Vector2(1179,318),
 	Vector2(193,559),Vector2(828,492),Vector2(391,201),Vector2(748,186),
-	Vector2(699,455),Vector2(1121,336)
+	Vector2(1591,359),Vector2(1121,336),Vector2(699,455)
 ]
 const ROADS := [
 	[0,Vector2(725,549),Vector2(759,539),Vector2(786,515),Vector2(806,496),4],
@@ -15,10 +15,10 @@ const ROADS := [
 	[4,Vector2(865,488),Vector2(906,470),Vector2(922,436),Vector2(941,413),
 		Vector2(980,395),Vector2(1015,364),Vector2(1047,348),Vector2(1074,343),
 		Vector2(1109,344),8,Vector2(1141,329),2],
-	[4,Vector2(796,486),Vector2(761,472),7],
-	[7,Vector2(652,472),Vector2(610,483),Vector2(522,485),Vector2(446,509),
+	[4,Vector2(796,486),Vector2(761,472),9],
+	[9,Vector2(652,472),Vector2(610,483),Vector2(522,485),Vector2(446,509),
 		Vector2(360,512),Vector2(329,523),Vector2(295,549),Vector2(246,562),3],
-	[7,Vector2(682,435),Vector2(678,418),Vector2(659,405),Vector2(612,396),
+	[9,Vector2(682,435),Vector2(678,418),Vector2(659,405),Vector2(612,396),
 		Vector2(537,371),Vector2(518,348),Vector2(508,327),Vector2(462,299),5]
 ]
 const ASCENT := [8,Vector2(1092,326),Vector2(1060,316),Vector2(1025,319),Vector2(986,310),
@@ -28,6 +28,11 @@ const ASCENT := [8,Vector2(1092,326),Vector2(1060,316),Vector2(1025,319),Vector2
 const LANTERN_BRIDGE := [6,Vector2(709,187),Vector2(672,195),Vector2(637,208),
 		Vector2(597,218),Vector2(559,221),Vector2(521,218),Vector2(488,211),
 		Vector2(451,204),Vector2(421,202),5]
+# 从雁回渡木栈上船。东行各段均朝右，按住右键即可顺河转弯，向左原路返航。
+const EAST_RIVER := [1,Vector2(1341,655),Vector2(1376,665),Vector2(1406,676),
+		Vector2(1440,697),Vector2(1483,704),Vector2(1523,686),Vector2(1552,652),
+		Vector2(1563,611),Vector2(1570,559),Vector2(1576,502),Vector2(1581,454),
+		Vector2(1586,407),7]
 const SPEED := 208.0
 const SPACING := 56.0
 const LOOK_AHEAD := 104.0  # 留灯祠东侧两条路起步都向右，到桥下才分出东北和东南。
@@ -44,6 +49,7 @@ var _axis := Vector2.ZERO
 var _toward := -1
 var _pass_open := false
 var _bridge_open := false
+var _river_open := false
 
 
 func _init() -> void:
@@ -60,6 +66,8 @@ func _connect_roads() -> void:
 		paths.append(ASCENT)
 		if _bridge_open:
 			paths.append(LANTERN_BRIDGE)
+		if _river_open:
+			paths.append(EAST_RIVER)
 	for road: Array in paths:
 		var last: int = road.front()
 		for i: int in range(1,road.size()):
@@ -78,11 +86,12 @@ static func stop(id: int) -> Vector2:
 	return STOPS[id]*SCALE
 
 
-func reset(id: int, open_pass: bool = false, open_bridge: bool = false) -> void:
+func reset(id: int, open_pass: bool = false, open_bridge: bool = false, open_river: bool = false) -> void:
 	cancel()
-	if _pass_open != open_pass or _bridge_open != open_bridge:
+	if _pass_open != open_pass or _bridge_open != open_bridge or _river_open != open_river:
 		_pass_open = open_pass
 		_bridge_open = open_bridge
+		_river_open = open_river
 		_connect_roads()
 	feet = stop(id)
 	bearing = Vector2.RIGHT if id == 0 else Vector2.LEFT
@@ -95,7 +104,13 @@ func reset(id: int, open_pass: bool = false, open_bridge: bool = false) -> void:
 		6:
 			bearing = Vector2.DOWN
 			tail = Vector2(99,47)
+		7:
+			tail = Vector2(-106,-6)
 	_history = PackedVector2Array([feet,feet+tail*0.5,feet+tail])
+
+
+func afloat(point: Vector2) -> bool:
+	return _river_open and point.x >= 1406.0*SCALE.x and point.y > 371.0*SCALE.y
 
 
 func cancel() -> void:
