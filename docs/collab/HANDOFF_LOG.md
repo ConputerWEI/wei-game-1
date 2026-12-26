@@ -23,6 +23,10 @@
 
 ## 日志记录区
 
+### [2026-12-26 11:20] Codex · T1-29 · 预览同步确认
+
+- 已将[游戏提交 77ab579](https://github.com/ConputerWEI/wei-game-1/commit/77ab579b69c71da7eb7a0de5e0f4c4a6cd17e4c3)推送至 [review/chapter-0.3.6](https://github.com/ConputerWEI/wei-game-1/tree/review/chapter-0.3.6)，用 `git ls-remote` 核对一致。旧预览保持 `83689ae`，主线保持 `bbe477c`。完整 Mac 应用和四份独立提案只留本机。下方有复核范围和实测表。
+
 ### [2026-12-26 11:19] Codex · T1-29 · 《活人的丧席》0.3.6 本机试玩验收
 
 - 主程和 AA 均认可序章与第一章浓缩版可供 Mac 本机试玩，转 `REVIEW` 供用户审阅，释放共享路径。GitHub 目标为 `review/chapter-0.3.6`，保留 0.3.5 和主线。共用仓库只提交主工程实际使用的文件、测试与说明。四份独立交付、本机应用、试玩压缩包、日志和实拍均留在本地。未安排小C、未连接 Windows，未开第二章。
