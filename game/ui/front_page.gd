@@ -1,9 +1,12 @@
 extends PanelContainer
-## 一幅横卷上的四个入口。标题、人物和题跋分别锚定到同一张 16:9 画心。
+## 一幅横卷上的两级入口。标题、人物和题跋分别锚定到同一张 16:9 画心。
 signal chosen(index: int)
 const Scroll := preload("res://ui/scroll.gd")
 const Ink := preload("res://ui/ink.gd")
-const TITLES := ["踏入青溪镇","读取存档","守渡 · 持碗入席","截账 · 持印入厨"]
+const TITLES := ["踏入青溪镇","读取存档","守渡 · 持碗入席","截账 · 持印入厨","章节选读","返回"]
+const START := [0,1,4]
+const CHAPTERS := [2,3,5]
+var _chapters := false
 const CAST := preload("res://world/travellers.png")
 const GARDEN := preload("res://world/garden.png")
 const CENTER := Vector2(420,420)
@@ -34,13 +37,32 @@ func _ready() -> void:
 		Ink.bare(b)
 		b.text = TITLES[i]
 		b.size = Vector2(446,82)
-		b.position = Vector2(523,406+i*93+(62 if i > 1 else 0))
+		b.position = Vector2(523,461)
 		b.draw.connect(_action.bind(b,i))
-		b.pressed.connect(chosen.emit.bind(i))
+		b.pressed.connect(_enter.bind(i))
 		b.mouse_entered.connect(_focus.bind(i))
 		_stage.add_child(b)
 		_buttons.append(b)
+	_menu(false)
 	_layout.call_deferred()
+
+
+func _enter(i: int) -> void:
+	if i in [4,5]:
+		_menu(i == 4)
+	elif i == _selected or _buttons[i].visible:
+		chosen.emit(i)
+
+
+func _menu(chapters: bool) -> void:
+	_chapters = chapters
+	var ids := CHAPTERS if chapters else START
+	for i in _buttons.size():
+		_buttons[i].visible = i in ids
+		if i in ids:
+			_buttons[i].position.y = 443+ids.find(i)*104
+	_focus(ids[0])
+	_stage.queue_redraw()
 
 
 func _layout() -> void:
@@ -69,10 +91,9 @@ func _paper() -> void:
 	for i in 3:
 		Ink.write(c,Vector2(1040,186+40*i),"群侠纪"[i],34,Scroll.CREAM,54)
 	Ink.write(c,Vector2(510,361),"一 纸 讣 帖    一 舟 两 岸",28,Scroll.UMBER,480)
-	for x in [511,820]:
-		c.draw_line(Vector2(x,631),Vector2(x+163,631),Scroll.RULE,2)
-	Ink.write(c,Vector2(664,641),"直入第一章",26,Scroll.SEAL,164)
-	Ink.write(c,Vector2(466,893),"直入时已还枪送药，留有一点修为",23,Scroll.UMBER,560)
+	if _chapters:
+		Ink.write(c,Vector2(521,416),"第 一 章    ·    活 人 的 丧 席",27,Scroll.SEAL,446)
+		Ink.write(c,Vector2(448,814),"从预设经历入席，已还枪送药，留有一点修为",23,Scroll.UMBER,594)
 	Ink.rule(c,Vector2(470,962),556,Scroll.UMBER)
 	Ink.write(c,Vector2(463,1011),"WASD 行走     E 交谈     J 纪事     M 配乐     F11 全屏",22,Scroll.UMBER,580,true)
 
@@ -245,7 +266,7 @@ func _action(b: Button, i: int) -> void:
 		Ink.diamond(b,Vector2(406,41),8,Scroll.CREAM,Ink.GOLD)
 	else:
 		Ink.rule(b,Vector2(82,78),285,Scroll.RULE)
-	Ink.write(b,Vector2(0,54),TITLES[i],40 if i < 2 else 33,Scroll.CREAM if on else Scroll.INK,446)
+	Ink.write(b,Vector2(0,54),TITLES[i],34 if i in [2,3] else 40,Scroll.CREAM if on else Scroll.INK,446)
 
 
 func _focus(i: int) -> void:
@@ -258,9 +279,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.keycode in [KEY_UP,KEY_DOWN,KEY_W,KEY_S]:
-		_focus(posmod(_selected+(-1 if event.keycode in [KEY_UP,KEY_W] else 1),4))
+		var ids := CHAPTERS if _chapters else START
+		_focus(ids[posmod(ids.find(_selected)+(-1 if event.keycode in [KEY_UP,KEY_W] else 1),ids.size())])
+	elif _chapters and event.keycode == KEY_ESCAPE:
+		_menu(false)
 	elif event.keycode in [KEY_E,KEY_SPACE,KEY_ENTER,KEY_KP_ENTER]:
-		chosen.emit(_selected)
+		_enter(_selected)
 	else:
 		return
 	get_viewport().set_input_as_handled()

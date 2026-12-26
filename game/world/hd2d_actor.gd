@@ -1,7 +1,7 @@
 class_name Hd2dActor
 extends Node3D
 
-## 全部动作共用一张无 mipmap 图集。每格 128×80，脚底基准线为 76。
+## 人物原图共用一张无 mipmap 图集。每格 128×80，脚底基准线为 76。
 const SHEET := preload("res://world/travellers.png")
 const FRAMES := {
 	"mc_shen": 4, "npc_tao": 5, "clue_umbrella": 47, "npc_chen": 44,
@@ -37,6 +37,19 @@ const STRIKES := {
 const REST := Vector3(0.0, 0.88, 0.0)
 const CYCLE_DISTANCE := 2.8
 const STEPS := 6
+# 各站姿的腰线中心和衣摆下沿。按图集原像素合成步态，不缩放脸、衣袖和武器。
+const HEMS := {
+	5: Vector2i(66,70), 10: Vector2i(61,68), 11: Vector2i(62,71),
+	12: Vector2i(62,68), 13: Vector2i(65,71), 14: Vector2i(60,66),
+	15: Vector2i(62,67), 16: Vector2i(59,64), 17: Vector2i(61,65),
+	18: Vector2i(60,66), 44: Vector2i(64,67), 46: Vector2i(65,70),
+	47: Vector2i(63,66), 48: Vector2i(63,69)
+}
+const NPC_CYCLE := 1.20
+const FRAME_SIZE := Vector2i(128,80)
+static var _source: Image
+static var _boots: Image
+static var _gaits: Dictionary = {}
 
 var role_id: String = "mc_shen"
 var sprite: Sprite3D
@@ -46,6 +59,7 @@ static var _ring: TorusMesh
 static var _shadow: CylinderMesh
 var _stand: int = FRAMES.mc_shen
 var _stride := 0.0
+var _in_stride := false
 var withdrawing := false
 var _dash: Tween
 var _march: Tween
@@ -141,13 +155,114 @@ func set_highlighted(active: bool) -> void:
 
 func walk(velocity: Vector3, delta: float) -> void:
 	if velocity.is_zero_approx():
+		if _march:
+			return
+		_restore_sheet()
 		_stride = 0.0
 		if sprite.frame != _stand:
 			sprite.frame = _stand
 		return
+	if _march:
+		_march.kill()
+		_march = null
 	# 按实际位移选帧。斜行优先显示侧脸，转弯不会重置步态。
-	_stride = fmod(_stride + velocity.length() * delta, CYCLE_DISTANCE)
-	_stand = _show_stride(velocity, int(_stride * STEPS / CYCLE_DISTANCE))
+	var cycle := CYCLE_DISTANCE if role_id == "mc_shen" else NPC_CYCLE
+	_stride = fmod(_stride + velocity.length() * delta / cycle, 1.0)
+	if role_id == "mc_shen":
+		_stand = _show_stride(velocity, int(_stride * STEPS))
+	else:
+		_npc_stride(velocity)
+
+
+# 每只靴从脚跟着地、重心移过，到后蹬、抬膝、向前伸。另一只脚错开半圈。
+# 同一套腿部底稿只绘一次。正向缩短横向步幅，侧向靠触地点后移抵消人物前进。
+static func _boot_strip() -> Image:
+	var image := Image.create_empty(128 * STEPS, 160, false, Image.FORMAT_RGBA8)
+	var steps := [Vector2i(11,75),Vector2i(3,75),Vector2i(-5,75),
+			Vector2i(-12,74),Vector2i(-12,70),Vector2i(1,71)]
+	var outline := Color("#160f16")
+	for row: int in 2:
+		for i: int in STEPS:
+			for side: int in [-1,1]:
+				var phase := (i + (3 if side == -1 else 0)) % STEPS
+				var foot: Vector2i = steps[phase]
+				var origin := Vector2i(128*i+64,80*row)
+				var toe := origin + Vector2i(foot.x if row == 0 else side*5,foot.y)
+				var hip := origin + Vector2i(side*4,58)
+				var knee := (hip.x + toe.x)*0.5 + (4.0 if row == 0 and phase >= 4 else 1.0)
+				var leather := Color("#4b3630") if side == 1 else Color("#302328")
+				for y: int in range(hip.y,toe.y-1):
+					var t := float(y-hip.y)/(toe.y-2-hip.y)
+					var x := roundi(lerpf(lerpf(hip.x,knee,t),lerpf(knee,toe.x,t),t))
+					image.fill_rect(Rect2i(x-4,y,8,1),outline)
+					image.fill_rect(Rect2i(x-3,y,6,1),leather)
+					if y < toe.y-5:
+						image.fill_rect(Rect2i(x-2,y,4,1),Color("#686066") if side == 1 else Color("#443d44"))
+				var boot := toe - Vector2i(4,3)
+				image.fill_rect(Rect2i(boot,Vector2i(11,4)),outline)
+				image.fill_rect(Rect2i(boot+Vector2i(1,0),Vector2i(8,3)),leather)
+				image.fill_rect(Rect2i(boot+Vector2i(5,1),Vector2i(4,1)),Color("#966d47"))
+	return image
+
+
+static func _gait(pose: int) -> Texture2D:
+	if _gaits.has(pose):
+		return _gaits[pose]
+	if not _source:
+		_source = SHEET.get_image()
+		if not _source or _source.is_empty():
+			_source = null
+			return null
+		_source.convert(Image.FORMAT_RGBA8)
+		_boots = _boot_strip()
+	var hem: Vector2i = HEMS[pose]
+	var sheet := Image.create_empty(128*STEPS,160,false,Image.FORMAT_RGBA8)
+	sheet.blit_rect(_boots,Rect2i(8,0,128*STEPS-16,160),Vector2i(8+hem.x-64,0))
+	var cell := Vector2i(pose%8, floori(pose/8.0))*FRAME_SIZE
+	for row: int in 2:
+		for i: int in STEPS:
+			var lift := i%3
+			var out := Vector2i(i,row)*FRAME_SIZE
+			var crop := Rect2i(cell+Vector2i(0,lift),Vector2i(128,hem.y-lift))
+			sheet.blend_rect(_source,crop,out)
+			# 陆铮的长枪、桑禾的伞柄越过衣摆，单独保留末端。
+			if pose == 12 or pose == 15:
+				var tail := Vector2i(82 if pose == 12 else 74,hem.y)
+				sheet.blend_rect(_source,Rect2i(cell+tail,Vector2i(10,76-hem.y)),out+tail-Vector2i(0,lift))
+	var texture := ImageTexture.create_from_image(sheet)
+	_gaits[pose] = texture
+	return texture
+
+
+func _npc_stride(velocity: Vector3) -> void:
+	if not _in_stride:
+		if sprite.texture != SHEET or not FRAMES.has(role_id):
+			return
+		var pose: int = _stand if HEMS.has(_stand) else FRAMES[role_id]
+		if not HEMS.has(pose):
+			return
+		var texture := _gait(pose)
+		if texture == null:
+			return
+		sprite.frame = 0
+		sprite.hframes = STEPS
+		sprite.vframes = 2
+		sprite.texture = texture
+		_in_stride = true
+	if absf(velocity.x) > absf(velocity.z)*0.15:
+		sprite.flip_h = velocity.x < 0.0
+	var first := STEPS if absf(velocity.z) > absf(velocity.x) else 0
+	sprite.frame = first + int(_stride*STEPS)
+
+
+func _restore_sheet() -> void:
+	if not _in_stride:
+		return
+	sprite.texture = SHEET
+	sprite.hframes = 8
+	sprite.vframes = 8
+	sprite.frame = _stand
+	_in_stride = false
 
 
 # 走街停步保留方向，战斗只借用步态，落地仍须恢复原来的持械架势。
@@ -177,40 +292,36 @@ func march(points: Array[Vector3], seconds_per_cell: float) -> void:
 	_landing = points.back()
 	_land_left = sprite.flip_h
 	var origin := global_position
-	var foot := 0
+	var phase := _stride
 	for point: Vector3 in points:
 		var step := point - origin
 		if step.is_zero_approx():
 			continue
-		if not is_zero_approx(step.x):
+		if absf(step.x) > absf(step.z)*0.15:
 			_land_left = step.x < 0.0
 		if seconds_per_cell > 0.0:
+			var cycles := 0.5 if role_id == "mc_shen" else minf(step.length()/NPC_CYCLE,seconds_per_cell*3.5)
 			if not _march:
 				_march = create_tween()
 				_march.finished.connect(_land)
-				_march_step(0.0, origin, step, foot)
+				_march_step(0.0, origin, step, phase, cycles)
 			_travel_seconds += seconds_per_cell
-			_march.tween_method(_march_step.bind(origin, step, foot), 0.0, 1.0, seconds_per_cell)
+			_march.tween_method(_march_step.bind(origin, step, phase, cycles), 0.0, 1.0, seconds_per_cell)
+			phase = fmod(phase+cycles,1.0)
 		origin = point
-		foot = 1 - foot
 	if not _march:
 		_land()
 
 
-func _march_step(t: float, origin: Vector3, step: Vector3, foot: int) -> void:
+func _march_step(t: float, origin: Vector3, step: Vector3, phase: float, cycles: float) -> void:
 	# 蹬地加速，收步时减速；跨格不顿住。只升降人物，不移动头顶标签。
 	var progress := t - 0.035 * sin(TAU * t)
 	global_position = origin + step * progress
-	if sprite.texture != SHEET:
-		return
+	_stride = fmod(phase+cycles*progress,1.0)
 	if role_id == "mc_shen":
-		_show_stride(step, int((foot + t) * STEPS * 0.5) % STEPS)
-		return
-	if not is_zero_approx(step.x):
-		sprite.flip_h = step.x < 0.0
-	var lift := sin(PI * t)
-	var sway := 0.044 if foot == 0 else -0.044
-	sprite.position = REST + Vector3(sway, 0.095, 0.0) * lift
+		_show_stride(step, int(_stride*STEPS))
+	else:
+		_npc_stride(step)
 
 
 # 击退随命中滑出，不转身跑步。
@@ -237,11 +348,17 @@ func finish_march() -> void:
 	if _march:
 		_march.kill()
 		_land()
+	elif _in_stride:
+		# 外部驱动 walk 的人物也能直接转入出招或击退，不能把攻击帧写进步态小图。
+		_restore_sheet()
+		_stride = 0.0
 
 
 func _land() -> void:
 	_march = null
+	_stride = 0.0
 	global_position = _landing
+	_restore_sheet()
 	if sprite.texture == SHEET:
 		sprite.position = REST
 		sprite.frame = _stand
@@ -249,12 +366,15 @@ func _land() -> void:
 
 
 func face_partner(on_left: bool) -> void:
-	_stand = STAND_SIDE
-	sprite.frame = _stand
+	if role_id == "mc_shen":
+		_stand = STAND_SIDE
+		sprite.frame = _stand
 	sprite.flip_h = on_left
 
 
 func inn_gesture(active: bool) -> void:
+	if _in_stride:
+		return
 	if role_id == "mc_shen":
 		sprite.frame = GIVE if active else _stand
 	elif role_id == "npc_tao":
@@ -263,7 +383,8 @@ func inn_gesture(active: bool) -> void:
 
 func set_stance(pose: int) -> void:
 	_stand = pose
-	sprite.frame = pose
+	if not _in_stride:
+		sprite.frame = pose
 
 
 func _stop_dash() -> void:

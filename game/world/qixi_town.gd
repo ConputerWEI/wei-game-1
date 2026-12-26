@@ -22,9 +22,7 @@ var _nearest_interactable: Dictionary = {}
 var _input_locked: bool = false
 var _last_player := Vector3.INF
 var _last_view := Vector2.ZERO
-var _inn_beat: String = ""
-var _ambusher: Hd2dActor
-var _ambush_step := ""
+var _stage := preload("res://world/town_story.gd").new()
 const Ink := preload("res://ui/ink.gd")
 var _prompt_label: Label
 var _names := Control.new()
@@ -39,6 +37,8 @@ func _ready() -> void:
 	_build_player()
 	_build_npcs_and_props()
 	_build_prompt_hud()
+	add_child(_stage)
+	_stage.setup(self)
 	EventBus.state_changed.connect(refresh_from_state)
 	refresh_from_state()
 
@@ -72,6 +72,9 @@ func refresh_from_state() -> void:
 	if player_actor != null:
 		player_actor.name_label.hide()
 
+	if _stage.running:
+		return
+	_stage.refresh_trail()
 	var props: Dictionary = GameState.get_scene_props()
 	var bowl_state: String = str(props.get("bowl_state", "empty"))
 	var umbrella_empty: bool = bool(props.get("umbrella_empty", false))
@@ -79,10 +82,6 @@ func refresh_from_state() -> void:
 	var chen_awake: bool = bool(props.get("chen_awake", false))
 	var ajiu_in_inn: bool = bool(props.get("ajiu_in_inn", false))
 
-	# 陶记问话已结算，演出临时覆盖显示。存档只保留最终道具状态。
-	if not _inn_beat.is_empty():
-		bowl_state = "empty" if _inn_beat in ["letter", "listen"] else "inverted"
-		umbrella_empty = _inn_beat == "fold"
 	(_props["bowl_inverted"] as Node3D).visible = bowl_state == "inverted"
 	# 白碗状态（空 -> 倒扣/破碎 -> 守渡线缺口白碗归还）
 	(_props["bowl_broken"] as Node3D).visible = (bowl_state == "broken")
@@ -98,7 +97,8 @@ func refresh_from_state() -> void:
 	var ajiu_node: Hd2dActor = _actors["npc_ajiu"]
 	if GameState.quest_stage == "start" or GameState.quest_stage == "letter_received":
 		ajiu_node.visible = true
-		ajiu_node.position = Vector3(-11.2, 0.0, 0.4)
+		if not ajiu_node.marching():
+			ajiu_node.position = _stage.waiting_place()
 	elif ajiu_in_inn:
 		ajiu_node.visible = true
 		ajiu_node.position = Vector3(-1.4, 0.0, -1.6)
@@ -138,15 +138,6 @@ func refresh_from_state() -> void:
 		su_node.position = Vector3(-2.8, 0.0, -1.0) if GameState.ferry_choice == "rescue" else Vector3(5.2, 0.0, 5.2)
 	else:
 		su_node.visible = false
-	if not _ambush_step.is_empty():
-		chen_node.position = Vector3(5.45,0,-2.18)
-		chen_node.set_stance(Hd2dActor.INJURED)
-		lu_node.show()
-		lu_node.position = Vector3(7.05,0,-1.55)
-		lu_node.sprite.flip_h = false
-		ajiu_node.visible = _ambush_step != "door"
-		ajiu_node.position = Vector3(8.45,0,-0.35)
-		ajiu_node.sprite.flip_h = false
 
 
 func _physics_process(delta: float) -> void:
@@ -176,12 +167,16 @@ func _physics_process(delta: float) -> void:
 		player_actor.walk((player_body.position - before) / delta, delta)
 
 	# 角色、碰撞体与取景中心共用同一位置，交谈只转身。
-	var target_cam := player_body.position + Vector3(0.0, 8.6, 11.4)
+	var target_cam := _stage.framing(player_body.position,delta) + Vector3(0.0, 8.6, 11.4)
 	var view := get_viewport().get_visible_rect().size
+	if _stage.moving():
+		_last_player = Vector3.INF
 	if _last_player == player_body.position and view == _last_view and camera.position == target_cam:
 		return
 	if _last_player != player_body.position:
 		_last_player = player_body.position
+		if not _input_locked:
+			_stage.on_walk(player_body.position)
 		street.clear_view(player_body.position)
 		_update_nearest_interactable()
 	_last_view = view
@@ -213,6 +208,7 @@ func _update_scene_text() -> void:
 # 姓名和匾额从头顶坐标投到独立画层。与树冠共用虚化通道会把字也抹掉。
 func _draw_names() -> void:
 	if _input_locked:
+		_stage.draw_speaker(_names, camera)
 		return
 	for actor: Hd2dActor in _actors.values():
 		if actor.visible and actor.name_label.visible:
@@ -267,7 +263,12 @@ func _pointed_at(point: Vector2) -> Dictionary:
 			var up := camera.unproject_position(item.global_position+Vector3.UP)
 			var extent := Vector2(1.35,1.2) if entry.id == "umbrella_stall" else Vector2(1.22,0.95)
 			var scale := maxf(1.0,absf(at.y-up.y))
-			var hit := ((point-at.lerp(up,extent.y*0.82))/(extent*scale)).length_squared()
+			var ground: bool = entry.id in ["bowl_shards","wet_prints"]
+			var hit := ((point-at.lerp(up,0.0 if ground else extent.y*0.82))/(extent*scale)).length_squared()
+			if entry.id == "wet_prints":
+				for mark: Node3D in item.get_children():
+					if point.distance_to(camera.unproject_position(mark.global_position)) < scale*0.33:
+						return entry
 			if hit < 1.0 and result.is_empty():
 				result = entry
 			continue
@@ -317,6 +318,8 @@ func _update_nearest_interactable() -> void:
 
 
 func _trigger_interaction(entry: Dictionary) -> void:
+	if _input_locked:
+		return
 	var id: String = str(entry["id"])
 	var partner := entry.get("node", _actors.get(id)) as Hd2dActor
 	if partner:
@@ -331,6 +334,8 @@ func _trigger_interaction(entry: Dictionary) -> void:
 				_town_line("e09_ajiu_after", "阿九", "碗留给你，面归我。")
 			else:
 				_town_line("e01_remind","阿九","有人跟了我一路。")
+		"bowl_shards":
+			_play_event("e03_shard")
 		"npc_tao":
 			if GameState.quest_stage == "letter_received":
 				_play_event("e02_inn_delivery")
@@ -342,7 +347,7 @@ func _trigger_interaction(entry: Dictionary) -> void:
 				_play_event("e09_town_report")
 			else:
 				_say("陶掌柜", "“早街刚开了火，{player_name}吃点热的还是先办正事？”".replace("{player_name}", GameState.player_name))
-		"clue_umbrella", "umbrella_stall":
+		"clue_umbrella", "umbrella_stall", "wet_prints":
 			if GameState.quest_stage in ["inn_delivered", "ambush_done", "ferry_chosen"]:
 				_play_event("e03_umbrella_clue")
 			elif GameState.quest_stage in ["battle_won", "reported"]:
@@ -399,16 +404,6 @@ func _trigger_interaction(entry: Dictionary) -> void:
 		"town_exit_east":
 			if not bool(GameState.flags.get("bamboo_unlocked", false)):
 				_say("路牌", "先去镇内把讣帖交给陶掌柜，再去驿站见陈伯吧。")
-			elif GameState.has_unfinished_side_quests() and GameState.quest_stage == "ambush_done":
-				EventBus.dialogue_requested.emit({
-					"speaker_id": "",
-					"speaker_name": "出镇口提示",
-					"lines": ["你还有可选支线未办（许郎中止血草 / 周铁匠旧枪），是否仍先前往大地图？"],
-					"choices": [
-						{"label": "前往大地图", "action": func() -> void: EventBus.scene_change_requested.emit("world_map_mini", "")},
-						{"label": "折返镇内", "action": func() -> void: pass}
-					]
-				})
 			else:
 				EventBus.scene_change_requested.emit("world_map_mini", "")
 
@@ -513,99 +508,52 @@ func _practice_move(session: Dictionary, action: String) -> void:
 		_training_round(result.session)
 
 
-func _show_inn_beat(beat: String) -> void:
-	_inn_beat = beat
-	player_actor.inn_gesture(beat == "letter")
-	var tao: Hd2dActor = _actors.npc_tao
-	tao.inn_gesture(beat == "bowl")
-	if beat == "bowl":
-		tao.sprite.flip_h = player_body.position.x > tao.position.x
-	refresh_from_state()
+func enter_street() -> void:
+	_stage.enter()
 
 
-# 先让玩家目睹遇袭。选择救法之前不发玉珏、不解锁渡口，也不改变玩家和镜头站位。
+func stage_beat(key: String, index: int) -> float:
+	return _stage.beat(key,index)
+
+
 func _station_encounter() -> void:
-	if _ambusher == null:
-		_ambusher = Hd2dActor.new()
-		_ambusher.setup("enemy_hook","")
-		_ambusher.name_label.hide()
-		_ambusher.position = Vector3(9.93,0,-1.30)
-		add_child(_ambusher)
-	_ambusher.show()
-	_ambusher.set_stance(Hd2dActor.FRAMES.enemy_hook)
-	_station_pose("door")
-	EventBus.dialogue_requested.emit({
-		"dialogue_ids":["e04_door","e04_shout","e04_second"],
-		"cues":{"e04_shout":_station_pose.bind("rush"),"e04_second":_station_pose.bind("hook")},
-		"choices":[
-			{"label":"翻剑脊，磕他手腕","action":_station_act.bind("parry")},
-			{"label":"拉开阿九，先止血","action":_station_act.bind("bind")}
-		]
-	})
+	# 追踪伞贩脚印能听出偷袭的节奏。没有这条线索就先把阿九救下来。
+	_stage.begin("station")
+	var ids := ["e04_door","e04_shout","e04_second"]
+	if GameState.flags.umbrella_clue:
+		ids.append_array(["e04_parry","e04_wrist"])
+	else:
+		ids.append_array(["e04_bind","e04_grin"])
+	ids.append_array(["e04_ambush_jade","e04_escort"])
+	EventBus.dialogue_requested.emit({"dialogue_ids":ids,"directed":true,"on_finish":_stage.finish})
 
 
-func _station_pose(beat: String) -> void:
-	_ambush_step = beat
-	refresh_from_state()
-	if beat == "rush":
-		var boy: Hd2dActor = _actors.npc_ajiu
-		boy.position.x -= 1.8
-		boy.march([Vector3(8.45,0,-0.35)],0.24)
-	elif beat == "hook":
-		_ambusher.lunge(Vector3.LEFT,0.0,0.1,false)
-		BattleAudio.cue(preload("res://audio/swing.wav"),0.86,-11)
-
-
-func _station_act(response: String) -> void:
-	_ambusher.hide()
-	if response == "parry":
-		BattleAudio.cue(preload("res://audio/block.wav"),0.93,-10)
-		player_actor.lunge(Vector3.RIGHT if player_body.position.x < 9.9 else Vector3.LEFT,0,0.08,false)
-	_play_event("e04_ambush_jade", response)
-
-
-func _clear_station() -> void:
-	_ambush_step = ""
-	refresh_from_state()
-
-
-func _play_event(event_id: String, response: String = "") -> void:
-	var res: Dictionary = GameState.submit_scene_event(event_id, {"response":response})
+func _play_event(event_id: String) -> void:
+	var directed := DataLoader.data_source == "generated_json"
+	if directed and event_id in ["e01_letter_pickup","e02_inn_delivery","e03_shard","e03_umbrella_clue","e09_town_report"]:
+		_stage.begin(event_id)
+	var res: Dictionary = GameState.submit_scene_event(event_id)
 	var ids: Array = res.get("dialogue_ids", [])
-	if DataLoader.data_source == "generated_json" and not ids.is_empty():
-		if event_id == "e02_inn_delivery":
-			ids.append_array(["e02_fee", "e02_debt", "e02_jest", "e02_signal", "e02_fold", "e02_warning"])
-		elif event_id == "e03_umbrella_clue":
-			ids.append("e03_trace")
-		elif event_id == "e04_ambush_jade":
-			if response == "parry":
-				ids.push_front("e04_wrist")
-				ids.push_front("e04_parry")
-			elif response == "bind":
-				ids.push_front("e04_grin")
-				ids.push_front("e04_bind")
-			ids.append("e04_escort")
-	if not ids.is_empty():
-		var payload := {"dialogue_ids": ids}
-		if not response.is_empty():
-			payload.on_finish = _clear_station
-		if event_id == "e01_letter_pickup" and DataLoader.dialogues.has("e01_ask_hand"):
-			payload.choices = [
-				{"label":"你看清他的脸了么？", "action":_play_event.bind("e01_ask_hand")},
-				{"label":"捻一捻纸角", "action":_play_event.bind("e01_ask_paper")}
-			]
-		if "e02_fold" in ids:
-			payload.cues = {
-				"e02_inn_delivery": _show_inn_beat.bind("letter"),
-				"e02_fee": _show_inn_beat.bind("listen"),
-				"e02_signal": _show_inn_beat.bind("bowl"),
-				"e02_fold": _show_inn_beat.bind("fold"),
-				"e02_warning": _show_inn_beat.bind("")
-			}
-			payload.on_finish = _show_inn_beat.bind("")
-		if event_id == "q_spear_turnin" and DataLoader.data_source == "generated_json" and GameState.quest_stage in ["ambush_done", "reported"]:
-			payload.choices = _practice_choices("ally_lu")
-		EventBus.dialogue_requested.emit(payload)
+	if ids.is_empty():
+		if _stage.running:
+			_stage.finish()
+		return
+	if directed:
+		match event_id:
+			"e01_letter_pickup":
+				GameState.submit_scene_event("e01_ask_paper")
+				ids.append_array(["e01_observe","e01_ask_hand","e01_promise"])
+			"e02_inn_delivery":
+				ids.append_array(["e02_fee","e02_debt","e02_jest","e02_signal","e02_fold","e02_warning"])
+			"e03_umbrella_clue":
+				ids.append("e03_trace")
+	var payload := {"dialogue_ids": ids}
+	if _stage.running:
+		payload.directed = true
+		payload.on_finish = _stage.finish
+	if event_id == "q_spear_turnin" and directed and GameState.quest_stage in ["ambush_done", "reported"]:
+		payload.choices = _practice_choices("ally_lu")
+	EventBus.dialogue_requested.emit(payload)
 
 
 func _say(speaker: String, text: String) -> void:
@@ -664,7 +612,6 @@ func _build_ground_and_buildings() -> void:
 	add_child(street)
 	street.build()
 	_sign_labels = street.signs
-	_props["umbrella_canopy"] = street.stall
 	_interactables.append({"id": "town_exit_east", "node": street.east, "prompt": "出镇前往大地图"})
 	var scales_sprite: Sprite3D = _make_prop_sprite("umbrella_scales", Vector3(-5.8, 0.35, -1.4))
 	add_child(scales_sprite)
@@ -676,10 +623,10 @@ func _build_ground_and_buildings() -> void:
 	_interactables.append({"id": "umbrella_stall", "node": stall_anchor, "prompt": "查看伞贩摊位"})
 
 	# 客栈窗台物件（碎碗、缺口白碗、洛阳拓印）
-	_props["bowl_inverted"] = _make_prop_sprite("bowl_inverted", Vector3(-1.05, 0.65, -2.0))
+	_props["bowl_inverted"] = _make_prop_sprite("bowl_inverted", Vector3(-1.65, 1.04, -2.15))
 	add_child(_props["bowl_inverted"])
-	_props["bowl_broken"] = _make_prop_sprite("bowl_broken", Vector3(-1.05, 0.45, -2.0))
-	_props["bowl_chipped"] = _make_prop_sprite("bowl_chipped", Vector3(-1.05, 0.65, -2.0))
+	_props["bowl_broken"] = _make_prop_sprite("bowl_broken", Vector3(-1.57, 0.19, -0.67))
+	_props["bowl_chipped"] = _make_prop_sprite("bowl_chipped", Vector3(-1.65, 1.04, -2.15))
 	_props["rubbing"] = _make_prop_sprite("rubbing", Vector3(0.8, 0.65, -2.0))
 	add_child(_props["bowl_broken"])
 	add_child(_props["bowl_chipped"])

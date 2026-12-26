@@ -1,25 +1,36 @@
 extends SceneTree
 ## 在仓库根目录运行，先同步数据并让 Godot 导入 game。
 ## godot --path game --fixed-fps 60 --write-movie "$PWD/showcase.avi" --script "$PWD/tests/actor_showcase.gd" -- --out="$PWD/builds/review/actors"
-## 不传 --out 时只走流程。录制用固定时间步长，不能用来测性能。
+## 不传 --out 时只走流程。截帧可用 --disable-render-loop 配合 -- --stills --out=绝对目录。
+## 录制用固定时间步长，不能用来测性能。
 
 const FPS := 60
 const DOCK_FRAME := 2240
 const LINE_FRAMES := 82
-const FERRY_ROLES := [
-	"", "npc_qin", "npc_qin", "ally_lu", "ally_su", "ally_su", "ally_lu", "ally_lu", "ally_lu",
-	"npc_ajiu", "npc_ajiu", "ally_su", "ally_su", "", "npc_qin", "npc_qin"
+const FERRY_LINES := [
+	["e05_children","npc_qin"], ["e05_paper","npc_qin"], ["e05_ferry_intro","npc_qin"],
+	["e05_bind","ally_su"], ["e05_su","ally_su"], ["e05_su","ally_su"],
+	["e05_lu","ally_lu"], ["e05_lu","ally_lu"], ["e05_ajiu","npc_ajiu"], ["e05_ajiu","npc_ajiu"],
+	["e05_answer","ally_su"], ["e05_answer","ally_su"], ["e05_arrow",""], ["e05_oar","npc_qin"]
 ]
+const STATION_LINES := [
+	"e04_door","e04_shout","e04_second","e04_bind","e04_grin",
+	"e04_ambush_jade","e04_ambush_jade","e04_ambush_jade","e04_escort","e04_escort","e04_escort"
+]
+const STATION_FRAMES := [1510,1556,1615,1668,1728,1783,1860,1934,1997,2054,2112,2170]
+const DEPART_FRAME := 3514
 const BATTLE_FRAME := 3660
 const FRAMES := 4920
 const SHOTS := {
 	48: "01_gate", 122: "02_ajiu", 196: "18_ajiu_reply", 278: "03_right", 303: "04_stride",
 	345: "05_up", 375: "06_down", 395: "07_left", 420: "08_turn",
 	460: "09_inn", 497: "10_letter", 625: "11_tao", 724: "12_shen",
-	980: "28_bowl", 1090: "29_fold", 1296: "30_warn", 1680: "31_chen",
+	980: "28_bowl", 1090: "29_fold", 1296: "30_warn", 1846: "31_chen",
+	1580: "37_shout", 1635: "38_hook", 1708: "39_bind", 2150: "40_escort",
 	2623: "19_su_1", 2705: "20_su_2", 2787: "21_lu_1", 2869: "22_lu_2",
-	2951: "23_lu_3", 3033: "24_ajiu_1", 3115: "25_ajiu_2",
-	3443: "26_oar_1", 3525: "27_oar_2", 3615: "32_choice",
+	2951: "24_ajiu_1", 3033: "25_ajiu_2", 3115: "23_answer",
+	3235: "41_flying_arrow", 3279: "26_arrow", 3361: "27_oar", 3450: "32_choice",
+	3557: "42_board", 3615: "43_depart",
 	3674: "13_battle", 3865: "14_hit", 3984: "15_strike", 3995: "16_break",
 	4056: "17_result", 4320: "33_home", 4615: "34_end",
 	4740: "35_posthouse", 4860: "36_ledger"
@@ -55,7 +66,9 @@ func _record() -> void:
 		_finish("no isolated directory")
 		return
 	_scratch = path
-	root.get_node("GameState")._save_dir = _scratch
+	var state := root.get_node("GameState")
+	state._save_dir = _scratch
+	state.auto_read = false
 	_main = load("res://world/main.tscn").instantiate()
 	root.add_child(_main)
 	# 锁掉录制中的手动快存、快读；对话和移动由下方时间线驱动。
@@ -98,24 +111,40 @@ func _press(panel: Node, label: String) -> bool:
 	return false
 
 
+func _tap_e() -> void:
+	for down: bool in [true,false]:
+		var event := InputEventKey.new()
+		event.keycode = KEY_E
+		event.physical_keycode = KEY_E
+		event.pressed = down
+		root.push_input(event,true)
+
+
 func _step(frame: int) -> bool:
 	var scene: Node = _main._current_scene
 	var state := root.get_node("GameState")
 	if frame < 1370:
 		return _town(frame)
-	if frame >= DOCK_FRAME and frame <= 3560:
+	if frame in STATION_FRAMES:
+		return _station(scene, state, STATION_FRAMES.find(frame))
+	if frame >= DOCK_FRAME and frame <= DOCK_FRAME + FERRY_LINES.size()*LINE_FRAMES:
 		if frame == DOCK_FRAME:
-			return _press(scene._dock_ui, "与秦婆交谈")
+			return (_press(scene._dock_ui, "与秦婆交谈") and _main._dlg_choices.is_empty()
+				and _main._dlg_lines.size() == FERRY_LINES.size())
 		if (frame - DOCK_FRAME) % LINE_FRAMES == 0:
 			_main._advance_dialogue()
-		if frame == 3560:
-			return _main._ferry_modal.visible and state.ferry_choice.is_empty()
+		if frame == DOCK_FRAME + FERRY_LINES.size()*LINE_FRAMES:
+			return _main._ferry_modal.visible and state.ferry_choice.is_empty() and not _main._dlg_panel.visible
 		if (frame - DOCK_FRAME) % LINE_FRAMES == 55:
 			var line := floori(float(frame - DOCK_FRAME) / LINE_FRAMES)
-			return _speaking(FERRY_ROLES[line], line)
+			return _speaking(FERRY_LINES[line][1], line) and _main._expressions[line].key == FERRY_LINES[line][0]
+	elif frame == DEPART_FRAME:
+		return (_press(_main._ferry_modal, "选择截账") and state.ferry_choice == "ledger"
+			and _main._departing and not _main._dlg_panel.visible)
 	elif frame >= BATTLE_FRAME and frame < 4080:
-		if frame == BATTLE_FRAME and not _press(_main._ferry_modal, "选择截账"):
-			return false
+		# 先录下登船和担架离岸，尾帧对齐固定战棋时间线。
+		if frame == BATTLE_FRAME and not scene._in_battle:
+			scene.skip_departure()
 		if not scene._in_battle or state.ferry_choice != "ledger":
 			return false
 		_probe._combo(roundi((frame - BATTLE_FRAME) * 1000.0 / FPS))
@@ -124,16 +153,7 @@ func _step(frame: int) -> bool:
 			1370: _walk("move_right")
 			1438: _walk("move_up")
 			1450: _walk("")
-			1510:
-				if scene._nearest_interactable.get("id", "") != "npc_chen":
-					return false
-				scene._trigger_interaction(scene._nearest_interactable)
-				return state.quest_stage == "inn_delivered"
-			1530,1550:
-				_main._advance_dialogue()
-			1570:
-				return _press(_main._dlg_btn_box,"手腕") and state.quest_stage == "ambush_done"
-			1600,1640,1720,1820,1900,1990,2080,2170,4240,4370,4480:
+			4240,4370,4480:
 				_main._advance_dialogue()
 			2180,4490: return _press(_main._hud_bar, "舆图")
 			2210: return _press(scene, "青溪竹林")
@@ -152,10 +172,28 @@ func _step(frame: int) -> bool:
 					and state.chapter.route == "ledger" and state.ferry_choice == "ledger"
 					and state.clue_unlocked == "luoyang_rubbing" and "item_luoyang_rubbing" in state.inventory
 					and "item_chipped_bowl" not in state.inventory and not state.flags.q_spear_done)
-			4800: return _press(scene, "本人。")
+			4800:
+				_tap_e()
+				return state.chapter.stage == "welcome"
 			4860:
 				return state.chapter.stage == "welcome" and "洛阳票号" in scene._body.text
 	return true
+
+
+func _station(scene: Node, state: Node, line: int) -> bool:
+	if line == 0:
+		# 接近驿站已自动触发。重新按键会跳过首句。
+		if not scene._stage.running or not _main._dlg_panel.visible:
+			return false
+	else:
+		_main._advance_dialogue()
+	if line == STATION_LINES.size():
+		return not _main._dlg_panel.visible and state.flags.post_response == "bind"
+	var jade := line >= STATION_LINES.find("e04_ambush_jade")
+	return (_main._dlg_panel.visible and _main._dlg_choices.is_empty() and _main._dlg_index == line
+		and _main._expressions[line].key == STATION_LINES[line]
+		and state.quest_stage == ("ambush_done" if jade else "inn_delivered")
+		and ("skill_guifan" in state.learned_skills) == jade and ("item_jade_half" in state.inventory) == jade)
 
 
 func _speaking(role: String, line: int) -> bool:
@@ -168,25 +206,27 @@ func _town(frame: int) -> bool:
 		78, 475:
 			var pickup := frame == 78
 			var npc := "npc_ajiu" if pickup else "npc_tao"
-			if town._nearest_interactable.get("id", "") != npc:
+			if town._nearest_interactable.get("id", "") != npc or _main._dlg_panel.visible:
 				return false
-			town._trigger_interaction(town._nearest_interactable)
+			_tap_e()
 			var stage := "letter_received" if pickup else "inn_delivered"
-			return _main._dlg_panel.visible and root.get_node("GameState").quest_stage == stage
-		154, 577, 683:
+			return (_main._dlg_panel.visible and root.get_node("GameState").quest_stage == stage
+				and _main._dlg_choices.is_empty() and _main._dlg_lines.size() == (6 if pickup else 9))
+		125, 577, 683:
 			_main._advance_dialogue()
 			return _main._dlg_panel.visible and _main._dlg_index == (2 if frame == 683 else 1)
 		122, 196:
-			return _speaking("npc_ajiu", 0 if frame == 122 else 1)
+			return _speaking("npc_ajiu", 0 if frame == 122 else 3)
 		497, 625:
 			return _speaking("npc_tao", 0 if frame == 497 else 1)
 		724:
 			return _speaking("mc_shen", 2)
-		205:
-			return _press(_main._dlg_btn_box,"看清")
-		214,224:
+		160,190,210,233:
 			_main._advance_dialogue()
-		234:
+			var beat := [160,190,210,233].find(frame)
+			return (_main._dlg_index == beat+2
+				and _main._expressions[beat+2].key == ["e01_observe","e01_ask_hand","e01_ask_hand","e01_promise"][beat])
+		248:
 			_main._advance_dialogue()
 			return not _main._dlg_panel.visible
 		250, 401:
@@ -197,12 +237,17 @@ func _town(frame: int) -> bool:
 			_walk("move_down")
 		382:
 			_walk("move_left")
-		429:
+		435:
 			_walk("")
 		1303:
-			town._trigger_interaction({"id":"npc_tao"})
+			if _main._dlg_panel.visible:
+				return false
+			town._trigger_interaction({"id":"bowl_shards"})
+			return _main._dlg_panel.visible and _main._expressions[0].key == "e03_shard"
 		772,844,916,1036,1156,1246,1299,1318,1335,1348,1366:
 			_main._advance_dialogue()
+			if frame == 1366:
+				return not _main._dlg_panel.visible and root.get_node("GameState").flags.bowl_clue
 	return true
 
 

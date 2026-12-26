@@ -1,0 +1,628 @@
+extends Node3D
+## 镇口、陶记、驿站共用同一条街。短动作先演再出字，读到下一句才开始下一拍。
+## 过场不建新世界。可存档的结果由 GameState 维护，瞬时位置、手中物和受击只存在此节点。
+const Ink := preload("res://ui/ink.gd")
+const KNOCK := preload("res://audio/block.wav")
+const SLASH := preload("res://audio/swing.wav")
+const SHATTER := preload("res://audio/break.wav")
+const HAND := Vector3(0,0.98,0.08)
+const WAIT := Vector3(-11.2,0,0.4)
+const WINDOW := Vector3(-3.12,0,-1.33)
+const BOWL := Vector3(-1.65,1.04,-2.15)
+var running := false
+var _scene := ""
+var _town: Node3D
+var _cast: Dictionary
+var _props: Dictionary
+var _hero: Hd2dActor
+var _boy: Hd2dActor
+var _tao: Hd2dActor
+var _chen: Hd2dActor
+var _lu: Hd2dActor
+var _vendor: Hd2dActor
+var hook := Hd2dActor.new()
+var _speaker: Hd2dActor
+var _left_gate := false
+var _returning := false
+var _papers := Node3D.new()
+var _jade := Sprite3D.new()
+var _litter := Node3D.new()
+var _bearers: Array[Hd2dActor] = []
+var _case := Node3D.new()
+var _trail := Node3D.new()
+var _shard := Node3D.new()
+var _dust := Node3D.new()
+var _umbrella := Node3D.new()
+var _fold: Tween
+var _surprise: Hd2dActor
+var _startle_left := 0.0
+var _cut: Tween
+var _after: Callable
+var _home: Vector3
+
+
+func setup(town: Node3D) -> void:
+	_town = town
+	_cast = town._actors
+	_props = town._props
+	_build_counter()
+	_hero = town.player_actor
+	_boy = _cast.npc_ajiu
+	_tao = _cast.npc_tao
+	_chen = _cast.npc_chen
+	_lu = _cast.ally_lu
+	_vendor = _cast.clue_umbrella
+	# 固定摊架留在原地。伞贩合拢的是手上的伞。
+	_vendor.add_child(_umbrella)
+	_props.umbrella_canopy = _umbrella
+	_umbrella.position = Vector3(-0.41,1.94,-0.31)
+	_piece(_umbrella,Vector3(0,-0.64,0),Vector3(0.047,1.56,0.046),Color("#875026"))
+	for i in 3:
+		var roof := MeshInstance3D.new()
+		var canopy := CylinderMesh.new()
+		canopy.radial_segments = 12
+		canopy.top_radius = [0.065,0.38,0.91][i]
+		canopy.bottom_radius = [0.38,0.91,0.96][i]
+		canopy.height = [0.105,0.17,0.045][i]
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = [Color("#ffd284"),Color("#ae3a20"),Color("#f8b860")][i]
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		canopy.material = mat
+		roof.mesh = canopy
+		roof.position.y = [0.19,0.053,-0.052][i]
+		_umbrella.add_child(roof)
+	hook.setup("enemy_hook","")
+	hook.name_label.hide()
+	add_child(hook)
+	hook.hide()
+	for prop: Node3D in [_papers,_trail,_shard,_dust,_jade,_litter]:
+		add_child(prop)
+		prop.hide()
+	_jade.texture = PixelSpriteFactory.get_prop_texture("half_jade")
+	_jade.pixel_size = 0.039
+	_jade.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_jade.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_jade.no_depth_test = true
+	for side: int in [-1,1]:
+		_piece(_litter,Vector3(0,0.69,side*0.22),Vector3(2.75,0.07,0.07),Color("#d0a662"))
+		var porter := Hd2dActor.new()
+		porter.setup("npc_zhou","")
+		porter.name_label.hide()
+		porter.sprite.modulate = Color("#91b3bc") if side == -1 else Color("#cb9695")
+		add_child(porter)
+		porter.hide()
+		_bearers.append(porter)
+	_piece(_litter,Vector3(0,0.69,0),Vector3(1.88,0.12,0.48),Color("#a23923"))
+	_vendor.add_child(_case)
+	_case.hide()
+	_case.position = Vector3(-0.61,1.19,-0.24)
+	_case.rotation.z = -0.26
+	_piece(_case,Vector3.ZERO,Vector3(1.63,0.255,0.22),Color("#3c2017"))
+	for x: float in [-0.72,0.72]:
+		_piece(_case,Vector3(x,0,0),Vector3(0.09,0.27,0.24),Color("#d69a4b"))
+	_piece(_papers,Vector3.ZERO,Vector3(0.44,0.52,0.035),Color("#efdbad"))
+	_piece(_papers,Vector3(0.102,-0.12,0.024),Vector3(0.115,0.11,0.018),Color("#9d3424"))
+	for i in 2:
+		_piece(_papers,Vector3(-0.112+i*0.08,0.01,0.024),Vector3(0.026,0.32,0.018),Color("#382214"))
+	for i in 7:
+		_piece(_dust,Vector3.ZERO,Vector3.ONE*(0.036+0.018*(i%3)),Color("#524637"))
+	# 同一双鞋的印子一深一浅。敲痕和步幅在对白出现前就能看见。
+	_trail.position = Vector3(-3.28,0.042,1.53)
+	for i in 13:
+		var at := Vector3(-2.37+i*0.68,0,0.69-0.05*pow(i-7,2)+0.18*(1 if i%2 else -1))
+		var wet := Color("#423e36") if i%2 else Color("#625c4c")
+		_piece(_trail,at,Vector3(0.235,0.014,0.137),wet)
+		_piece(_trail,at-Vector3(0.23,0,0),Vector3(0.112,0.012,0.12),wet)
+		if i%2:
+			_piece(_trail,at+Vector3(0.31,0,-0.56),Vector3(0.23,0.018,0.055),Color("#dcccc0"))
+	_shard.position = _props.bowl_broken.position
+	town._interactables.append({"node":_shard,"id":"bowl_shards","prompt":"拼一拼碎碗"})
+	town._interactables.append({"node":_trail,"id":"wet_prints","prompt":"辨认湿脚印"})
+
+
+func _build_counter() -> void:
+	# 外卖汤面的窄案。碗的像素底沿离桌面 0.29 个世界单位。
+	var table := Node3D.new()
+	add_child(table)
+	table.position = Vector3(BOWL.x,0,BOWL.z)
+	for side in [-1,1]:
+		_piece(table,Vector3(0.54*side,0.35,0),Vector3(0.105,0.7,0.42),Color("#543423"))
+		_piece(table,Vector3(0.54*side,0.09,0),Vector3(0.15,0.1,0.46),Color("#a97436"))
+	_piece(table,Vector3(0,0.41,0),Vector3(1.15,0.1,0.12),Color("#744a29"))
+	_piece(table,Vector3(0,0.65,0),Vector3(1.54,0.16,0.62),Color("#58301b"))
+	_piece(table,Vector3(0,0.734,0),Vector3(1.56,0.041,0.67),Color("#bc864d"))
+
+
+func _piece(parent: Node3D, at: Vector3, span: Vector3, color: Color) -> void:
+	var part := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = span
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	mesh.material = mat
+	part.mesh = mesh
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	part.position = at
+	parent.add_child(part)
+
+
+func refresh_trail() -> void:
+	_trail.visible = GameState.quest_stage in ["inn_delivered","ambush_done"] and not GameState.flags.umbrella_clue
+	_shard.visible = GameState.quest_stage == "inn_delivered" and not GameState.flags.bowl_clue
+
+
+func enter() -> void:
+	_boy.position = Vector3(-12.22,0,1.55)
+	_boy.march([Vector3(-11.72,0,0.51), WAIT],0.31)
+	_town._last_player = Vector3.INF
+
+
+func _startle(actor: Hd2dActor) -> void:
+	_surprise = actor
+	_startle_left = 0.62
+
+
+func framing(origin: Vector3, delta: float) -> Vector3:
+	if _startle_left > 0:
+		_startle_left -= delta
+		if _startle_left <= 0:
+			_surprise = null
+			_town._names.queue_redraw()
+	var aim := origin
+	var current: Vector3 = _town.camera.position - Vector3(0,8.6,11.4)
+	if _scene == "e02_inn_delivery":
+		aim = Vector3(-0.92,0,0.56) if _speaker != _chen else Vector3(0.82,0,0.48)
+	elif _scene == "station":
+		aim = Vector3(6.54,0,0.84)
+	else:
+		return origin
+	# 仅剧情横移。角色站位、镜头俯角和焦距始终不变。
+	if _returning:
+		aim = origin
+	return current.lerp(aim,1.0-exp(-delta*5.3)).snapped(Vector3.ONE*0.0001)
+
+
+func waiting_place() -> Vector3:
+	return WINDOW if _left_gate else WAIT
+
+
+func on_walk(at: Vector3) -> void:
+	if GameState.quest_stage == "letter_received" and not _left_gate and at.x > -8.4:
+		_left_gate = true
+		_boy.march([Vector3(-8.3,0,-1.38),Vector3(-5.51,0,-2.06),WINDOW],0.65)
+	# 不要求再对着伤者按交谈。从街南绕路或折返查线索也可以。
+	elif GameState.quest_stage == "inn_delivered" and at.x > 4.25 and at.z < 1.35 and DataLoader.dialogues.has("e04_door"):
+		_town._station_encounter()
+
+
+func moving() -> bool:
+	return _boy.marching() or (running and (_cut != null or _chen.marching() or _vendor.marching() or _lu.marching() or hook.marching() or _hero.marching() or _tao.marching()))
+
+
+func draw_speaker(layer: Control, cam: Camera3D) -> void:
+	if _surprise and _surprise.visible:
+		var above := cam.unproject_position(_surprise.global_position+Vector3.UP*2.21).round()
+		Ink.diamond(layer,above,26,Ink.CINNABAR,Ink.GOLD,2)
+		Ink.write(layer,above+Vector2(-20,12),"!",34,Ink.SILK,40)
+		return
+	if not running or not _speaker or not _speaker.visible:
+		return
+	var p := cam.unproject_position(_speaker.global_position+Vector3.UP*2.04).round()
+	if p.y < 32 or p.y > layer.get_viewport_rect().size.y*0.69:
+		return
+	Ink.wash(layer,Rect2(p-Vector2(28,18),Vector2(56,31)),Color("#211916df"))
+	for dx in [-11,0,11]:
+		Ink.diamond(layer,p+Vector2(dx,-2),3.8,Ink.SILK,Ink.GOLD)
+
+
+func begin(scene: String) -> void:
+	_scene = scene
+	_returning = false
+	running = true
+	_home = _hero.global_position
+	if scene == "station":
+		_lu.show()
+		_lu.position = Vector3(9.9,0,-2.44)
+		_boy.show()
+		_boy.position = Vector3(2.05,0,-0.18)
+		hook.show()
+		hook.position = Vector3(10.8,0,-1.15)
+		hook.set_stance(Hd2dActor.FRAMES.enemy_hook)
+
+
+func _settle() -> void:
+	if _cut:
+		_cut.kill()
+		_cut = null
+	if _after.is_valid():
+		_after.call()
+		_after = Callable()
+	_dust.hide()
+
+
+func _award() -> void:
+	if GameState.quest_stage == "inn_delivered":
+		GameState.submit_scene_event("e04_ambush_jade",{"response":"parry" if GameState.flags.umbrella_clue else "bind"})
+
+
+func finish() -> void:
+	_settle()
+	if _scene == "station":
+		_award()
+	for a: Hd2dActor in [_hero,_boy,_tao,_chen,_lu,_vendor,hook]:
+		a.finish_march()
+		a._stop_dash()
+	_hero.global_position = _home
+	_hero.inn_gesture(false)
+	_tao.inn_gesture(false)
+	_tao.position = Vector3(0,0,-1.5)
+	_vendor.position = Vector3(-5.8,0,-0.6)
+	_vendor.set_stance(Hd2dActor.FRAMES.clue_umbrella)
+	_boy.set_stance(Hd2dActor.FRAMES.npc_ajiu)
+	_surprise = null
+	_startle_left = 0.0
+	if _fold:
+		_fold.kill()
+		_fold = null
+	_umbrella.scale = Vector3.ONE
+	_props.bowl_inverted.position = BOWL
+	_props.bowl_inverted.rotation.z = 0.0
+	_jade.hide()
+	_litter.hide()
+	for porter in _bearers:
+		porter.finish_march()
+		porter.hide()
+	_boy.sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_boy.sprite.rotation = Vector3.ZERO
+	_props.bowl_chipped.position = BOWL
+	_props.rubbing.position = Vector3(0.8,0.65,-2)
+	_papers.hide()
+	_case.hide()
+	hook.hide()
+	_speaker = null
+	_scene = ""
+	running = false
+	_town.refresh_from_state()
+	_town._update_nearest_interactable()
+	_town._names.queue_redraw()
+
+
+func beat(key: String, index: int) -> float:
+	_settle()
+	_speaker = _cast.get(DataLoader.dialogues.get(key,{}).get("speaker_id",""))
+	if DataLoader.dialogues.get(key,{}).get("speaker_id","") == "mc_shen":
+		_speaker = _hero
+	_town._last_player = Vector3.INF
+	if key == "e02_warning" and index == 1 or key == "e04_escort" and index == 2:
+		_returning = true
+	if _scene == "station":
+		return _attack(key,index)
+	if _scene == "e02_inn_delivery":
+		return _inn(key,index)
+	if _scene == "e09_town_report":
+		return _report(key,index)
+	return _street(key,index)
+
+
+func _pass_paper(a: Vector3,b: Vector3) -> void:
+	_papers.position = a+HAND
+	_papers.rotation.z = -0.41
+	_papers.show()
+	_cut = create_tween()
+	_cut.tween_property(_papers,"position",b+HAND,0.45).set_trans(Tween.TRANS_SINE)
+	_cut.parallel().tween_property(_papers,"rotation:z",0.14,0.45)
+	_after = _papers.hide
+
+
+func _street(key: String,index: int) -> float:
+	match key:
+		"e01_letter_pickup":
+			if index == 0:
+				_startle(_boy)
+				_boy.march([_hero.global_position+Vector3(-1.21,0,-0.94)],0.42)
+				return 0.48
+			_hero.inn_gesture(true)
+			_pass_paper(_boy.position,_home+Vector3(-0.49,0,0))
+			return 0.58
+		"e01_observe":
+			_dust.show()
+			_cut = create_tween().set_parallel()
+			var start := _home+Vector3(-0.55,1.13,0.16)
+			for i in _dust.get_child_count():
+				var bit := _dust.get_child(i) as Node3D
+				bit.position = start
+				_cut.tween_property(bit,"position",_home+Vector3(-0.95+i*0.14,0.05,0.24),0.42+i*0.05).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			return 0.38
+		"e01_ask_hand":
+			_hero.inn_gesture(false)
+			if index == 1:
+				_boy.lunge(Vector3.RIGHT,0.0,0.22,false)
+		"e01_promise","e01_watch":
+			_vendor.sprite.flip_h = true
+			_hero.face_partner(false)
+			_boy.march([WAIT],0.56)
+			return 0.44
+		"e03_shard":
+			_hero.inn_gesture(true)
+			_tao.march([Vector3(-0.77,0,-1.37)],0.36)
+			BattleAudio.cue(KNOCK,1.44,-20)
+			return 0.41
+		"e03_warn":
+			_tao.march([Vector3(-0.2,0,-2.73)],0.46)
+			_tao.sprite.flip_h = true
+		"e03_umbrella_clue":
+			_hero.inn_gesture(true)
+		"e03_trace":
+			_hero.face_partner(false)
+			BattleAudio.cue(KNOCK,0.7,-17)
+	return 0.0
+
+
+func _inn(key: String,index: int) -> float:
+	match key:
+		"e02_inn_delivery":
+			if index == 0:
+				_hero.inn_gesture(true)
+				_pass_paper(_home,_tao.position+Vector3(-0.47,0,0))
+				return 0.46
+			_hero.inn_gesture(false)
+			_tao.inn_gesture(true)
+		"e02_fee":
+			_tao.inn_gesture(false)
+			_boy.march([Vector3(-2.74,0,-1.52)],0.72)
+		"e02_debt":
+			_boy.sprite.flip_h = false
+			_tao.march([Vector3(0.48,0,-0.98)],0.33)
+		"e02_jest":
+			_vendor.sprite.flip_h = false
+			_tao.march([Vector3(-0.89,0,-1.64)],0.57)
+		"e02_signal":
+			_hero.face_partner(true)
+			_tao.finish_march()
+			_tao.sprite.flip_h = true
+			_tao.inn_gesture(true)
+			var bowl := _props.bowl_inverted as Sprite3D
+			bowl.show()
+			bowl.position = _tao.position+Vector3(-0.38,1.14,0)
+			bowl.rotation.z = PI
+			_cut = create_tween()
+			_cut.tween_property(bowl,"rotation:z",0.0,0.31)
+			_cut.parallel().tween_property(bowl,"position",BOWL,0.33)
+			_cut.tween_callback(BattleAudio.cue.bind(KNOCK,1.24,-11))
+			_cut.tween_interval(0.22)
+			_cut.tween_callback(_startle.bind(_vendor))
+			_fold = create_tween()
+			_fold.tween_interval(0.68)
+			_fold.tween_property(_umbrella,"scale",Vector3(0.09,1.01,0.09),0.38).set_trans(Tween.TRANS_SINE)
+			_after = func() -> void:
+				bowl.position = BOWL
+				bowl.rotation.z = 0.0
+		"e02_fold":
+			_tao.inn_gesture(false)
+			_tao.march([Vector3(1.24,0,-1.25)],0.67)
+			_case.show()
+			_umbrella.hide()
+			_props.umbrella_scales.show()
+			_vendor.march([Vector3(-3.1,0,1.8),Vector3(0.2,0,2.23),Vector3(3.5,0,1.47),Vector3(6.6,0,-0.1),Vector3(14.4,0,-1.1)],0.48)
+			_chen.march([Vector3(2.9,0,-1.87),Vector3(-0.88,0,-1.61)],0.89)
+			_boy.march([Vector3(-3.2,0,-0.6),Vector3(-1.92,0,0.51),Vector3(1.91,0,0.18)],0.94)
+			_cut = create_tween()
+			_cut.tween_interval(0.3)
+			_cut.tween_callback(BattleAudio.cue.bind(KNOCK,0.73,-13))
+			_cut.tween_interval(0.78)
+			_cut.tween_callback(BattleAudio.cue.bind(KNOCK,0.68,-16))
+			_cut.tween_interval(1.32)
+			_cut.tween_callback(_vendor.hide)
+			_after = _vendor.hide
+			return 1.62
+		"e02_warning":
+			if index == 0:
+				_chen.finish_march()
+				_startle(_chen)
+				_chen.lunge(Vector3.LEFT,0,0.18,false)
+				_tao.recoil(Vector3(1.14,0,-1.37),0.18)
+				_cut = create_tween()
+				_cut.tween_interval(0.17)
+				_cut.tween_property(_props.bowl_inverted,"position",_shard.position,0.19)
+				_cut.parallel().tween_property(_props.bowl_inverted,"rotation:z",-2.15,0.18)
+				_cut.tween_callback(_break_bowl)
+				_cut.tween_callback(BattleAudio.cue.bind(SHATTER,1.31,-11))
+				_after = _break_bowl
+				return 0.75
+			_hero.face_partner(false)
+			_chen.march([Vector3(2.66,0,-1.79),Vector3(5.8,0,-2.18)],0.62)
+			_boy.march([Vector3(4.13,0,0.1),Vector3(10.75,0,-1.2)],0.76)
+			_tao.march([Vector3(0,0,-1.5)],0.54)
+	return 0.0
+
+
+func _break_bowl() -> void:
+	_props.bowl_inverted.hide()
+	_props.bowl_broken.show()
+
+
+func _cross(to: Vector3, seconds: float) -> void:
+	var from := _hero.global_position
+	var steps := maxi(1,ceili(from.distance_to(to)/0.92))
+	var points: Array[Vector3] = []
+	for i in range(1,steps+1):
+		points.append(from.lerp(to,float(i)/steps))
+	_hero.march(points,seconds/steps)
+
+
+func _bring_litter() -> void:
+	for i in 2:
+		var porter := _bearers[i]
+		porter.position = Vector3(12.93+1.4*i,0,0.62)
+		porter.show()
+		porter.march([Vector3(6.21+2.45*i,0,0.6)],1.19)
+	_boy.finish_march()
+	_boy.sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	_boy.sprite.global_basis = _town.camera.global_basis
+	_litter.position = Vector3(7.43,0,0.6)
+	_cut = create_tween()
+	_cut.tween_interval(0.62)
+	_cut.tween_property(_boy,"position",_litter.position,0.45)
+	_cut.parallel().tween_property(_boy.sprite,"rotation:z",1.45,0.45)
+	_cut.tween_callback(_litter.show)
+	_after = func() -> void:
+		_boy.position = _litter.position
+		_boy.sprite.rotation.z = 1.45
+		_litter.show()
+
+
+func _carry_out() -> void:
+	var exit := Vector3(15.33,0,-0.52)
+	for i in 2:
+		_bearers[i].march([exit+Vector3(2.45*i-1.22,0,0)],1.85)
+	_cut = create_tween()
+	_cut.tween_method(_move_litter.bind(_litter.position,exit),0.0,1.0,1.85)
+	_cut.tween_callback(_boy.hide)
+	_cut.tween_callback(_litter.hide)
+
+
+func _move_litter(t: float, from: Vector3, to: Vector3) -> void:
+	_litter.position = from.lerp(to,t-0.035*sin(TAU*t)) + Vector3.UP*absf(sin(PI*t*7))*0.045
+	_boy.position = _litter.position
+
+
+func _flee_east() -> void:
+	# 绕到货车前，再折向城门。最后一段越过画面右沿。
+	hook.march([Vector3(11.28,0,0.06),Vector3(13.84,0,0.18),
+		Vector3(16.5,0,-0.63),Vector3(20.1,0,-1.44)],0.42)
+
+
+func _clear_threat() -> void:
+	hook.finish_march()
+	hook.hide()
+
+
+func _cover_boy() -> void:
+	_cross(Vector3(6.72,0,0.16),0.44)
+	_lu.march([Vector3(8.26,0,-0.91)],0.53)
+
+
+func _attack(key: String,index: int) -> float:
+	match key:
+		"e04_door":
+			# 同一把长匣从驿门带出。钩手迎着陆铮截路，让扛匣人先走。
+			_vendor.position = Vector3(8.13,0,-2.92)
+			_vendor.show()
+			_case.show()
+			_vendor.march([Vector3(9.69,0,-0.54),Vector3(12.31,0,0.55),
+				Vector3(15.12,0,0.36),Vector3(18.84,0,-0.63)],0.53)
+			_chen.march([Vector3(4.47,0,-1.59)],0.43)
+			_lu.march([Vector3(7.49,0,-1.82)],0.63)
+			hook.march([Vector3(9.09,0,-1.35)],0.53)
+			_hero.face_partner(true)
+			BattleAudio.cue(KNOCK,0.69,-10)
+			_cut = create_tween()
+			_cut.tween_interval(0.47)
+			_cut.tween_callback(_chen.set_stance.bind(Hd2dActor.INJURED))
+			_cut.tween_interval(1.69)
+			_cut.tween_callback(_vendor.hide)
+			_after = func() -> void:
+				_chen.set_stance(Hd2dActor.INJURED)
+				_vendor.finish_march()
+				_vendor.hide()
+				_case.hide()
+			return 0.74
+		"e04_shout":
+			_lu.sprite.flip_h = true
+			_startle(_lu)
+			_boy.march([Vector3(4.48,0,0.18),Vector3(6.44,0,0.12),Vector3(8.05,0,-0.86)],0.26)
+			_hero.face_partner(false)
+			return 0.33
+		"e04_second":
+			_boy.finish_march()
+			_lu.recoil(Vector3(6.59,0,-2.14),0.03)
+			hook.lunge(Vector3.LEFT,0,0.16,false)
+			_boy.recoil(Vector3(7.55,0,0.14),0.16)
+			BattleAudio.cue(SLASH,1.08,-9)
+			_cut = create_tween()
+			_cut.tween_interval(0.17)
+			_cut.tween_callback(BattleAudio.cue.bind(preload("res://audio/hit.wav"),1.0,-10))
+			return 0.54
+		"e04_parry","e04_bind":
+			var parry := key == "e04_parry"
+			# 知道步法能磕中手腕。没看过脚印，也先架开钩子，等陆铮补位再回身救人。
+			var at := Vector3(8.17,0,-1.16)
+			_cross(at,clampf(_home.distance_to(at)/7.0,0.27,0.79))
+			var contact := _hero.travel_left()+0.11
+			_hero.lunge(Vector3.RIGHT,0,0.11,false)
+			hook.recoil(Vector3(10.21 if parry else 9.74,0,-1.53),contact)
+			BattleAudio.cue(SLASH,1.14,-12)
+			_cut = create_tween()
+			_cut.tween_interval(contact)
+			_cut.tween_callback(BattleAudio.cue.bind(KNOCK,0.94,-9))
+			_cut.tween_interval(0.16)
+			_cut.tween_callback(_flee_east)
+			if not parry:
+				_cut.tween_interval(0.28)
+				_cut.tween_callback(_cover_boy)
+				_cut.tween_interval(1.06)
+				_cut.tween_callback(_hero.face_partner.bind(false))
+				_cut.tween_callback(_hero.inn_gesture.bind(true))
+				_cut.tween_interval(0.37)
+			else:
+				_cut.tween_interval(1.71)
+			_cut.tween_callback(_clear_threat)
+			_after = _clear_threat
+			return 0.35 if parry else contact+1.58
+		"e04_wrist","e04_grin":
+			if key == "e04_wrist":
+				_lu.march([Vector3(8.26,0,-0.69)],0.56)
+			_cross(Vector3(5.53,0,-1.32),0.79)
+			return 0.47
+		"e04_ambush_jade":
+			if index == 0:
+				_award()
+				_hero.finish_march()
+				_hero.face_partner(true)
+				_hero.inn_gesture(true)
+				_jade.position = _chen.position+HAND
+				_jade.show()
+				_cut = create_tween()
+				_cut.tween_property(_jade,"position",_hero.global_position+Vector3(-0.38,1.26,0),0.55)
+				_after = _jade.hide
+				_cut.tween_callback(BattleAudio.cue.bind(preload("res://audio/heal.wav"),1.32,-18))
+				return 0.52
+			if index == 2:
+				_hero.lunge(Vector3.RIGHT,0.12,0.18,false)
+				BattleAudio.cue(SLASH,0.73,-16)
+		"e04_escort":
+			if index == 0:
+				_cross(_home,0.49)
+				_lu.sprite.flip_h = true
+			if index == 1:
+				_lu.march([Vector3(8.85,0,-1.84)],0.44)
+				_bring_litter()
+			if index == 2:
+				_lu.march([Vector3(7.69,0,-2.1)],0.53)
+				_carry_out()
+				return 0.64
+	return 0.0
+
+
+func _report(key: String,index: int) -> float:
+	if key not in ["e09_report_rescue","e09_report_ledger"]:
+		return 0.0
+	var rescue := key == "e09_report_rescue"
+	var witness := _boy if rescue else _lu
+	var item := (_props.bowl_chipped if rescue else _props.rubbing) as Sprite3D
+	if index == 0:
+		witness.march([_home+Vector3(-1.45 if rescue else 1.45,0,-1.12)],0.72)
+		return 0.62
+	if index == 1:
+		item.position = witness.position + HAND
+		item.show()
+		_cut = create_tween()
+		_cut.tween_property(item,"position",_home+Vector3(-0.67 if rescue else 0.67,0.86,0),0.51)
+		if rescue:
+			_cut.tween_callback(BattleAudio.cue.bind(KNOCK,1.22,-9))
+			_cut.tween_interval(0.46)
+			_cut.tween_callback(BattleAudio.cue.bind(KNOCK,1.35,-19))
+		return 1.18 if rescue else 0.68
+	witness.march([Vector3(-1.4,0,-1.6) if rescue else Vector3(2.4,0,-1.3)],0.64)
+	return 0.0

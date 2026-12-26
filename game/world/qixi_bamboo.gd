@@ -5,6 +5,10 @@ extends Node3D
 ## 第 6 列为浅河，仅第 3 / 4 / 6 行可过（第 4 行近桥、第 6 行绕侧）。
 
 const Scroll := preload("res://ui/scroll.gd")
+const DockDirector := preload("res://world/dock_director.gd")
+const Ink := preload("res://ui/ink.gd")
+const DOCK_PATH := Vector3(-6.8,0,-1.32)
+const DOCK_SPEED := 4.65
 const Grid = preload("res://combat/battle_grid.gd")
 const Combat = preload("res://combat/combat_math.gd")
 const DIRECTIONS := {Vector2i.UP: "↑", Vector2i.DOWN: "↓", Vector2i.LEFT: "←", Vector2i.RIGHT: "→"}
@@ -25,6 +29,7 @@ const MOVE_RANGE: int = 3
 var camera: Camera3D
 var _battle_root: Node3D
 var _dock_root: Node3D
+var _dock_cast: DockDirector
 var _battle_ui: Control
 var _dock_ui: Control
 
@@ -71,6 +76,12 @@ var _btn_retry: Button
 var _btn_reload_auto: Button
 var _btn_return_town: Button
 var _btn_herb: Button
+var _btn_qin: Button
+var _btn_path: Button
+var _dock_near: Button
+var _dock_tip := Button.new()
+var _dock_walking := false
+var _dock_release := false
 
 
 # 标题画面准备无状态的场地，只在真实入场时绑定任务、角色和信号。
@@ -139,15 +150,209 @@ func _build_stage() -> void:
 func set_input_locked(locked: bool) -> void:
 	if _dock_ui != null and not _in_battle:
 		_dock_ui.visible = not locked
+		if _dock_cast:
+			_stop_dock_walk()
+			if locked:
+				_dock_cast._qin.set_highlighted(false)
+				for actor: Hd2dActor in [_dock_cast._qin,_dock_cast._lu,_dock_cast._su,_dock_cast._ajiu]:
+					actor.sprite.transparency = 0
+			else:
+				_dock_release = not _dock_axis().is_zero_approx()
+				_layout_dock()
+
+
+func story_beat(id: String) -> void:
+	if _dock_cast and not _in_battle:
+		_dock_cast.story_beat(id)
+
+
+func depart(choice: String, done: Callable) -> void:
+	if _in_battle:
+		return
+	if _dock_cast:
+		_dock_cast.depart(choice, done)
+	elif done.is_valid():
+		done.call()
+
+
+func skip_departure() -> void:
+	if _dock_cast:
+		_dock_cast.skip_departure()
 
 
 func _refresh_dock_ui() -> void:
-	if _herb_sprite != null:
-		_herb_sprite.visible = not bool(GameState.flags.get("q_herb_collected", false))
-	if _btn_herb != null:
-		var got: bool = bool(GameState.flags.get("q_herb_collected", false))
-		_btn_herb.disabled = got
-		_btn_herb.text = "已拾取止血草药篓" if got else "调查溪边红布条 · 拾取药篓"
+	if _herb_sprite == null:
+		return
+	var got := bool(GameState.flags.get("q_herb_collected",false))
+	_herb_sprite.visible = not got
+	_btn_herb.visible = not got
+	_btn_herb.disabled = got
+	# 事后重返竹林仍能寻药和回镇，不再把已经离岸的船当成任务入口。
+	_btn_qin.visible = GameState.quest_stage == "ambush_done"
+	_layout_dock()
+
+
+func _dock_axis() -> Vector2:
+	return Input.get_vector("move_left","move_right","move_up","move_down")
+
+
+func _dock_point(button: Button) -> Vector3:
+	if button == _btn_herb:
+		return Vector3(_herb_sprite.position.x,0,_herb_sprite.position.z)
+	if button == _btn_path:
+		return DOCK_PATH
+	return _dock_cast._qin.position
+
+
+func _stop_dock_walk() -> void:
+	if _dock_walking and _dock_cast:
+		_dock_cast._hero.walk(Vector3.ZERO,0)
+	_dock_walking = false
+
+
+func _on_bank(p: Vector3) -> bool:
+	# 东沿河，南北为石堆与篱笆。先走横轴再走纵轴，贴着人和物可以绕开。
+	if p.x < -6.42 or p.x > 1.49 or p.z < -3.42 or p.z > 4.02:
+		return false
+	if (p.x > 0.89 and p.z > 3.24) or (p.x < -6.02 and p.z > -0.25 and p.z < 1.72):
+		return false
+	if _herb_sprite.visible and p.distance_squared_to(_dock_point(_btn_herb)) < 0.48:
+		return false
+	# 船沿、橹柄与船娘占同一条窄滩，问渡时留出并肩的一人宽。
+	var gap := p-_dock_cast._qin.position
+	if absf(gap.x) < 1.23 and absf(gap.z) < 2.68:
+		return false
+	for actor: Hd2dActor in [_dock_cast._su,_dock_cast._ajiu,_dock_cast._lu,_dock_cast._qin]:
+		if p.distance_squared_to(actor.position) < 0.56:
+			return false
+	return true
+
+
+func _walk_dock(delta: float) -> void:
+	if not _dock_ui.visible or not _dock_cast or _dock_cast._hero.marching():
+		return
+	if not get_window().has_focus() and DisplayServer.get_name() != "headless" and not OS.has_feature("movie"):
+		_stop_dock_walk()
+		_dock_release = true
+		return
+	var axis := _dock_axis()
+	if axis.is_zero_approx():
+		_stop_dock_walk()
+		_dock_release = false
+		return
+	if _dock_release:
+		return
+	var hero := _dock_cast._hero
+	var before := hero.position
+	var v := axis*DOCK_SPEED*minf(delta,0.05)
+	if _on_bank(hero.position+Vector3.RIGHT*v.x):
+		hero.position.x += v.x
+	if _on_bank(hero.position+Vector3.BACK*v.y):
+		hero.position.z += v.y
+	if hero.position == before:
+		_stop_dock_walk()
+		return
+	_dock_walking = true
+	hero.walk((hero.position-before)/delta,delta)
+	_update_dock_target()
+
+
+func _use_dock(button: Button) -> void:
+	if _in_battle or not _dock_cast or not _dock_ui.visible or not button.visible or button.disabled:
+		return
+	_stop_dock_walk()
+	var hero := _dock_cast._hero
+	hero.face_partner(_dock_point(button).x < hero.position.x)
+	if button == _btn_path:
+		EventBus.scene_change_requested.emit("world_map_mini","")
+	elif button == _btn_qin:
+		EventBus.ferry_choice_requested.emit()
+	else:
+		var result: Dictionary = GameState.submit_scene_event("q_herb_collect")
+		if not result.get("dialogue_ids",[]).is_empty():
+			EventBus.dialogue_requested.emit(DataLoader.get_dialogue("q_herb_collect",GameState.get_dialogue_vars()))
+
+
+func _layout_dock() -> void:
+	if not _dock_cast or not _herb_sprite or not _dock_ui.visible or not is_inside_tree():
+		return
+	_dock_cast._qin.name_label.visible = not _btn_qin.visible
+	for button: Button in [_btn_qin,_btn_herb,_btn_path]:
+		var foot := _dock_point(button)
+		var h := 2.81 if button == _btn_qin else (1.48 if button == _btn_herb else 0.75)
+		var tag := camera.unproject_position(foot+Vector3.UP*h)
+		var bottom := camera.unproject_position(foot)
+		var w := 179 if button == _btn_qin else 156
+		# 同一按钮覆盖人物头顶题签和实体，固定镜头只在入场及分辨率变化时重投影。
+		button.position = (tag-Vector2(w*0.5,29)).round()
+		button.size = Vector2(w,ceilf(bottom.y-tag.y)+41)
+	_update_dock_target()
+
+
+func _update_dock_target() -> void:
+	var at := _dock_cast._hero.position
+	var closest: Button
+	var best := INF
+	for button: Button in [_btn_qin,_btn_herb,_btn_path]:
+		if not button.visible:
+			continue
+		var d := at.distance_squared_to(_dock_point(button))
+		var reach := 2.24 if button == _btn_qin else (1.65 if button == _btn_herb else 1.90)
+		if d < best and d < reach*reach:
+			best = d
+			closest = button
+	for actor: Hd2dActor in [_dock_cast._qin,_dock_cast._lu,_dock_cast._su,_dock_cast._ajiu]:
+		var gap := actor.position-at
+		if actor != _dock_cast._qin and _dock_cast._seen.is_empty():
+			actor.name_label.visible = not (absf(gap.x)<0.96 and gap.z>1.25 and gap.z<4.1)
+		var behind := gap.z > 0 and gap.z < 2.62
+		actor.sprite.transparency = 0.67*(1-smoothstep(0.12,0.9,absf(gap.x)))*(1-smoothstep(1.82,2.62,gap.z)) if behind else 0.0
+	_dock_cast._qin.set_highlighted(closest == _btn_qin)
+	if closest != _dock_near:
+		_dock_near = closest
+		for button: Button in [_btn_qin,_btn_herb,_btn_path,_dock_tip]:
+			button.queue_redraw()
+	_dock_tip.visible = closest != null
+	if closest:
+		_dock_tip.position = (camera.unproject_position(at)+Vector2(-90,14)).round()
+
+
+func _dock_marker(title: String) -> Button:
+	var button := Button.new()
+	Ink.bare(button)
+	button.text = title
+	button.pressed.connect(_use_dock.bind(button))
+	button.draw.connect(_draw_dock_marker.bind(button))
+	_dock_ui.add_child(button)
+	return button
+
+
+func _draw_dock_marker(button: Button) -> void:
+	var active := button == _dock_near or button.is_hovered()
+	var w := button.size.x
+	var path := button == _btn_path
+	var color := Ink.GOLD if active else Ink.SILK
+	var title := "拾取药篓" if button == _btn_herb else button.text
+	Ink.wash(button,Rect2(0,0,w,44),Ink.CINNABAR if active else Color("#1d201dd6"))
+	Ink.write(button,Vector2(17 if path else 0,31),title,26,color,w-17 if path else w,true,2)
+	if path:
+		for i: int in 2:
+			var a := Vector2(14+8*i,22)
+			button.draw_polyline(PackedVector2Array([a+Vector2(8,-9),a,a+Vector2(8,9)]),Ink.GOLD,2.5,true)
+	else:
+		Ink.diamond(button,Vector2(w*0.5,46),8,Ink.CINNABAR,Ink.GOLD)
+		Ink.rule(button,Vector2(w*0.5-10,43),-w*0.38)
+		Ink.rule(button,Vector2(w*0.5+10,43),w*0.38)
+
+
+func _draw_dock_tip() -> void:
+	if not _dock_near:
+		return
+	var text := "问渡" if _dock_near == _btn_qin else ("拾药篓" if _dock_near == _btn_herb else "回舆图")
+	Ink.wash(_dock_tip,Rect2(7,3,165,50),Color("#14120df0"))
+	Ink.diamond(_dock_tip,Vector2(38,28),23,Ink.CINNABAR,Ink.GOLD)
+	Ink.write(_dock_tip,Vector2(19,36),"E",23,Ink.SILK,38,true)
+	Ink.write(_dock_tip,Vector2(58,37),text,27,Ink.GOLD,103)
 
 
 func _spawn_cell(unit_id: String, fallback: Vector2i) -> Vector2i:
@@ -172,6 +377,10 @@ func start_ferry_battle(route: String) -> void:
 	_battle_route = route
 	if _dock_root != null:
 		_dock_root.visible = false
+		if _dock_cast:
+			_dock_cast.hide()
+			_dock_cast.queue_free()
+			_dock_cast = null
 	_dock_ui.visible = false
 	_battle_root.visible = true
 	_battle_ui.visible = true
@@ -263,7 +472,10 @@ func _add_unit(id: String, display: String, team: String, cell: Vector2i, hp: in
 
 
 func _process(delta: float) -> void:
-	if not _in_battle or _battle_over:
+	if not _in_battle:
+		_walk_dock(delta)
+		return
+	if _battle_over:
 		return
 	_last_impact = maxf(0,_last_impact-delta)
 	if not _buffered.is_empty() and _buffered.unit == _clock.active_unit_id:
@@ -364,7 +576,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _in_battle or _battle_over:
+	if not _in_battle:
+		if _dock_ui.visible and _dock_near and event.is_action_pressed("interact"):
+			get_viewport().set_input_as_handled()
+			_use_dock(_dock_near)
+		return
+	if _battle_over:
 		return
 	if _auto_enabled:
 		return
@@ -994,30 +1211,7 @@ func _build_dock_scene() -> void:
 	var shore := preload("res://world/qixi_street.gd").new()
 	_dock_root.add_child(shore)
 	shore.landing()
-	var boat := preload("res://world/ferry_boat.gd").new()
-	boat.position = Vector3(3.57, 0.04, 0.0)
-	boat.rotation.y = -0.14
-	_dock_root.add_child(boat)
-
-	# 渡口人物
-	for spec: Array in [
-		["mc_shen", GameState.player_name, Vector3(-4.1, 0, 1.4)],
-		["ally_su", "苏晚晴", Vector3(-1.45, 0, -0.4)],
-		["npc_ajiu", "阿九（伤）", Vector3(-3.4, 0, -1.85)],
-		["ally_lu", "陆铮", Vector3(0.25, 0, 2.40)],
-		["npc_qin", "船娘秦婆", Vector3(1.4, 0, -0.2)]
-	]:
-		var a: Hd2dActor = Hd2dActor.new()
-		a.setup(str(spec[0]), str(spec[1]))
-		a.position = spec[2] as Vector3
-		if a.role_id == "mc_shen":
-			a.name_label.hide()
-		a.sprite.pixel_size = 0.025
-		a.name_label.position.y = 2.47
-		a.sprite.flip_h = a.role_id in ["ally_lu", "npc_qin"]
-		if a.role_id == "ally_lu" and not GameState.flags.get("q_spear_done", false):
-			a.set_stance(Hd2dActor.SABER)
-		_dock_root.add_child(a)
+	_stage_dock()
 
 	# 红布药篓（q_herb）
 	_herb_sprite = Sprite3D.new()
@@ -1027,6 +1221,12 @@ func _build_dock_scene() -> void:
 	_herb_sprite.pixel_size = 0.06
 	_herb_sprite.position = Vector3(-5.8, 0.55, 2.2)
 	_dock_root.add_child(_herb_sprite)
+
+
+func _stage_dock() -> void:
+	_dock_cast = DockDirector.new()
+	_dock_cast.camera = camera
+	_dock_root.add_child(_dock_cast)
 
 
 func _ground_tint(c: Vector2i) -> Color:
@@ -1138,44 +1338,18 @@ func _build_ui() -> void:
 	_dock_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_dock_ui)
 
-	var dock_bar: PanelContainer = PanelContainer.new()
-	dock_bar.anchor_left = 0.5
-	dock_bar.anchor_right = 0.5
-	dock_bar.anchor_top = 1.0
-	dock_bar.anchor_bottom = 1.0
-	dock_bar.offset_left = -590
-	dock_bar.offset_right = 590
-	dock_bar.offset_top = -126
-	dock_bar.offset_bottom = -32
-	dock_bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	_dock_ui.add_child(dock_bar)
-
-	var hbox: HBoxContainer = HBoxContainer.new()
-	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 18)
-	dock_bar.add_child(hbox)
-
-	_btn_herb = Button.new()
-	_btn_herb.text = "调查溪边红布条 · 拾取药篓"
-	_btn_herb.pressed.connect(func() -> void:
-		var r: Dictionary = GameState.submit_scene_event("q_herb_collect")
-		var d: Dictionary = DataLoader.get_dialogue("q_herb_collect", GameState.get_dialogue_vars())
-		if not r.get("dialogue_ids", []).is_empty():
-			EventBus.dialogue_requested.emit(d)
+	_btn_herb = _dock_marker("调查溪边红布条 · 拾取药篓")
+	_btn_qin = _dock_marker("与秦婆交谈")
+	_btn_path = _dock_marker("回大地图")
+	Ink.bare(_dock_tip)
+	_dock_tip.size = Vector2(180,56)
+	_dock_tip.draw.connect(_draw_dock_tip)
+	_dock_tip.pressed.connect(func() -> void:
+		if _dock_near:
+			_use_dock(_dock_near)
 	)
-	hbox.add_child(_btn_herb)
-
-	var btn_ferry: Button = Button.new()
-	btn_ferry.text = "与秦婆交谈 · 渡口一诺"
-	btn_ferry.pressed.connect(func() -> void: EventBus.ferry_choice_requested.emit())
-	hbox.add_child(btn_ferry)
-
-	var btn_back: Button = Button.new()
-	btn_back.text = "回大地图"
-	btn_back.pressed.connect(func() -> void: EventBus.scene_change_requested.emit("world_map_mini", ""))
-	hbox.add_child(btn_back)
-	for button: Button in [_btn_herb,btn_ferry,btn_back]:
-		preload("res://ui/ink.gd").action(button, maxf(194,button.text.length()*29+80),70,27)
+	_dock_ui.add_child(_dock_tip)
+	_dock_ui.resized.connect(_layout_dock)
 
 	# 战棋 UI
 	_battle_ui = Control.new()
@@ -1336,6 +1510,8 @@ func _build_ui() -> void:
 		if _dock_root == null:
 			_build_dock_scene()
 			_refresh_dock_ui()
+		elif not _dock_cast:
+			_stage_dock()
 		_dock_root.visible = true
 		_dock_ui.visible = true
 		EventBus.ferry_choice_requested.emit()

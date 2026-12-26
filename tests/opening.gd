@@ -1,5 +1,5 @@
 extends SceneTree
-## 从对话框实际选择，验证口供、物证、救法和渡前回读。不碰玩家档。
+## 验证走位、场内调查、自动应对、两船离岸和渡前回读。不碰玩家档。
 var gs: Node
 var checks := 0
 var failures := 0
@@ -16,15 +16,31 @@ func check(ok: bool, label: String) -> void:
 		printerr("OPENING_FAIL ", label)
 
 
-func choose(m: Node, option: int) -> void:
+func advance_to(m: Node, id: String) -> void:
 	for step in m._dlg_lines.size():
-		if m._dialogue.deciding:
+		if not m._dlg_panel.visible or m._dialogue.deciding:
 			break
+		if m._expressions[m._dlg_index].key == id:
+			return
 		m._advance_dialogue()
-	if not m._dialogue.deciding or option >= m._dlg_btn_box.get_child_count():
-		check(false,"missing choice")
-		return
-	m._dlg_btn_box.get_child(option).pressed.emit()
+	check(false,"missing beat "+id)
+
+
+func wait_for_motion(actor: Node3D, label: String) -> void:
+	var start := actor.global_position
+	for i in 20:
+		await process_frame
+		if start.distance_to(actor.global_position) > 0.025:
+			break
+	check(actor.marching() and start.distance_to(actor.global_position)>0.0,label)
+
+
+func key(m: Node, code: Key) -> void:
+	var press := InputEventKey.new()
+	press.keycode = code
+	press.physical_keycode = code
+	press.pressed = true
+	m._unhandled_input(press)
 
 
 func run() -> void:
@@ -53,6 +69,12 @@ func run() -> void:
 	root.add_child(main)
 	await process_frame
 	check(main._title_overlay._walkers == ["mc_shen","ally_su","ally_lu"],"saved title party")
+	var title: Node = main._title_overlay
+	check(not title._buttons[2].visible and title._buttons[4].visible,"avoid ferry spoilers")
+	title._buttons[4].pressed.emit()
+	check(title._buttons[2].visible and title._buttons[3].visible,"read chapter choices")
+	title._buttons[5].pressed.emit()
+	check(title._buttons[0].visible and title._selected == 0,"return to normal title")
 	gs.party.append("ally_lu")
 	await process_frame
 	await process_frame
@@ -81,62 +103,131 @@ func story(branch: int) -> void:
 	root.add_child(m)
 	m._start_at(0)
 	var town: Node = m._current_scene
+	var hero: Vector3 = town.player_body.position
+	check(town._actors.npc_ajiu.marching() and not town._input_locked,"street already alive before input")
 	town._trigger_interaction({"id":"npc_ajiu"})
-	check("捞" in m._dlg_text.text,"first line is a mystery")
-	m._advance_dialogue()
-	check(m._dialogue._notice.visible,"obituary on screen")
-	choose(m,branch % 2)
-	check(("铜管" if branch % 2 == 0 else "灶灰") in str(m._dlg_lines),"question selects testimony")
-	m._close_dialogue()
+	check("捞" in m._dlg_text.text and m._dlg_choices.is_empty(),"witness without minor choices")
+	key(m,KEY_C)
+	check(not gs.auto_read,"can take time to read")
+	m._process(1.0)
+	m._process(20.0)
+	check(m._dlg_index == 0,"C pauses reading after the entrance")
+	if DisplayServer.get_name() == "headless":
+		key(m,KEY_C)
+		m._process(10.0)
+		check(m._dlg_index == 1,"automatic dialogue begins on its own")
+		key(m,KEY_C)
+	else:
+		m._advance_dialogue()
+	check(m._dialogue._notice.visible and town._stage._papers.visible,"obituary is handed over")
+	check("铜管" in str(m._dlg_lines) and "灶灰" in str(m._dlg_lines),"both clues without a quiz")
+	key(m,KEY_F)
+	check(town.player_body.position == hero and town.player_actor.global_position == hero and not town._stage._papers.visible,"no residual gesture")
+	town.player_body.position = Vector3(0,0,0.37)
 	town._trigger_interaction({"id":"npc_tao"})
 	check("两张" in m._dlg_text.text,"second witness")
-	m._close_dialogue()
-	if branch > 0:
-		town._trigger_interaction({"id":"npc_tao"})
+	advance_to(m,"e02_fold")
+	await wait_for_motion(town._actors.clue_umbrella,"peddler crosses the street")
+	check(town._actors.npc_chen.marching() and town._stage._case.visible and not town._props.bowl_broken.visible,"witness and case move before impact")
+	advance_to(m,"e02_warning")
+	key(m,KEY_F)
+	check(town._props.bowl_broken.visible and not town._actors.clue_umbrella.visible and not town._actors.clue_umbrella.marching(),"settle on skip")
+	var shard := branch % 2 == 1
+	var prints := branch >= 2
+	if shard:
+		town._trigger_interaction({"id":"bowl_shards"})
 		check(gs.flags.bowl_clue and not gs.flags.umbrella_clue,"independent shard clue")
 		m._close_dialogue()
-	if branch >= 2:
-		town._trigger_interaction({"id":"umbrella_stall"})
+	if prints:
+		town._trigger_interaction({"id":"wet_prints"})
 		m._close_dialogue()
-	var start: Vector3 = town.player_body.position
-	town._trigger_interaction({"id":"npc_chen"})
-	check(not gs.flags.bamboo_unlocked and town._ambusher.visible,"witness the ambush even when rushing straight to Chen")
-	choose(m,branch % 2)
-	check(gs.quest_stage == "ambush_done" and "skill_guifan" in gs.learned_skills and not town._ambusher.visible,"intervene before reward")
-	m._close_dialogue()
-	check(town.player_body.position == start and not town._actors.npc_ajiu.visible,"reset staging, no forced movement")
+	check(town._stage._shard.visible != shard and town._stage._trail.visible != prints,"clues remain independently accessible")
+	var start := Vector3(4.8,0,0.77)
+	town.player_body.position = start
+	town._physics_process(1.0/60)
+	check(not gs.flags.bamboo_unlocked and town._stage.hook.visible and m._dlg_choices.is_empty(),"crossing threshold triggers attack without menu")
+	check(town._stage._case.is_visible_in_tree() and town._actors.clue_umbrella.marching(),"same case leaves the station before the attack")
+	advance_to(m,"e04_shout")
+	check(not town._stage._case.is_visible_in_tree() and not town._actors.clue_umbrella.marching(),"fugitive clears when text advances")
+	await wait_for_motion(town._actors.npc_ajiu,"boy intervenes")
+	advance_to(m,"e04_parry" if prints else "e04_bind")
+	check(town.player_actor.marching() and gs.quest_stage == "inn_delivered","hero intervenes before reward")
+	if branch != 0:
+		var fleeing: Node = town._stage.hook
+		check(fleeing.visible and fleeing.marching(),"strike drives hook away")
+		if branch == 1:
+			for frame: int in 480:
+				await process_frame
+				if fleeing.position.x > 11.48:
+					break
+			check(fleeing.visible and fleeing.position.z > -0.4 and fleeing.position.x > 11.35,"passes in front of the cart")
+			check(m._lead_time > 0.0,"the attacker flees before bandaging starts")
+			for frame: int in 360:
+				await process_frame
+				if not fleeing.visible:
+					break
+			check(not fleeing.visible and town.player_actor.global_position.distance_to(Vector3(6.72,0,0.16)) < 0.1,"Shen returns to the boy as Lu covers him")
+			check(not town.player_actor.sprite.flip_h and town.player_actor.sprite.frame == 3,"turn back to the boy before offering the belt")
+		advance_to(m,"e04_wrist" if prints else "e04_grin")
+		check(not fleeing.visible and not fleeing.marching(),"advancing never leaves the attacker behind")
+		advance_to(m,"e04_ambush_jade")
+		check(gs.quest_stage == "ambush_done" and "skill_guifan" in gs.learned_skills and not town._stage.hook.visible,"reward after fight")
+	key(m,KEY_F)
+	check(gs.flags.post_response == ("parry" if prints else "bind") and "skill_guifan" in gs.learned_skills,"skip never loses jade or skill")
+	check(town.player_body.position == start and town.player_actor.global_position == start and not town._actors.npc_ajiu.visible and not town._input_locked,"restore control")
 	m._switch_scene("world_map_mini","")
 	check("客栈" not in m._current_scene._goal.text and m._current_scene._sites.size()==3,"regional map")
 	m._switch_scene("qixi_bamboo","")
 	await process_frame
-	m._begin_ferry_dialogue()
-	if branch >= 2:
-		choose(m,0)
+	var dock: Node = m._current_scene
+	var hero_start: Vector3 = dock._dock_cast._hero.position
+	Input.action_press("move_right")
+	for tick in 60:
+		dock._process(1.0/60)
+	Input.action_release("move_right")
+	dock._process(1.0/60)
+	check(dock._dock_near == dock._btn_qin and dock._dock_cast._hero.position.x > hero_start.x+3,"walk to Qin")
+	var talk := InputEventAction.new()
+	talk.action = "interact"
+	talk.pressed = true
+	dock._unhandled_input(talk)
+	check(m._dlg_panel.visible and not dock._dock_ui.visible,"E opens dock dialogue and hides tracking")
 	var lines := str(m._dlg_lines)
-	check(("木盆" in lines) == (branch>0),"warning pays off")
-	check(("二更" in lines) == (branch%2==1) and ("铜指套" in lines) == (branch%2==0),"discovery pays off")
-	check("短箭" in lines and "阿九" in lines and not m._ferry_modal.visible,"threat before commitment")
-	m._close_dialogue()
+	check(("木盆" in lines) == shard and ("匣绳" in lines) == prints,"both clues pay off")
+	check("二更" in lines and "阿九" in lines and not m._ferry_modal.visible and m._dlg_choices.is_empty(),"conflict before commitment")
+	advance_to(m,"e05_arrow")
+	check(m._current_scene._dock_cast._seen.has("e05_arrow"),"physical arrow")
+	key(m,KEY_F)
 	check(m._ferry_modal.visible and gs.ferry_choice == "","choice remains with player")
-	m._select_ferry_route("rescue")
 	var b: Node = m._current_scene
-	check(b._in_battle and b._get_unit("enemy_hook").posture == (40 if branch%2==1 else 30),"parried wrist")
+	var press := InputEventKey.new()
+	press.keycode = KEY_SPACE
+	press.physical_keycode = KEY_SPACE
+	press.pressed = true
+	m._ferry_modal._input(press)
+	check(m._ferry_modal.visible and gs.ferry_choice == "","rapid taps do not lock in fate")
+	m._select_ferry_route("rescue")
+	check(not b._in_battle and m._departing and not m._can_leave_scene(),"locked until cast departs")
+	m._select_ferry_route("ledger")
+	check(gs.ferry_choice == "rescue","second request ignored")
+	key(m,KEY_E)
+	check(b._in_battle and not m._departing and b._get_unit("enemy_hook").posture == (30 if prints else 40),"parried wrist")
 	var bow: Dictionary = b._get_unit("enemy_crossbow")
 	for i in 4:
 		b._run_enemy_turn(bow)
-	check(b._get_unit("npc_ajiu").hp == [20,30,40,50][branch],"two arrows, one bandage or canvas")
+	check(b._get_unit("npc_ajiu").hp == (40 if prints else 30),"two arrows, bandage or canvas")
 	var flags: Dictionary = gs.flags.duplicate()
 	check(gs.load_slot("auto_pre_ferry").ok and gs.flags.post_response == flags.post_response and gs.flags.first_question == flags.first_question and gs.flags.bowl_clue == flags.bowl_clue,"save retains evidence")
-	check(gs.quest_stage == "ambush_done" and gs.ferry_choice == "" and gs.flags.umbrella_clue == (branch>=2),"restore before choice")
+	check(gs.quest_stage == "ambush_done" and gs.ferry_choice == "" and gs.flags.umbrella_clue == prints,"restore before choice")
 	m._switch_scene("qixi_bamboo","")
 	await process_frame
 	m._begin_ferry_dialogue()
-	if branch >= 2:
-		choose(m,1)
-	check("短箭" in str(m._dlg_lines) and not gs.in_combat(),"can reconsider")
-	m._close_dialogue()
+	check("捞人" in str(m._dlg_lines) and not gs.in_combat(),"can reconsider")
+	key(m,KEY_C)
+	key(m,KEY_F)
 	m._select_ferry_route("ledger")
 	var other: Node = m._current_scene
-	check(other._get_unit("enemy_bearer").posture == (50 if branch>=2 else 60) and not other._bandaged and not other._canvas_ready,"no carryover when changing routes")
+	key(m,KEY_F)
+	check(other._get_unit("enemy_bearer").posture == (50 if prints else 60) and not other._bandaged and not other._canvas_ready,"no carryover when changing routes")
 	m.free()
 	await process_frame

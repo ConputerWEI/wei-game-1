@@ -41,7 +41,8 @@ func _run() -> void:
 		quit(1)
 		return
 	gs._save_dir = scratch
-	for route: String in ["rescue","ledger"]:
+	var routes := ["ledger","rescue"] if "--ledger" in OS.get_cmdline_user_args() else ["rescue","ledger"]
+	for route: String in routes:
 		prefix = route + "_"
 		main = load("res://world/main.tscn").instantiate()
 		root.add_child(main)
@@ -124,6 +125,63 @@ func _walk_inn() -> void:
 			check(start.distance_to(inn._feet) <= maxf(0.01, stride), "A returns to start in inn")
 
 
+func _tap(code: Key) -> void:
+	_key(code,true)
+	_key(code,false)
+
+
+# 正常回归发真实快进键。实拍在每段关键动作上留一帧，录像完整播放。
+func _settle() -> void:
+	var room: Node = main._current_scene
+	if gs.in_combat():
+		return
+	for step in 9:
+		if not is_instance_valid(room) or room != main._current_scene or not (room._automatic or room._moving):
+			return
+		var page: String = room._page
+		var tactic: String = room._pending
+		if visual or movie:
+			var label: String = "cue_"+(tactic if tactic != "" else page)
+			var shot_at: float = room._duration*(0.49 if page in ["welcome","coffin","follow","door"] else 0.73)
+			for frame in 400:
+				if room._elapsed >= shot_at:
+					break
+				await process_frame
+			await _shot(label, 3)
+		if movie or (page == "tables" and prefix == "rescue_" and not visual):
+			# 至少让一段证词自行播完，确认能自然归还调查权。
+			for frame in 840:
+				if not is_instance_valid(room) or room != main._current_scene or room._page != page or not (room._automatic or room._moving):
+					break
+				await process_frame
+			if not check(not is_instance_valid(room) or room != main._current_scene or room._page != page or not (room._automatic or room._moving), "cinematic timeout "+page):
+				return
+		else:
+			room._next_press = 0
+			_tap(KEY_E if visual else KEY_F)
+	check(false,"cinematic did not yield to player")
+
+
+# 在可走区域用真实键盘事件接近目标，测试不能直接改脚底位置或指定焦点。
+func _approach(scene: Node, index: int, id: String) -> void:
+	var directions := [KEY_A]
+	if id == "follow":
+		directions = [KEY_RIGHT,KEY_UP]
+	for direction: Key in directions:
+		_key(direction,true)
+		for tick in 200:
+			await process_frame
+			if scene._nearest == index or (direction == KEY_RIGHT and scene._feet.x >= 940):
+				break
+		_key(direction,false)
+		await process_frame
+	if not check(scene._nearest == index and scene._hint.visible and scene._actions[index].label in scene._hint.text,"walk up to "+id+" "+str(scene._feet)):
+		return
+	await _shot("near_"+id,38)
+	scene._next_press = 0
+	_tap(KEY_E)
+
+
 func _path(ids: String) -> void:
 	for id: String in ids.split(" "):
 		if failed:
@@ -131,14 +189,49 @@ func _path(ids: String) -> void:
 		var scene: Node = main._current_scene
 		var found := false
 		for i: int in scene._actions.size():
-			if scene._actions[i].id == id:
-				# 固定步长录像无需等键盘去抖的真实时间。
-				scene._next_press = 0
+			if scene._actions[i].id != id:
+				continue
+			scene._next_press = 0
+			if scene._markers[i].visible:
+				check(not scene._buttons[i].visible and not scene._markers[i].text.is_valid_int(),"no numbered menu for "+id)
+				if id in ["tables","egret","follow","coffin"]:
+					await _approach(scene,i,id)
+				else:
+					scene._markers[i].pressed.emit()
+			elif scene._buttons[i].visible:
 				scene._buttons[i].pressed.emit()
-				found = true
-				break
+			else:
+				continue
+			found = true
+			break
 		if not check(found,gs.chapter.stage + " missing "+id):
 			return
+		if id in ["rope","whistle"]:
+			check(scene._pending == id and not gs.in_combat(), "tactic staged "+id)
+		if id in ["hidden","guarantor"]:
+			check(gs.chapter.identity == id and scene._automatic and scene._moving, "sign "+id)
+			check((scene._guest_end.y < 500) == (id == "hidden"), "Sang exits only when hidden")
+		if id in ["tables","child","kitchen"]:
+			check(id in gs.chapter.clues and scene._automatic, "one clue and no return prompt "+id)
+		if id in ["egret","follow"]:
+			check(scene._automatic and scene._body.visible and scene._pause.visible and not scene._markers[0].visible, "read before exploring "+id)
+			if id == "egret" and prefix == "rescue_" and not visual and not movie:
+				_tap(KEY_C)
+				for frame in 72:
+					await process_frame
+				var frozen: float = scene._elapsed
+				await process_frame
+				check(not gs.auto_read and not scene._moving and scene._elapsed == frozen and scene._body.visible, "manual reading keeps the clue open")
+				_tap(KEY_C)
+		if id == "child" and not visual and not movie:
+			check(gs.save_slot("slot_1").ok, "save during child interview")
+			_tap(KEY_F9)
+			check(main._current_scene != scene and main._current_scene._page == id and gs.chapter.clues.count(id) == 1, "reload cue without repeating clue")
+		await _settle()
+		if failed:
+			return
+		if not gs.in_combat() and main._current_scene._field:
+			check(not main._current_scene._body.visible and not main._current_scene._speaker.visible and main._current_scene._markers[0].visible, "no scroll while walking "+id)
 		await _shot("step_"+id,78 if movie else 3)
 
 
@@ -146,13 +239,50 @@ func _play(route: String) -> void:
 	var rescue := route == "rescue"
 	await _shot("00_title",96)
 	var started := Time.get_ticks_usec()
+	if not _press(main._title_overlay,"章节选读"):
+		return
 	if not _press(main._title_overlay,"持碗" if rescue else "持印"):
 		return
 	if timed:
 		print("CHAPTER_ENTRY cpu_ms=%.2f" % ((Time.get_ticks_usec()-started)/1000.0))
-	await _shot("01_chapter",84)
 	if not check(gs.current_map == "posthouse" and gs.ferry_choice == route,"entry"):
 		return
+	var room: Node = main._current_scene
+	var start: Vector2 = room._feet
+	var clerk: Vector2 = room._guest
+	check(gs.auto_read and room._automatic and not room._buttons[0].visible, "door plays without a choice")
+	if timed:
+		_tap(KEY_C)
+	for frame in 120:
+		if room._elapsed >= 0.24:
+			break
+		await process_frame
+	await _shot("01_chapter",84)
+	check(room._feet != start and room._guest != clerk, "hero and host move on entry")
+	if not movie:
+		if not timed:
+			_tap(KEY_C)
+		check(not gs.auto_read, "C pauses auto read")
+		var stopped: float = room._elapsed
+		_press(main._hud_bar,"侠客")
+		await process_frame
+		await process_frame
+		check(room._elapsed == stopped and room._locked, "menu suspends cue")
+		main._hero_panel.close()
+		_tap(KEY_C)
+		check(gs.auto_read, "resume auto read")
+		_tap(KEY_E)
+		check(gs.chapter.stage == "welcome" and room._automatic, "E advances one line")
+	await _settle()
+	if not check(gs.chapter.stage == "hall" and not room._moving, "entry yields at investigation"):
+		return
+	if not movie:
+		_tap(KEY_SPACE)
+		check(gs.chapter.stage == "hall" and gs.chapter.clues.is_empty(),"rapid confirm cannot pick a clue")
+	check(room._field and room._markers[0].visible and not room._buttons[0].visible and not room._body.visible,"scene investigation without scroll")
+	room._next_press = 0
+	_tap(KEY_1)
+	check(gs.chapter.stage == "hall","number keys cannot choose a clue")
 	await _walk_inn()
 	if failed:
 		return
@@ -188,14 +318,19 @@ func _play(route: String) -> void:
 		check(not reader.disabled,"manual slot ready")
 		reader.pressed.emit()
 		check(not main._save_modal.visible and id in gs.party and gs.current_map == "posthouse", "book reopens inn")
-	await _path("enter sit hall")
+		await _settle()
 	if not movie:
-		await _path("sides s01 compare chase token sides s02 pole s02 umbrella swallow sides s03 hoof lure horses saddle sides back")
+		await _path("sides s01 compare token s02 pole umbrella swallow s03 hoof lure saddle back")
 		if failed:
 			return
 		check(gs.equip_gear("item_saddle"),"saddle ready")
 		check(gs.hero_sheet().move == 4, "paper swallow")
-	await _path("tables hall child hall kitchen hall guess egret follow coffin plan")
+	await _path("tables child kitchen guess")
+	if not movie:
+		await _path("goose guess")
+		if not check(gs.chapter.stage == "guess","wrong table can be corrected"):
+			return
+	await _path("egret follow coffin")
 	if failed:
 		return
 	check(gs.save_slot("chapter").ok,"save before choice")
@@ -249,6 +384,7 @@ func _play(route: String) -> void:
 		b._btn_reload_auto.pressed.emit()
 		if not check(gs.chapter == snap and not gs.in_combat(), "tactical checkpoint"):
 			return
+		await _settle()
 		await _path(tactic)
 		b = main._current_scene
 	await _shot("06_battle",100)
@@ -284,8 +420,11 @@ func _play(route: String) -> void:
 		return
 	await _shot("09_win",78)
 	b._btn_return_town.pressed.emit()
+	await _settle()
 	await _shot("10_choice",116)
-	await _path(("hidden" if rescue else "guarantor")+" board trace finish")
+	if not check(gs.chapter.stage == "sign" and gs.chapter.identity == "", "fast forward stops before signature"):
+		return
+	await _path("hidden" if rescue else "guarantor")
 	if failed:
 		return
 	check(gs.chapter.finished and "item_seal2" in gs.inventory and "skill_zheyan" in gs.learned_skills and gs.hero_sheet().move == 4, "ending and lightness")

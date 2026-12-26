@@ -27,6 +27,7 @@ var _beat: Tween
 var _left := 0.0
 var selection := 0
 var deciding := false
+var directed := false
 
 
 func _ready() -> void:
@@ -150,6 +151,9 @@ func _draw() -> void:
 			PackedColorArray([base,Color("#24201986"),Color("#160f0a4b"),Color("#0f1414fc")]))
 	Ink.rule(self,Vector2(24,61),w-48,Color("#e5c287ad"))
 	Ink.rule(self,Vector2(w-35,h-11),74-w,Color("#c3995786"))
+	if directed:
+		var label := "C  暂停自动" if GameState.auto_read else "C  自动播放"
+		Ink.write(self,Vector2(w-753,h-46),label+"       F  略过此段",22,GOLD,395,true)
 	var length := maxf(160, speaker.text.length()*37.0+74)
 	Ink.wash(self,Rect2(_left-39,0,length+26,70),Color("#843328fe"))
 	Ink.rule(self,Vector2(_left-25,4),length,GOLD)
@@ -210,7 +214,7 @@ func _choice(b: Button, i: int) -> void:
 
 func _next(b: Button) -> void:
 	var active := Ink.SILK if b.is_hovered() else GOLD
-	Ink.write(b,Vector2(13,37),b.text,28,active,104)
+	Ink.write(b,Vector2(13,37),"下一句" if directed and b.text == "继续" else ("收起" if directed else b.text),28,active,104)
 	Ink.write(b,Vector2(115,36),"E / 空格",20,Ink.SILK,92,true)
 	var p := Vector2(231,29)
 	Ink.diamond(b,p,14,Scroll.SEAL,active)

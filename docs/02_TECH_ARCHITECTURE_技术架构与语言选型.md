@@ -1,6 +1,6 @@
 # 技术架构与语言选型
 
-**试玩版 0.3.2 · 序章与第一章 M01 浓缩版**　Windows 10 / 11 x86_64 为目标平台。macOS arm64 导出预设用于本机联调。运行和构建命令见[项目首页](../README.md)。
+**试玩版 0.3.3 · 序章与第一章 M01 浓缩版**　Windows 10 / 11 x86_64 为目标平台。macOS arm64 导出预设用于本机联调。运行和构建命令见[项目首页](../README.md)。
 
 ## 一、用什么语言
 
@@ -55,13 +55,13 @@ wei-game-1/
 
 ## 三、场景与规则怎样接起来
 
-Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://world/main.tscn`，单例为 `EventBus`、`DataLoader`、`GameState`、`BattleAudio`。水墨纸卷与朱砂菜单从[游戏状态](../game/core/game_state.gd)取数。青溪镇可走动，竹林渡口以按钮调查和交谈，三汊驿在屋内移动或直接选项。当前关卡接口与[序章演出需求](04_序章演出清单.md)对应如下。
+Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://world/main.tscn`，单例为 `EventBus`、`DataLoader`、`GameState`、`BattleAudio`。水墨纸卷与朱砂菜单从[游戏状态](../game/core/game_state.gd)取数。青溪镇、竹林渡口和三汊驿均支持走近交互或鼠标点选。三汊驿收起叙述卷后开放移动。当前关卡接口与[序章演出需求](04_序章演出清单.md)对应如下。
 
 | 操作 | 实际入口 | 结果与边界 |
 | --- | --- | --- |
 | 开局 | `reset_new_game()`、`get_dialogue_vars()` | `HERO_NAME` 固定为沈清尘，`player_name` 为只读属性。对白模板统一用此值 |
 | 调查和对话 | `submit_scene_event(event_id, payload)` | 返回 `dialogue_ids`、`flags_delta`、`affection_delta`。场景还用 `get_scene_props()` 与 `props_updated` 重画物件 |
-| 选船 | `choose_ferry_route(choice, tactic)` | 只在 `ambush_done` 接受 `rescue` 或 `ledger`。先写渡前档，失败则不进战。伞摊线索决定可选战术 |
+| 选船 | `choose_ferry_route(choice, tactic)` | 只在 `ambush_done` 接受 `rescue` 或 `ledger`。先写渡前档，失败则不进战。查过脚印时按选船结果自动挑篷或勾绳 |
 | 切换模式 | `request_mode(mode_request)`、`request_mode_toggle()` | `TURN_BASED` 与 `REAL_TIME` 共用集气和梆声。指定相同模式不会反转 |
 | 渡口结算 | `complete_ferry_battle(route, won)`、`request_turn_in()` | 胜后回镇交差，仅首次发奖。重复调用返回 `already_claimed` |
 | 战前准备 | `hero_sheet()`、`equip_gear(id)`、`equip_art(slot, skill_id)` | 侠客页按部位穿卸，武学页两个槽为 0、1。重复选择另一格的招式会互换，未学不能装 |
@@ -70,7 +70,7 @@ Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://
 | 第一章行动 | `chapter_view()`、`chapter_action(id)` | 根据当页选项推进调查、委托和签字。进入 `post_battle` 前写独立自动档。胜利事件由战场提交 |
 | 存读档 | `save_slot(slot_id)`、`load_slot(slot_id)` | 检查 `ok` 及 `error_code`。成功后按 `current_map` 重建场景，战斗中拒绝存档 |
 
-标题的 `title_party()` 与读档共用只读的 `_read_slot()`。校验四个槽位，只预览有效快照的队列。开篇分支保存在 `flags.first_question`、`flags.bowl_clue`、`flags.post_response`，旧档读入时补空值。读档前不会写回磁盘。
+标题的 `title_party()` 与读档共用只读的 `_read_slot()`。校验四个槽位，只预览有效快照的队列。开篇调查与救人结果保存在 `flags.bowl_clue`、`flags.umbrella_clue` 和 `flags.post_response`。保留 `flags.first_question` 兼容旧存档，新开局按验纸顺序接话。读档前不会写回磁盘。
 
 序章主线依次为 `start → letter_received → inn_delivered → ambush_done → ferry_chosen → battle_won → reported`。首次交差给出互斥线索并开放三汊驿。舆图的“远行”只播放序章结语。进入三汊驿后保留 `reported`，由独立的 `chapter` 字典推进第一章，战斗状态以 `in_combat()` 为准。
 
@@ -89,13 +89,19 @@ Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://
 - 通用伤害的试算值见[游戏策划案](01_GDD_游戏策划案.md)第三节。先算基础值，再乘方向、克制、破防、暴击和浮动，最后统一四舍五入并保底 1。例，攻击 40、倍率 1.5、防御 20 时基础为 47，无其他加成的背击为 61。序章教学中对阿九的固定伤害单列。
 - 先测试越界、占格、同刻行动、切换、护送死亡与末刻破防，再接镜头和特效。使用[序章验收表](03_序章_雁回渡.md)的 F01 至 F08 作为共用检查清单。
 
+### 主线演出
+
+- [街景调度](../game/world/town_story.gd)以台词 ID 和句序触发。主角的碰撞体固定，剧情中独立的角色节点能出手，交还控制时对齐脚底。转入下一句先收束上一拍。F 走同一个结束函数，若驿站奖品尚未结算，由任务阶段保证只发一次。
+- [根场景](../game/world/main.gd)在动作前留出无字时间，按句长自动续接，C 暂停续接。失焦暂停阅读计时。旧档中的问话、救法字段仍可读。新档顺序获得证词和验纸信息，沿用验纸标记让秦婆回应时辰。
+- [渡口调度](../game/world/dock_director.gd)与战棋共用场景。选船时先保存，写入成功再锁输入演出。跳过和正常完成都只调一次进战。渡前档保存调查结果，重新选船会重算本场准备。三汊驿按章节数据里的单一行动自动接话，选择与调查不代答。
+
 ### 渡口与脱围战的实装范围
 
 - [战斗计算](../game/combat/combat_math.gd)按目标朝向区分正、侧、背击。正斜角归侧击。按攻击前架势决定破防增伤，削架势独立结算。输入给定的暴击倍率与浮动，预览和结算可复用，不消耗随机数。
 - 渡口使用招式表的基础伤害，朝向影响近战掉血。教学敌人破防直接退场，阿九固定受伤。克制、暴击、伤害浮动、高地和破防后继续受击按通用规则测试，当前教学关不随机触发。
 - [战棋格](../game/combat/battle_grid.gd)用广度优先搜索标出全部可达格，用 A* 寻找一条最短路。两者共用四向邻格、占位和高度条件。同长路径按右、左、上、下入队。默认每步最多跨一级高度。单体、直线、扇形、十字、环周提供范围查询，直线和扇形按射线检查障碍。两战主要使用单体招式。横江拦检查正交直线上的第二格和中间阻挡。
 - [战场场景](../game/world/qixi_bamboo.gd)复用集气、选格、战前装配与打击反馈。渡口为 4 声梆响，脱围战为 5 声，脱围战移除渡口河道，增加木车、轮销与战术目标。敌方参数、部分战场布局和美术表现仍在场景脚本内。
-- [开篇验证](../tests/opening.gd)覆盖三种调查顺序、两种救法、旧存档与标题。 [自动战斗验证](../tests/auto_battle.gd)走真实按键、格心和按钮，验证中途接管和十二场基础配装自动战。
+- [开篇验证](../tests/opening.gd)覆盖查碗、查脚印的四种组合、两种自动救法、跳过演出、旧存档与标题。 [自动战斗验证](../tests/auto_battle.gd)走真实按键、格心和按钮，验证中途接管和十二场基础配装自动战。
 - [第一章规则测试](../tests/first_chapter.gd)与[试玩流程测试](../tests/chapter_demo.gd)覆盖章节状态和实际菜单、装配、战前档、战斗及结案。范围以当前脚本和实测记录为准。
 - [规则测试](../tests/combat_rules.gd)与[渡口场景测试](../tests/ferry_scenarios.gd)均通过 `python tools/test_godot.py` 在临时项目执行。场景测试含击退、越界与绕行、两线、支线、模式和存档。具体实测批次见[交接记录](collab/HANDOFF_LOG.md)。
 

@@ -31,6 +31,7 @@ var quest_stage: String = "start"
 var ferry_choice: String = "" # "" | "rescue" | "ledger"
 # 只在本次战斗有效。重建战场时沿用，读取渡前档则重新选。
 var ferry_tactic: String = ""
+var auto_read: bool = true  # 本次会话的阅读偏好，跨场景保留。
 var combat_mode: String = "TURN_BASED" # "TURN_BASED" | "REAL_TIME"
 
 var flags: Dictionary = {}

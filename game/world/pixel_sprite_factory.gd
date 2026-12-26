@@ -139,10 +139,24 @@ static func get_prop_texture(kind: String) -> ImageTexture:
 	var img: Image = Image.create(24, 24, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	match kind:
+		"half_jade":
+			for y in range(4,20):
+				for x in range(4,13):
+					var r := Vector2(x-12,y-12).length()
+					if r >= 3 and r < 8.2:
+						img.set_pixel(x,y,Color("#395543") if r > 7.2 or r < 3.6 else Color("#81bd9f"))
+			_fill_rect(img,6,8,2,4,Color("#efffcf"))
+			_fill_rect(img,11,17,1,6,Color("#bf3823"))
 		"bowl_inverted":
-			_fill_rect(img, 5, 10, 14, 7, Color(0.92, 0.91, 0.86, 1.0))
-			_fill_rect(img, 7, 8, 10, 2, Color(0.84, 0.82, 0.76, 1.0))
-			_fill_rect(img, 4, 17, 16, 2, Color(0.65, 0.63, 0.58, 1.0))
+			for y in range(9,18):
+				var x: int = [8,7,7,5,4,4,3,3,2][y-9]
+				_fill_rect(img,x,y,24-2*x,1,Color("#3b3033"))
+				if y != 9:
+					_fill_rect(img,x+1,y,22-2*x,1,Color("#b9bbc0"))
+					_fill_rect(img,x+2,y,18-2*x,1,Color("#fff2d6"))
+			_fill_rect(img,7,11,10,1,Color("#8b93a1"))
+			_fill_rect(img,4,16,16,1,Color("#435b83"))
+			_fill_rect(img,2,18,20,1,Color("#332326"))
 		"bowl_broken":
 			_fill_rect(img, 4, 15, 6, 4, Color(0.92, 0.91, 0.86, 1.0))
 			_fill_rect(img, 12, 16, 5, 3, Color(0.85, 0.84, 0.78, 1.0))

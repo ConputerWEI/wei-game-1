@@ -38,7 +38,11 @@ var _dlg_finished: Callable
 var _dlg_index: int = 0
 var _dlg_choices: Array = []
 
-var _ferry_tactic: String = ""
+var _directed := false
+var _departing := false
+var _lead_time := 0.0
+var _reading_time := 0.0
+var _choice_age := 0.0
 var _ferry_modal: PanelContainer
 var _party_modal: PanelContainer
 var _party_body: VBoxContainer
@@ -72,6 +76,17 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if _dlg_panel.visible:
+		if _dialogue.deciding:
+			_choice_age += delta
+		elif _lead_time > 0.0:
+			_lead_time -= delta
+			if _lead_time <= 0.0:
+				_dialogue.modulate.a = 1.0
+		elif _directed and GameState.auto_read and (get_window().has_focus() or DisplayServer.get_name() == "headless" or OS.has_feature("movie")):
+			_reading_time -= delta
+			if _reading_time <= 0.0:
+				_advance_dialogue()
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0 and _toast_label != null:
@@ -79,7 +94,7 @@ func _process(delta: float) -> void:
 
 
 func _overlay_open() -> bool:
-	return _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
+	return _departing or _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
 
 
 func _on_board() -> bool:
@@ -104,11 +119,29 @@ func _open_sheet(sheet: Control) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	var code: int = (event.keycode if event.keycode else event.physical_keycode) if event is InputEventKey else 0
+	if _departing:
+		if event.is_action_pressed("interact") or (code == KEY_F and event.is_pressed() and not event.is_echo()):
+			_current_scene.skip_departure()
+			get_viewport().set_input_as_handled()
+		return
+	if _dlg_panel.visible and _directed and event.is_pressed() and not event.is_echo():
+		if code in [KEY_C, KEY_F]:
+			get_viewport().set_input_as_handled()
+			if code == KEY_C:
+				GameState.auto_read = not GameState.auto_read
+				_dialogue.queue_redraw()
+			elif _dlg_choices.is_empty():
+				_close_dialogue()
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if _dlg_panel.visible and _dialogue.deciding:
-			var key: int = event.keycode
+			var key: int = code
 			if key in [KEY_LEFT,KEY_UP,KEY_RIGHT,KEY_DOWN]:
 				_dialogue.select(_dialogue.selection+(-1 if key in [KEY_LEFT,KEY_UP] else 1))
+			elif key in [KEY_ENTER,KEY_KP_ENTER,KEY_E,KEY_SPACE] and _choice_age < 0.28:
+				get_viewport().set_input_as_handled()
+				return
 			elif key in [KEY_ENTER,KEY_KP_ENTER,KEY_E,KEY_SPACE]:
 				(_dlg_btn_box.get_child(_dialogue.selection) as Button).pressed.emit()
 			elif key >= KEY_1 and key < KEY_1 + _dlg_btn_box.get_child_count():
@@ -166,6 +199,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("interact") and _dlg_panel.visible:
 		get_viewport().set_input_as_handled()
 		if _dialogue.deciding:
+			if _choice_age < 0.28:
+				return
 			(_dlg_btn_box.get_child(_dialogue.selection) as Button).pressed.emit()
 		else:
 			_advance_dialogue()
@@ -184,6 +219,7 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 	_toast_label.hide()
 	if not SCENE_PATHS.has(scene_id):
 		return
+	_departing = false
 	if _current_scene != null:
 		_world_container.remove_child(_current_scene)
 		_current_scene.queue_free()
@@ -273,6 +309,8 @@ func _on_dialogue_requested(payload: Dictionary) -> void:
 		return
 	_dlg_index = 0
 	_dlg_choices = payload.get("choices", [])
+	_directed = payload.get("directed",false) and _dlg_choices.is_empty()
+	_dialogue.directed = _directed
 	_dlg_finished = payload.get("on_finish", Callable())
 	_dlg_panel.visible = true
 	_toast_label.hide()
@@ -294,6 +332,17 @@ func _render_dialogue_line() -> void:
 	if _dlg_cues.has(_dlg_index) and _dlg_cues[_dlg_index].is_valid():
 		_dlg_cues[_dlg_index].call()
 	var cue := _expressions[_dlg_index]
+	_choice_age = 0.0
+	_lead_time = 0.0
+	_reading_time = clampf(0.51 + _dlg_lines[_dlg_index].length() / 8.0, 1.33, 9.2)
+	if _directed:
+		if _current_scene.has_method("stage_beat"):
+			_lead_time = _current_scene.stage_beat(cue.key, cue.index)
+		elif cue.index == 0 and _current_scene.has_method("story_beat"):
+			_current_scene.story_beat(cue.key)
+			if cue.key in ["e05_arrow","e05_oar"]:
+				_lead_time = 0.52
+	_dialogue.modulate.a = 0.0 if _lead_time > 0 else 1.0
 	_dialogue.present(cue.who, _dlg_speakers[_dlg_index], _dlg_lines[_dlg_index], cue.key, cue.index)
 	for child: Node in _dlg_btn_box.get_children():
 		_dlg_btn_box.remove_child(child)
@@ -325,6 +374,8 @@ func _render_dialogue_line() -> void:
 
 
 func _advance_dialogue() -> void:
+	if not _dlg_panel.visible:
+		return
 	if _dlg_index < _dlg_lines.size() - 1:
 		_dlg_index += 1
 		_render_dialogue_line()
@@ -335,6 +386,9 @@ func _advance_dialogue() -> void:
 func _close_dialogue() -> void:
 	if not _dlg_panel.visible:
 		return
+	_directed = false
+	_lead_time = 0
+	_dialogue.modulate.a = 1.0
 	var finish: Callable = _dlg_finished
 	_dlg_cues.clear()
 	_dlg_finished = Callable()
@@ -352,24 +406,9 @@ func _begin_ferry_dialogue() -> void:
 	if GameState.quest_stage != "ambush_done":
 		_open_ferry_modal()
 		return
-	_ferry_tactic = ""
-	if GameState.flags.umbrella_clue and DataLoader.dialogues.has("e05_pole"):
-		_on_dialogue_requested({
-			"dialogue_ids": ["e05_recognize", "e05_pole"],
-			"choices": [
-				{"label": "挑篷 · 挡下首箭", "action": _continue_ferry.bind("canvas")},
-				{"label": "勾绳 · 押匣人架势 -10", "action": _continue_ferry.bind("rope")}
-			]
-		})
-	else:
-		_continue_ferry("")
-
-
-func _continue_ferry(tactic: String) -> void:
-	_ferry_tactic = tactic
 	var ids: Array[String] = []
-	if not tactic.is_empty():
-		ids.append("e05_" + tactic)
+	if GameState.flags.umbrella_clue and DataLoader.dialogues.has("e05_pole"):
+		ids.append_array(["e05_recognize","e05_pole"])
 	if DataLoader.dialogues.has("e05_paper"):
 		if GameState.flags.get("bowl_clue",false):
 			ids.append("e05_children")
@@ -392,7 +431,7 @@ func _continue_ferry(tactic: String) -> void:
 		if DataLoader.dialogues.has("e05_arrow"):
 			ids.append("e05_arrow")
 		ids.append("e05_oar")
-	_on_dialogue_requested({"dialogue_ids": ids, "on_finish": _open_ferry_modal})
+	_on_dialogue_requested({"dialogue_ids": ids, "directed": true, "on_finish": _open_ferry_modal})
 
 
 func _open_ferry_modal() -> void:
@@ -406,15 +445,30 @@ func _open_ferry_modal() -> void:
 
 
 func _select_ferry_route(choice: String) -> void:
-	var res: Dictionary = GameState.choose_ferry_route(choice, _ferry_tactic)
-	_ferry_modal.visible = false
+	if not _ferry_modal.visible or _departing:
+		return
+	var tactic := ""
+	if GameState.flags.umbrella_clue:
+		tactic = "canvas" if choice == "rescue" else "rope"
+	# 先写渡前档。保存失败时仍在原地，不演出已经离岸的假象。
+	var res: Dictionary = GameState.choose_ferry_route(choice, tactic)
 	if not bool(res.get("ok", false)):
+		_ferry_modal.hide()
 		_show_toast("选船失败：" + str(res.get("error_code", "")))
 		_set_active_scene_locked(false)
 		return
-	_show_toast("渡前已存档，读档可重选渡船去向")
-	if _current_scene != null and _current_scene.has_method("start_ferry_battle"):
-		_current_scene.call("start_ferry_battle", choice)
+	_departing = true
+	_ferry_modal.hide()
+	_set_active_scene_locked(true)
+	_current_scene.depart(choice, _arrive.bind(_current_scene,choice))
+
+
+func _arrive(dock: Node, choice: String) -> void:
+	if dock != _current_scene or not _departing:
+		return
+	_departing = false
+	dock.start_ferry_battle(choice)
+	_sync_hud_visibility()
 
 
 func _close_book() -> void:
@@ -642,6 +696,7 @@ func _start_at(index: int) -> void:
 			# 避免第一次按下「踏入青溪镇」时拆掉整个世界又重新装载。
 			_title_overlay.hide()
 			_current_scene.place_player_at("gate")
+			_current_scene.enter_street()
 			_set_active_scene_locked(false)
 		1:
 			_open_save_modal()

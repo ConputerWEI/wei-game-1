@@ -77,24 +77,76 @@ func _check_town_input() -> void:
 	var beats: Array[String] = []
 	for i: int in range(main._dlg_lines.size()):
 		if props.bowl_inverted.visible:
-			beats.append("bowl" if props.umbrella_canopy.visible else "fold")
+			var beat := "bowl" if props.umbrella_canopy.visible else "fold"
+			if beats.is_empty() or beats.back() != beat:
+				beats.append(beat)
 		if props.bowl_broken.visible and not "break" in beats:
+			check(main._dlg_text.text == dl.dialogues.e02_warning.lines[1], "bowl breaks during Chen's warning")
 			beats.append("break")
 		main._advance_dialogue()
+	if props.bowl_broken.visible and not "break" in beats:
+		beats.append("break")
 	check(beats == ["bowl", "fold", "break"] and not main._dlg_panel.visible, "inn cue order")
 	check(props.bowl_broken.visible and props.umbrella_scales.visible, "end of inn scene")
 	town._trigger_interaction({"id": "umbrella_stall"})
 	check(gs.flags.umbrella_clue and dl.dialogues.e03_trace.lines[0] in main._dlg_lines, "discover the second case")
 	main._close_dialogue()
 	main._current_scene._trigger_interaction({"id": "npc_chen"})
-	check(gs.quest_stage == "inn_delivered" and main._dlg_choices.size() == 2, "witness attack before reward")
-	_choose(main,"手腕")
-	check(gs.flags.post_response == "parry", "parry persists")
+	check(gs.quest_stage == "inn_delivered" and main._dlg_choices.is_empty() and
+		dl.dialogues.e04_parry.lines[0] in main._dlg_lines and dl.dialogues.e04_bind.lines[0] not in main._dlg_lines,
+		"footprints lead to automatic parry before reward")
 	check("陆铮" in main._dlg_speakers and "苏晚晴" in str(main._dlg_lines), "escort introduced before dock")
+	var jade: int = main._dlg_lines.find(dl.dialogues.e04_ambush_jade.lines[0])
+	check(jade > 0, "Chen hands over the jade after the ambush")
+	for i in range(jade):
+		check(gs.quest_stage == "inn_delivered" and not gs.flags.bamboo_unlocked, "no early station reward")
+		main._advance_dialogue()
+	check(gs.quest_stage == "ambush_done" and gs.flags.post_response == "parry", "parry persists at handover")
 	main._close_dialogue()
 	town._trigger_interaction({"id": "npc_xu"})
 	check("陈伯" in str(main._dlg_lines), "Xu can now discuss Chen's injury")
+	main._close_dialogue()
+	gs.reset_new_game()
+	gs.submit_scene_event("e01_letter_pickup")
+	gs.submit_scene_event("e02_inn_delivery")
+	town._trigger_interaction({"id": "npc_chen"})
+	check(main._dlg_choices.is_empty() and dl.dialogues.e04_bind.lines[0] in main._dlg_lines
+		and dl.dialogues.e04_parry.lines[0] not in main._dlg_lines, "without footprints Shen binds the wound")
+	_key(KEY_F)
+	check(not main._dlg_panel.visible and gs.quest_stage == "ambush_done" and gs.flags.post_response == "bind"
+		and gs.inventory.count("item_jade_half") == 1, "fast-forward settles the unvisited handover once")
 	main.free()
+
+
+func _key(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = true
+	_tap(event)
+
+
+func _check_departure(main: Node, route: String, use_key: bool) -> void:
+	var battle: Node = main._current_scene
+	check(main._departing and not battle._in_battle and gs.ferry_choice == route and gs.in_combat(),
+		"departure commits route before battle")
+	check(not battle._dock_ui.visible and not battle._battle_ui.visible and not main._hud_bar.visible
+		and not main._ferry_modal.visible, "departure locks dock and battle controls")
+	check(gs.save_slot("slot_1").get("error_code") == "BATTLE_ACTIVE", "cannot save during departure")
+	for code: Key in [KEY_I, KEY_G, KEY_ESCAPE, KEY_F5, KEY_F9, KEY_R]:
+		_key(code)
+	check(main._current_scene == battle and main._departing and not main._hero_panel.visible
+		and not main._save_modal.visible and not battle._auto_enabled and not battle._in_battle,
+		"menus, quickload and autoplay blocked before landing")
+	if use_key:
+		_key(KEY_E)
+	else:
+		battle.skip_departure()
+	check(not main._departing and battle._in_battle and battle._battle_route == route
+		and battle._battle_ui.visible and not battle._dock_root.visible, "skip enters the selected battle")
+	var hero: Node = battle._unit_actors.get("mc_shen")
+	battle.skip_departure()
+	check(hero != null and battle._unit_actors.get("mc_shen") == hero, "second skip cannot restart battle")
 
 
 func _check_preparation(route: String) -> void:
@@ -102,24 +154,31 @@ func _check_preparation(route: String) -> void:
 	var main: Node = load("res://world/main.tscn").instantiate()
 	root.add_child(main)
 	main._title_overlay.visible = false
-	for id: String in ["e01_letter_pickup", "e02_inn_delivery", "e03_umbrella_clue", "e04_ambush_jade"]:
+	for id: String in ["e01_letter_pickup", "e02_inn_delivery", "e03_umbrella_clue"]:
 		gs.submit_scene_event(id)
-	main._switch_scene("qixi_bamboo", "")
-	await root.get_tree().process_frame
-	var battle: Node = main._current_scene
+	gs.submit_scene_event("e04_ambush_jade", {"response":"parry"})
+	gs.current_map = "qixi_bamboo"
 	check(not gs.choose_ferry_route(route, "both").ok and gs.ferry_choice == "", "invalid combined tactic")
-	check(_press_button(battle._dock_ui, "秦婆"), "clue at dock")
-	check(main._dlg_text.text == dl.dialogues.e05_recognize.lines[0] and dl.dialogues.e05_pole.lines[0] in main._dlg_lines, "identify the peddler at the dock")
-	for cover: bool in [true, false]:
-		check(main._dlg_panel.visible and main._dlg_choices.size() == 2 and gs.ferry_choice == "", "choose one use for pole")
-		_choose(main, "挑篷" if cover else "勾绳")
-		check(not main._ferry_modal.visible and "阿九" in main._dlg_speakers, "crew still debates the route")
-		_choose(main, "知道了")
-		check(_press_button(main._ferry_modal, "选择守渡" if route == "rescue" else "选择截账"), "choose route after preparation")
-		check(gs.ferry_tactic == ("canvas" if cover else "rope"), "tactic committed with the boat")
+	# 先直测非默认搭配，失败后回读真正的渡前档，再由对话和选船界面决定常规搭配。
+	for via_ui: bool in [false, true]:
+		var cover := (route == "rescue") == via_ui
+		var tactic := "canvas" if cover else "rope"
+		if via_ui:
+			check(main._dlg_panel.visible and main._dlg_choices.is_empty() and gs.ferry_choice == "",
+				"the pole does not require another choice")
+			check(main._dlg_text.text == dl.dialogues.e05_recognize.lines[0] and dl.dialogues.e05_pole.lines[0] in main._dlg_lines,
+				"identify the peddler at the dock")
+			check(not main._ferry_modal.visible and "阿九" in main._dlg_speakers, "crew debates before the route choice")
+			_key(KEY_F)
+			check(_press_button(main._ferry_modal, "选择守渡" if route == "rescue" else "选择截账"), "choose route after fast-forward")
+			_check_departure(main, route, true)
+		else:
+			check(gs.choose_ferry_route(route, tactic).ok, "explicit alternate tactic " + tactic)
+		check(gs.ferry_tactic == tactic, "tactic committed with the boat")
 		main._switch_scene("qixi_bamboo", "")
 		await root.get_tree().process_frame
-		battle = main._current_scene
+		var battle: Node = main._current_scene
+		check(battle._in_battle and not main._departing, "scene re-entry does not repeat departure")
 		for attempt: int in range(2):
 			var bearer: Dictionary = battle._get_unit("enemy_bearer")
 			var victim: Dictionary = battle._get_unit("npc_ajiu" if route == "rescue" else "mc_shen")
@@ -136,7 +195,7 @@ func _check_preparation(route: String) -> void:
 			if attempt == 0:
 				battle._btn_retry.pressed.emit()
 		preparations += 1
-		if cover:
+		if not via_ui:
 			battle._btn_reload_auto.pressed.emit()
 			check(gs.flags.umbrella_clue and gs.ferry_tactic.is_empty() and gs.cultivation_points == 0 and gs.quest_stage == "ambush_done", "reload retains clue only")
 	main.free()
@@ -321,6 +380,7 @@ func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
 	check(main._ferry_modal.visible and not main._dlg_panel.visible, "dialogue then choice")
 	check(gs.quest_stage == "ambush_done" and gs.ferry_choice == "", "no choice before player confirms")
 	check(_press_button(main._ferry_modal, "选择守渡" if route == "rescue" else "选择截账"), "route button")
+	_check_departure(main, route, false)
 	check(bamboo._in_battle and gs.ferry_choice == route, "chosen battle")
 	# Full battle is covered separately. Drive the actual inn and both follow-up conversations.
 	gs.complete_ferry_battle(route, true)
