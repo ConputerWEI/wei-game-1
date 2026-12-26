@@ -311,7 +311,9 @@ func run(window: Window) -> void:
 
 	var main: Node = (load("res://world/main.tscn") as PackedScene).instantiate()
 	_window.add_child(main)
-	_check(_press_button(main._title_overlay, "踏入青溪镇") and bool(main._hud_bar.visible), "start game from title")
+	_check(_press_button(main._title_overlay, "踏入青溪镇"), "start game from title")
+	_tap_physical_interact(KEY_F)
+	_check(not main._intro.visible and bool(main._hud_bar.visible), "skip night opening to town")
 
 	var town: Node = main._current_scene
 	await _settle_camera(town, 8)

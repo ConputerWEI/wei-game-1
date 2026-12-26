@@ -1,0 +1,249 @@
+extends SceneTree
+## --fixed-fps 60 --quit-after 2200。实景取图加 --disable-render-loop 和 -- --out=绝对目录。
+## 帧时单独使用 --resolution 2560x1440 --disable-vsync --max-fps 120 --script ... -- --frame-times。
+const Road := preload("res://world/road_walk.gd")
+var gs: Node
+var main: Node
+var atlas: Control
+var out := ""
+var checks := 0
+var failed := false
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failed = true
+		printerr("ROAD_WALK_FAIL frame=",Engine.get_process_frames()," ",label)
+	return ok
+
+
+func _frames(count: int) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _key(code: Key, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _tap(code: Key) -> void:
+	_key(code,true)
+	_key(code,false)
+
+
+func _walk(code: Key, frames: int) -> void:
+	_key(code,true)
+	await _frames(frames)
+	_key(code,false)
+	await _frames(2)
+
+
+func _click(at: Vector2) -> void:
+	var xy: Vector2 = atlas._sheet.get_global_transform_with_canvas()*at
+	for down: bool in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = xy
+		event.global_position = xy
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		event.pressed = down
+		root.push_input(event,true)
+
+
+func _shot(label: String) -> void:
+	if out.is_empty():
+		return
+	RenderingServer.force_draw(false)
+	var image := root.get_texture().get_image()
+	_check(image != null and not image.is_empty() and image.save_png(out.path_join(label+".png")) == OK,
+			"capture "+label)
+
+
+func _arrive(id: int) -> bool:
+	for frame: int in 540:
+		if atlas._walk.route.is_empty():
+			break
+		await process_frame
+	await _frames(2)
+	return _check(atlas._near == id and atlas._walk.feet.distance_to(Road.stop(id)) < 2
+			and not atlas._walk.moving and atlas._walk.route.is_empty(),"reach "+str(id))
+
+
+func _branches() -> void:
+	# 留灯祠的四条路必须能按直觉选中，不能卡在桥拱或台阶的短弯上。
+	var road := Road.new()
+	var directions := [Vector2.DOWN,Vector2.RIGHT,Vector2.UP,Vector2.LEFT]
+	for target: int in directions.size():
+		road.reset(4)
+		for step: int in 250:
+			road.advance(directions[target],1.0/60)
+		_check(road.feet.is_equal_approx(Road.stop(target)),"shrine fork "+str(target))
+	road.reset(3)
+	for step: int in 340:
+		road.advance(Vector2.UP,1.0/60)
+	_check(road.feet.is_equal_approx(Road.stop(5)),"from reeds up to bell")
+
+
+func _journey() -> void:
+	main._start_at(0)
+	_tap(KEY_F)
+	await _frames(5)
+	var town: Node = main._current_scene
+	var gate: Vector3 = town.player_body.position
+	_tap(KEY_G)
+	await _frames(3)
+	if not _check(gs.current_map == "world_map_mini","G opens roads"):
+		return
+	atlas = main._current_scene
+	var start: Vector2 = atlas._walk.feet
+	_check(atlas._near == 0 and atlas._sites.size() == 3 and atlas._sites[1].disabled
+			and atlas._sites[2].disabled,"start at town with two locked destinations")
+	_shot("01_start")
+	await _walk(KEY_D,25)
+	var midway: Vector2 = atlas._walk.feet
+	_check(midway.x > start.x+45 and midway.y < start.y and town.player_body.position == gate,
+			"D follows the rising trail without moving the town")
+	await _walk(KEY_LEFT,9)
+	_check(atlas._walk.feet.x < midway.x-10,"left arrow reverses on same path")
+	_click(Road.stop(4))
+	if not (await _arrive(4)):
+		return
+	_tap(KEY_E)
+	_check(not atlas._events.active() and not atlas._notice.is_empty(),"shrine explains the missing errand")
+	_shot("02_locked")
+	_click(atlas._signs[3].get_rect().get_center())
+	await _frames(30)
+	_check(atlas._walk.moving and atlas._walk.feet.x < Road.stop(4).x
+			and atlas._walk.feet.x > Road.stop(3).x and not atlas._events.active(),"reed marker walks, never teleports")
+	await _walk(KEY_RIGHT,4)
+	_check(atlas._walk.route.is_empty() and not atlas._walk.moving,"manual input interrupts route")
+	_click(Vector2(172,512)*Road.SCALE) # 直接点芦花汀的茅屋也能沿路抵达。
+	if not (await _arrive(3)):
+		return
+	_shot("03_reed")
+	_tap(KEY_E)
+	if not _check(atlas._events.active(),"E examines the reeds"):
+		return
+	var at: Vector2 = atlas._walk.feet
+	await _walk(KEY_W,9)
+	atlas._back.pressed.emit()
+	_check(main._current_scene == atlas and atlas._events.active() and atlas._walk.feet == at,
+			"event owns walking and fold")
+	_shot("04_event")
+	_tap(KEY_ESCAPE)
+	await _frames(4)
+	if not _check(main._current_scene == atlas and not atlas._events.active(),"first Esc closes only event"):
+		return
+	_tap(KEY_G)
+	if not _check(main._current_scene == town and town.player_body.position == gate,"second G restores field"):
+		return
+	for event_id: String in ["e01_letter_pickup","e02_inn_delivery","e04_ambush_jade"]:
+		_check(gs.submit_scene_event(event_id).ok,event_id)
+	gs.party.assign(["mc_shen","ally_su","ally_lu"])
+	_tap(KEY_G)
+	await _frames(4)
+	_check(not atlas._sites[1].disabled and atlas._sites[2].disabled and atlas._suggested == 1,"ferry objective")
+	_click(Road.stop(1))
+	await _frames(93)
+	var hero: Vector2 = atlas._walk.feet
+	var first: Vector2 = atlas._walk.follower(1)
+	var last: Vector2 = atlas._walk.follower(2)
+	_check(hero.x > first.x and first.x > last.x and hero.distance_to(last) > 64,"party trails along eastern fork")
+	_shot("05_party")
+	if not (await _arrive(1)):
+		return
+	_shot("06_ferry")
+	_tap(KEY_E)
+	await _frames(4)
+	_check(gs.current_map == "qixi_bamboo" and not atlas.visible,"E enters unlocked ferry")
+
+
+# 只统计打开舆图后三人实际赶路的帧，不掺入原地停步、截图或首次加载。
+func _measure_travel() -> void:
+	main._start_at(0)
+	_tap(KEY_F)
+	await _frames(10)
+	for id: String in ["e01_letter_pickup","e02_inn_delivery","e04_ambush_jade"]:
+		if not _check(gs.submit_scene_event(id).ok,id):
+			return
+	gs.party.assign(["mc_shen","ally_su","ally_lu"])
+	_tap(KEY_G)
+	await _frames(4)
+	atlas = main._current_scene
+	var samples := PackedInt64Array()
+	var stalls: Array[String] = []
+	var over := 0
+	var total := 0
+	for dest: int in [1,3,5,0]:
+		_click(Road.stop(dest))
+		var last := Time.get_ticks_usec()
+		while not atlas._walk.route.is_empty() and total < 35000000:
+			await process_frame
+			var now := Time.get_ticks_usec()
+			var elapsed := now-last
+			samples.append(elapsed)
+			total += elapsed
+			if elapsed > 16667:
+				over += 1
+			if elapsed > 33333:
+				stalls.append("site=%d sample=%d feet=%s dt=%.2f" % [
+					dest,samples.size(),atlas._walk.feet.round(),elapsed/1000.0])
+			last = now
+		if not _check(atlas._walk.feet.distance_to(Road.stop(dest)) < 2.0,"travel "+str(dest)):
+			return
+		await _frames(4)
+	if not _check(samples.size()>100,"insufficient movement"):
+		return
+	samples.sort()
+	for stall: String in stalls:
+		print("ROAD_STALL ",stall)
+	print("ROAD_TIMING size=%s frames=%d fps=%.1f p99=%.2f worst=%.2f over16=%d" % [
+		root.size, samples.size(), samples.size()*1000000.0/total,
+		samples[ceili(0.99*samples.size())-1]/1000.0, samples[-1]/1000.0, over])
+
+
+func _run() -> void:
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--out=") and DisplayServer.get_name() != "headless":
+			out = arg.trim_prefix("--out=")
+			if not _check(out.is_absolute_path() and DirAccess.make_dir_recursive_absolute(out) == OK,"capture path"):
+				root.get_node("BattleAudio").finish(1)
+				return
+	gs = root.get_node("GameState")
+	_branches()
+	var scratch := "user://roads_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()]
+	if not _check(DirAccess.make_dir_absolute(scratch) == OK,"isolated saves"):
+		root.get_node("BattleAudio").finish(1)
+		return
+	var previous: String = gs._save_dir
+	gs._save_dir = scratch
+	gs.reset_new_game()
+	main = load("res://world/main.tscn").instantiate()
+	root.add_child(main)
+	await _frames(3)
+	if "--frame-times" in OS.get_cmdline_user_args():
+		if _check(out.is_empty() and DisplayServer.get_name() != "headless"
+				and "--fixed-fps" not in OS.get_cmdline_args() and "--disable-render-loop" not in OS.get_cmdline_args(),
+				"frame times require a real window with no capture or fixed step"):
+			await _measure_travel()
+	else:
+		await _journey()
+	main.free()
+	gs.reset_new_game()
+	gs._save_dir = previous
+	for file: String in DirAccess.get_files_at(scratch):
+		DirAccess.remove_absolute(scratch.path_join(file))
+	_check(DirAccess.remove_absolute(scratch) == OK,"clean temporary saves")
+	if not failed:
+		print("ROAD_WALK_PASS checks=",checks)
+	root.get_node("BattleAudio").finish(1 if failed else 0)

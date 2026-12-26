@@ -9,7 +9,10 @@ static func entries() -> Array[Dictionary]:
 		var c: Dictionary = GameState.chapter
 		var done := int(c.get("s01","") != "") + int(c.get("s02","") != "") + int(c.get("s03","") != "")
 		var report := "已记 %d 条见闻     支线 %d / 3" % [c.get("clues",[]).size(),done]
-		rows.append(_row("main","活人的丧席",view.get("goal","查访驿馆"),"",report))
+		if c.get("stage") == "end" and c.get("finished") and not GameState.road_memories.has("bell"):
+			rows.append(_row("main","半声钟","按 G，沿西北山道上听钟岭","","芦花汀的老人懂绳结，留灯祠的孩子会看风。也可以直接上山。"))
+		else:
+			rows.append(_row("main","活人的丧席",view.get("goal","查访驿馆"),"",report))
 		return rows
 	if GameState.current_map == "qixi_bamboo":
 		if stage == "ambush_done":

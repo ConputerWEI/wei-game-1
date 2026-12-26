@@ -1,6 +1,6 @@
 # 技术架构与语言选型
 
-**试玩版 0.3.6 · 序章与第一章 M01 浓缩版**　Windows 10 / 11 x86_64 为目标平台。macOS arm64 导出预设用于本机联调。运行和构建命令见[项目首页](../README.md)。
+**试玩版 0.3.7 · 序章与第一章 M01 浓缩版**　Windows 10 / 11 x86_64 为目标平台。macOS arm64 导出预设用于本机联调。运行和构建命令见[项目首页](../README.md)。
 
 ## 一、用什么语言
 
@@ -70,7 +70,7 @@ Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://
 | 第一章行动 | `chapter_view()`、`chapter_action(id)` | 根据当页选项推进调查、委托和签字。进入 `post_battle` 前写独立自动档。胜利事件由战场提交 |
 | 存读档 | `save_slot(slot_id)`、`load_slot(slot_id)` | 检查 `ok` 及 `error_code`。成功后按 `current_map` 重建场景，战斗中拒绝存档 |
 
-标题的 `title_party()` 与读档共用只读的 `_read_slot()`。校验四个槽位，只预览有效快照的队列。开篇调查与救人结果保存在 `flags.bowl_clue`、`flags.umbrella_clue` 和 `flags.post_response`。保留 `flags.first_question` 兼容旧存档，新开局按验纸顺序接话。读档前不会写回磁盘。
+标题的 `title_party()` 与读档共用只读的 `_read_slot()`。校验五个槽位，只预览有效快照的队列。开篇调查与救人结果保存在 `flags.bowl_clue`、`flags.umbrella_clue` 和 `flags.post_response`。保留 `flags.first_question` 兼容旧存档，新开局按验纸顺序接话。读档前不会写回磁盘。
 
 序章主线依次为 `start → letter_received → inn_delivered → ambush_done → ferry_chosen → battle_won → reported`。首次交差给出互斥线索并开放三汊驿。舆图的“远行”只播放序章结语。进入三汊驿后保留 `reported`，由独立的 `chapter` 字典推进第一章，战斗状态以 `in_combat()` 为准。
 
@@ -117,12 +117,14 @@ Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://
 
 固定频率走查与帧时测量分开。用 `godot --path game --resolution 2560x1440 --disable-vsync --script "$PWD/tests/chapter_journey.gd" -- --frame-times` 记录新档到结案的真实帧间隔。保持窗口前台，可再加 `--ledger`。按地图拆段，切场首帧计入到达段。固定路径对照用包内 `-- --perf-probe`。均不等同于 GPU 独占耗时或 Windows 实测。
 
-### 存档 v3
+### 存档 v4
 
 - 默认路径为 `user://saves/`。显式加 `-- --demo-test` 使用独立测试目录 `user://demo_test_010/`。临时测试工程另设随机项目名。
 - 选船前写 `auto_pre_ferry`，选择脱围战术前的进度写 `auto_workshop`。手动档为 `slot_1`、`slot_2`，F5 与 F9 都针对前者。读战前档可重选，场内重试保留战术。
 - 快照记录姓名、地图、序章进度、同伴、好感、物品、修为、经脉、已学武学、两个招式位、三件装备位置及 `chapter`。先写临时文件并回读解析，再备份原文件并重命名。读入时先校验完整快照，遇到更高版本拒绝读入及覆盖。
 - v1 先补切磋、请教和赠礼标记以及符合进度的礼物。v2 迁至 v3 时统一姓名，保留已学招式，初始化招式位、装备位和空章节。按原完成记录补物品，经过驿站者补归帆。迁移在内存中进行，下次保存才写新格式。
+- v3 迁到 v4 时按已过战次补空的 `victory_notes`，不倒推命中。读取早期 v4 时允许缺少 `road_memories`，用空表补齐。关卡、见闻与已学武学互相校验，拒绝超前结果。地图途中路线、木人状态和计时不落盘。
+- 听钟岭确认结局并返回官道时写 `auto_road`，不占用两份战前档或手动槽位。重访不再写入。读取后在舆图继续，存档列表标明留渡或开路。
 
 ## 四、交付与测试
 
@@ -155,3 +157,14 @@ Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://
 - `posthouse.gd` 将驿馆、作坊、厨房、车马棚和纸扎铺分开绘制。单独的 `inn_life.gd`、`paper_lane.gd`、`stable_scene.gd` 处理背景、道具和过巷动作。图集说明见[室内](12_三汊驿场景图集.md)、[街道与道具](13_驿街道具图集.md)和[场内人物](14_驿街人物图集.md)。
 - 进驿馆后在对白期间准备护车场地及演员，每帧至多一人。机位、战斗状态、出场队友和配装在开战时绑定。正常胜出后恢复之前的驿馆，重试和读盘清除旧场景。由 `map_return.gd` 验证折返、镜头、快速切换和菜单还控。
 - 伏弩的青圈是可站入的格。放箭时读取站位，出招时记录击中材质，落点仅负责声画。复用八声部，保留 75 毫秒起手、远程飞行时间与 110 毫秒落销。战斗和切换提示选用 28 条 OpenAI Sound 原创拟音，本机剪辑、混合与电平调整后按单声道 48 kHz 16 位 PCM 导入，关闭裁切、归一化和循环。镇上过场继续用原有采样。使用 `tests/cart_guard.gd` 核对挡箭、托管接管、提前完成目标与残局清理。
+
+## 0.3.7 山河行路
+
+- [山河舆图](../game/world/world_map_mini.gd)用 1920×1080 逻辑画布绘制。运行时地图底图和题签独立，队伍沿[道路](../game/world/road_walk.gd)的折线行走。伙伴按走过的距离取点。三件见闻共用[路遇](../game/world/road_events.gd)的输入与绘制。事件未关闭前，底图不接收方向与快存。
+- [夜渡](../game/world/night_opening.gd)负责一次性演出、雨声和短音的生命周期。跳过、读档和新档重入分开测试。木人演算复用正面打击公式，战后按[胜场笔记](../game/systems/victory_notes.gd)累计主角有效招式。
+- [试玩与美术说明](15_山河行路与试招.md)列出输入、剧情、贴图、听钟窗口和人员分工。先用 `python tools/test_godot.py` 做隔离测试。测帧时分别执行以下命令，测试会创建临时存档并清理。固定帧演示和无渲染测试都不能用来声称性能达标。
+
+```sh
+godot --path game --resolution 2560x1440 --disable-vsync --max-fps 120 --script "$PWD/tests/road_walk.gd" -- --frame-times
+godot --path game --resolution 2560x1440 --disable-vsync --max-fps 120 --script "$PWD/tests/chapter_journey.gd" -- --frame-times --ledger
+```

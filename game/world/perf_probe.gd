@@ -38,8 +38,9 @@ func _run() -> void:
 	var warm_until := Time.get_ticks_usec() + 1_500_000
 	while Time.get_ticks_usec() < warm_until:
 		await get_tree().process_frame
-	await _sample("title_to_town", 1200, func(_ms: int) -> void: start.pressed.emit(), true)
-	if _main._title_overlay.visible or GameState.current_map != "qixi_town":
+	await _sample("night_opening", 10000, func(_ms: int) -> void: start.pressed.emit(), true)
+	await _sample("title_to_town", 3000, func(_ms: int) -> void: pass, true)
+	if _main._intro.visible or _main._title_overlay.visible or GameState.current_map != "qixi_town":
 		_fail("town did not open")
 		return
 	_main._current_scene._trigger_interaction({"id": "npc_ajiu"})

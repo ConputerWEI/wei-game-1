@@ -67,6 +67,7 @@ func _approach(player: CharacterBody3D, title: Control) -> void:
 
 func _street(main: Node, title: Control) -> void:
 	main._start_at(0)
+	preload("night_opening.gd").skip(main)
 	if not _check(gs.current_map == "qixi_town" and not main._title_overlay.visible,"new game"):
 		return
 	await _expect(title,"青溪镇")

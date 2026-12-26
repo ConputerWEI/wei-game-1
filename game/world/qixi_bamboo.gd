@@ -11,11 +11,13 @@ const DOCK_PATH := Vector3(-6.8,0,-1.32)
 const DOCK_SPEED := 4.65
 const Grid = preload("res://combat/battle_grid.gd")
 const Combat = preload("res://combat/combat_math.gd")
+const Notes := preload("res://systems/victory_notes.gd")
 const DIRECTIONS := {Vector2i.UP: "↑", Vector2i.DOWN: "↓", Vector2i.LEFT: "←", Vector2i.RIGHT: "→"}
 var _effects := preload("res://world/battle_feedback.gd").new()
 var _highlighted := {}
 var _assist_ready := true
 var _victory_wait: Tween
+var _study_attempt: Notes
 var _grid: Grid
 var _grid_w: int = 12
 var _grid_h: int = 8
@@ -387,6 +389,7 @@ func _spawn_cell(unit_id: String, fallback: Vector2i) -> Vector2i:
 
 
 func start_ferry_battle(route: String) -> void:
+	_study_attempt = Notes.new()
 	BattleAudio.fighting(true)
 	if _victory_wait != null:
 		_victory_wait.kill()
@@ -769,7 +772,7 @@ func _execute_skill_on(attacker: Dictionary, target: Dictionary, skill_key: Stri
 		if Grid.distance(attacker.cell, target.cell) > int(skill.range):
 			_hud_log.text = "【%s】距离不足，请先移动贴近。" % skill.name
 			return
-		var first_hit := _strike(attacker, target, skill)
+		var first_hit := _strike(attacker, target, skill, _study_attempt)
 		if attacker.id == "mc_shen" and target.alive:
 			_try_assist(target, first_hit)
 	_finish_active_turn(attacker)
@@ -883,7 +886,7 @@ func _show_contact(message: String) -> void:
 	_refresh_battle_visuals()
 
 
-func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary) -> String:
+func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary, attempt: Notes = null) -> String:
 	var delta_cell: Vector2i = target.cell - actor.cell
 	var step := Vector2i(signi(delta_cell.x), signi(delta_cell.y))
 	if Grid.STEPS.has(step):
@@ -892,6 +895,9 @@ func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary) -> String
 		skill = skill.duplicate()
 		skill.posture += int(_bonuses.posture)
 	var result := Combat.strike(actor, target, skill)
+	# 手动和自动都在这里扣血。只有已通过范围和两格装配检查的指令携带本局记录。
+	if attempt != null:
+		attempt.record(actor.id, target.id, skill.get("id", ""), result)
 	var before := target.duplicate()
 	target.hp = result.hp
 	target.posture = result.posture
@@ -1098,7 +1104,9 @@ func _finish_battle(won: bool, message: String) -> void:
 	_auto_enabled = false
 	_clock.active_unit_id = ""
 	if not chapter_battle:
-		GameState.complete_ferry_battle(_battle_route, won)
+		GameState.complete_ferry_battle(_battle_route, won, _study_attempt)
+	if not won:
+		_study_attempt = null
 	# 战斗逻辑已完成。等最后一道刀光落下再显示结算面板，重试会取消旧回调。
 	if _effects.is_processing():
 		_victory_wait = create_tween()
@@ -1751,8 +1759,10 @@ func _build_ui() -> void:
 	_btn_return_town = Button.new()
 	_btn_return_town.text = "去驿簿前签字" if chapter_battle else "返回青溪镇交差"
 	_btn_return_town.pressed.connect(func() -> void:
+		if not _battle_over or not _btn_return_town.visible:
+			return
 		if chapter_battle:
-			GameState.chapter_action("won")
+			GameState.chapter_action("won", _study_attempt)
 		else:
 			EventBus.scene_change_requested.emit("qixi_town", "inn")
 	)

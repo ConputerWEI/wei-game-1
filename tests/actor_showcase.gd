@@ -71,13 +71,14 @@ func _record() -> void:
 	state.auto_read = false
 	_main = load("res://world/main.tscn").instantiate()
 	root.add_child(_main)
-	# 锁掉录制中的手动快存、快读；对话和移动由下方时间线驱动。
-	_main.set_process_unhandled_input(false)
 	for button: Button in _main._title_overlay.find_children("*", "Button", true, false):
 		if button.text == "踏入青溪镇":
 			button.pressed.emit()
 			break
-	if _main._title_overlay.visible:
+	preload("night_opening.gd").skip(_main)
+	# 进入街景后锁掉手动快存、快读，对话和移动由下方时间线驱动。
+	_main.set_process_unhandled_input(false)
+	if _main._title_overlay.visible or _main._intro.visible:
 		_finish("could not enter town")
 		return
 	# 复用探针的战棋指令，选船、回镇、远行均走正式按钮。不要加入场景树，以免启动计时测试。

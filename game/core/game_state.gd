@@ -12,11 +12,13 @@ const TRAINING_DEFAULTS := {
 	"spar_won_ally_lu": false, "spar_won_ally_su": false,
 	"taught_ally_lu_skill_hengjianglan": false, "taught_ally_su_skill_xudengzhen": false
 }
-const SAVE_SCHEMA_VERSION: int = 3
+const SAVE_SCHEMA_VERSION: int = 4
 const Journey := preload("res://systems/progression.gd")
 const FirstChapter := preload("res://systems/first_chapter.gd")
 const HERO_NAME := "沈清尘"
 const Arts := preload("res://systems/martial_loadout.gd")
+const Notes := preload("res://systems/victory_notes.gd")
+const AUTO_ROAD_SLOT := "auto_road"
 const AUTO_PRE_FERRY_SLOT: String = "auto_pre_ferry"
 
 # 同一份发行包供玩家与 Windows 测试使用。只有显式测试启动才切换目录。
@@ -41,6 +43,8 @@ var cultivation_points: int = 0
 var unlocked_meridians: Array[String] = []
 var learned_skills: Array[String] = []
 var equipped_arts: Array[String] = []
+var _victory_notes: Dictionary = {}
+var road_memories: Dictionary = {}
 var chapter: Dictionary = {}
 var equipment := {"weapon":"", "armor":"", "accessory":""}
 var inventory: Array[String] = []
@@ -57,6 +61,8 @@ func _ready() -> void:
 
 func reset_new_game() -> void:
 	schema_version = SAVE_SCHEMA_VERSION
+	_victory_notes = {}
+	road_memories = {}
 	chapter = {}
 	equipment = {"weapon":"", "armor":"", "accessory":""}
 	current_map = "qixi_town"
@@ -107,6 +113,50 @@ func equip_art(slot: int, skill_id: String) -> bool:
 	if not result.ok:
 		return false
 	equipped_arts.assign(result.slots)
+	EventBus.state_changed.emit()
+	return true
+
+
+func study_count(skill_id: String) -> int:
+	return Notes.count(_victory_notes, skill_id)
+
+
+func study_rank(skill_id: String) -> int:
+	if skill_id not in learned_skills or Arts.MODES.get(skill_id) != "slot":
+		return 0
+	return mini(3, 1 + study_count(skill_id))
+
+
+func last_study() -> Dictionary:
+	var fight := Notes.WORKSHOP if _victory_notes.has(Notes.WORKSHOP) else Notes.FERRY
+	var hits: Dictionary = _victory_notes.get(fight, {})
+	return hits.duplicate()
+
+
+func _record_victory(fight: String, attempt: Notes) -> void:
+	# 保留原剧情接口。没有战场出招凭据的结算只封账。
+	if attempt == null:
+		attempt = Notes.new()
+	_victory_notes = attempt.settle(_victory_notes, fight, equipped_arts, learned_skills, DataLoader.martial_arts)
+
+
+static func _road_allowed(id: String, choice: String, facts: Dictionary, story: Dictionary) -> bool:
+	match id:
+		"reed":
+			return choice == "kept"
+		"wick":
+			return choice == "kept" and facts.get("bamboo_unlocked", false)
+		"bell":
+			return choice in ["quiet", "rung"] and story.get("finished", false)
+	return false
+
+
+## 行路时只留第一次的选择。重访可以回看，修为随选择入账。章末离开听钟岭另存独立行路档。
+func remember_road(id: String, choice: String) -> bool:
+	if road_memories.has(id) or not _road_allowed(id, choice, flags, chapter):
+		return false
+	road_memories[id] = choice
+	cultivation_points += 2 if id == "bell" else 1
 	EventBus.state_changed.emit()
 	return true
 
@@ -278,13 +328,14 @@ func choose_ferry_route(choice: String, tactic: String = "") -> Dictionary:
 	}
 
 
-func complete_ferry_battle(route: String, won: bool) -> Dictionary:
+func complete_ferry_battle(route: String, won: bool, attempt: Notes = null) -> Dictionary:
 	if route != ferry_choice:
 		return {"ok": false, "error_code": "ROUTE_MISMATCH"}
 	if not won:
 		# 失败不得写任何永久奖励或推进阶段（F05）
 		return {"ok": true, "won": false, "permanent_changed": false}
 	if quest_stage == "ferry_chosen":
+		_record_victory(Notes.FERRY, attempt)
 		ferry_tactic = ""
 		quest_stage = "battle_won"
 		EventBus.state_changed.emit()
@@ -509,6 +560,8 @@ func has_unfinished_side_quests() -> bool:
 
 
 func serialize_state() -> Dictionary:
+	var notes := Notes.history(quest_stage, chapter)
+	notes.merge(_victory_notes.duplicate(true), true)
 	return {
 		"schema_version": SAVE_SCHEMA_VERSION,
 		"saved_at": Time.get_datetime_string_from_system(false, true),
@@ -524,6 +577,8 @@ func serialize_state() -> Dictionary:
 		"unlocked_meridians": unlocked_meridians.duplicate(),
 		"learned_skills": learned_skills.duplicate(),
 		"equipped_arts": equipped_arts.duplicate(),
+		"victory_notes": notes,
+		"road_memories": road_memories.duplicate(),
 		"equipment": equipment.duplicate(),
 		"chapter": chapter.duplicate(true),
 		"inventory": inventory.duplicate(),
@@ -577,7 +632,7 @@ func save_slot(slot_id: String) -> Dictionary:
 func _valid_snapshot(data: Dictionary) -> bool:
 	var shape: Dictionary = serialize_state()
 	for key: String in shape:
-		if key == "chapter":
+		if key in ["chapter", "victory_notes", "road_memories"]:
 			continue
 		var value: Variant = data.get(key)
 		if typeof(shape[key]) == TYPE_INT:
@@ -613,6 +668,14 @@ func _valid_snapshot(data: Dictionary) -> bool:
 			return false
 	elif data.current_map == "posthouse":
 		return false
+	if not data.get("victory_notes") is Dictionary or not Notes.valid(data.victory_notes, data.quest_stage, data.chapter, data.learned_skills):
+		return false
+	if not data.get("road_memories") is Dictionary:
+		return false
+	for id: String in data.road_memories:
+		var choice: Variant = data.road_memories[id]
+		if not choice is String or not _road_allowed(id, choice, data.flags, data.chapter):
+			return false
 	var earned: Array = []
 	var arts: Array = []
 	for key: String in Journey.milestones(data.flags, data.chapter):
@@ -639,7 +702,7 @@ func title_party() -> Array[String]:
 	if quest_stage != "start" or members.size() > 1:
 		return members
 	var latest := ""
-	for slot: String in ["slot_1", "slot_2", "auto_workshop", AUTO_PRE_FERRY_SLOT]:
+	for slot: String in ["slot_1", "slot_2", AUTO_ROAD_SLOT, "auto_workshop", AUTO_PRE_FERRY_SLOT]:
 		var record := _read_slot(slot)
 		if not record.ok:
 			continue
@@ -693,7 +756,12 @@ func _read_slot(slot_id: String) -> Dictionary:
 						data.inventory.append(item)
 		if data.get("quest_stage", "") in ["ambush_done", "battle_won", "reported", "ferry_chosen"] and "skill_guifan" not in data.learned_skills:
 			data.learned_skills.append("skill_guifan")
+		data.schema_version = 3
+	if data.schema_version == 3 and data.get("quest_stage") is String and data.get("chapter") is Dictionary:
+		data.victory_notes = Notes.history(data.quest_stage, data.chapter)
 		data.schema_version = SAVE_SCHEMA_VERSION
+	if not data.has("road_memories"):
+		data.road_memories = {}
 	if data.get("flags") is Dictionary:
 		data.flags.merge(OPENING_DEFAULTS)
 		if data.flags.first_question not in ["","e01_ask_paper","e01_ask_hand"] or data.flags.post_response not in ["","parry","bind"]:
@@ -712,6 +780,8 @@ func load_slot(slot_id: String) -> Dictionary:
 	var data: Dictionary = record.data
 	equipment = data.equipment.duplicate()
 	chapter = data.chapter.duplicate(true)
+	_victory_notes = data.victory_notes.duplicate(true)
+	road_memories = data.road_memories.duplicate()
 	equipped_arts.assign(data.equipped_arts)
 	current_map = str(data.get("current_map", "qixi_town"))
 	quest_stage = str(data.get("quest_stage", "start"))
@@ -754,11 +824,18 @@ func list_save_summary(slot_id: String) -> String:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return "已损坏"
 	var d: Dictionary = parsed
-	return "%s · %s · %s" % [
-		HERO_NAME,
-		"第一章 · 三汊驿" if d.get("current_map") == "posthouse" else {"start": "青溪镇口", "letter_received": "一纸讣闻", "inn_delivered": "碎碗与空伞", "ambush_done": "渡前一诺", "battle_won": "归镇", "reported": "话别"}.get(d.get("quest_stage", ""), "游历"),
-		str(d.get("saved_at", ""))
-	]
+	var place: String = {"start": "青溪镇口", "letter_received": "一纸讣闻", "inn_delivered": "碎碗与空伞",
+		"ambush_done": "渡前一诺", "battle_won": "归镇", "reported": "话别"}.get(d.get("quest_stage", ""), "游历")
+	if d.get("current_map") == "posthouse":
+		place = "第一章 · 三汊驿"
+	elif d.get("current_map") == "world_map_mini":
+		place = "山河行路"
+		var memories: Variant = d.get("road_memories")
+		if memories is Dictionary:
+			match memories.get("bell", ""):
+				"quiet": place = "半声钟 · 留渡"
+				"rung": place = "半声钟 · 开路"
+	return "%s · %s · %s" % [HERO_NAME, place, str(d.get("saved_at", ""))]
 
 
 func _grant_affection(actor_id: String, delta: int) -> Dictionary:
@@ -850,6 +927,7 @@ func enter_posthouse(preset: String = "") -> bool:
 		_mark_met("ally_su")
 		ferry_choice = preset
 		quest_stage = "battle_won"
+		_victory_notes = Notes.history(quest_stage, chapter)
 		request_turn_in()
 		equip_gear("item_huilan")
 		equip_gear("item_cuff")
@@ -868,7 +946,7 @@ func chapter_view() -> Dictionary:
 	return FirstChapter.view(chapter, DataLoader.first_chapter) if not chapter.is_empty() else {}
 
 
-func chapter_action(id: String) -> bool:
+func chapter_action(id: String, attempt: Notes = null) -> bool:
 	if chapter.is_empty() or current_map != "posthouse" or (id == "won" and not in_combat()):
 		return false
 	var result := FirstChapter.step(chapter, id, DataLoader.first_chapter)
@@ -890,6 +968,7 @@ func chapter_action(id: String) -> bool:
 			label += " · 修为 +1"
 		EventBus.toast_requested.emit("获得 " + label + "　阅历 +%d" % amount)
 	if id == "won":
+		_record_victory(Notes.WORKSHOP, attempt)
 		EventBus.scene_change_requested.emit("posthouse","")
 	EventBus.state_changed.emit()
 	return true

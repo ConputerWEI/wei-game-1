@@ -102,6 +102,7 @@ func story(branch: int) -> void:
 	var m: Node = load("res://world/main.tscn").instantiate()
 	root.add_child(m)
 	m._start_at(0)
+	preload("night_opening.gd").skip(m)
 	var town: Node = m._current_scene
 	var hero: Vector3 = town.player_body.position
 	check(town._actors.npc_ajiu.marching() and not town._input_locked,"street already alive before input")

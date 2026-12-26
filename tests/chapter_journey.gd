@@ -28,7 +28,9 @@ func _initialize() -> void:
 func _measure() -> void:
 	var now := Time.get_ticks_usec()
 	var part: String = gs.current_map
-	if gs.in_combat():
+	if main._intro.visible:
+		part = "night_opening"
+	elif gs.in_combat():
 		part = "cart" if part == "posthouse" else "ferry"
 	elif part == "qixi_town" and gs.quest_stage == "battle_won":
 		part = "return"
@@ -505,6 +507,13 @@ func _play() -> void:
 	if not _button(main._title_overlay,"踏入青溪镇"):
 		return
 	if not _check(not main._title_overlay.visible and gs.quest_stage == "start" and gs.party == ["mc_shen"],"new game"):
+		return
+	if realtime or watch:
+		if not (await _wait(func() -> bool: return not main._intro.visible,1500,"night opening")):
+			return
+	else:
+		_tap(KEY_F)
+	if not _check(not main._intro.visible and main._hud_bar.visible,"enter street"):
 		return
 	if not (await _street()) or not (await _ferry()) or not (await _report()) or not (await _chapter()):
 		return

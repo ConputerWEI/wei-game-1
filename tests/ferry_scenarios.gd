@@ -47,10 +47,17 @@ func run(window: Window) -> void:
 	check(runs == 8 and dialogues == 8 and preparations == 4 and tactics_done and training_done, "scenario count")
 
 
+func _start_town(main: Node) -> bool:
+	if not _press_button(main._title_overlay, "踏入青溪镇"):
+		return false
+	_key(KEY_F)
+	return not main._intro.visible and main._hud_bar.visible
+
+
 func _check_town_input() -> void:
 	var main: Node = load("res://world/main.tscn").instantiate()
 	root.add_child(main)
-	check(_press_button(main._title_overlay, "踏入青溪镇") and main._hud_bar.visible, "start game")
+	check(_start_town(main), "start game")
 	await root.get_tree().physics_frame
 	await root.get_tree().physics_frame
 	var event := InputEventKey.new()
@@ -346,7 +353,7 @@ func _press_button(panel: Control, label: String) -> bool:
 func _check_ferry_dialogue(herb: bool, spear: bool, route: String) -> void:
 	var main: Node = load("res://world/main.tscn").instantiate()
 	root.add_child(main)
-	check(_press_button(main._title_overlay, "踏入青溪镇") and main._hud_bar.visible, "start branch test")
+	check(_start_town(main), "start branch test")
 	for event: String in ["e01_letter_pickup", "e02_inn_delivery", "e04_ambush_jade"]:
 		gs.submit_scene_event(event)
 	if herb:
@@ -505,7 +512,7 @@ func _check_training() -> void:
 	gs.reset_new_game()
 	var main: Node = load("res://world/main.tscn").instantiate()
 	root.add_child(main)
-	check(_press_button(main._title_overlay, "踏入青溪镇"), "start training playthrough")
+	check(_start_town(main), "start training playthrough")
 	var town: Node = main._current_scene
 	for event: String in ["e01_letter_pickup", "e02_inn_delivery", "e04_ambush_jade"]:
 		check(gs.submit_scene_event(event).ok, event)

@@ -64,7 +64,8 @@ func run() -> void:
 		if b.text == "踏入青溪镇":
 			click(b)
 			break
-	if main._title_overlay.visible:
+	preload("night_opening.gd").skip(main)
+	if main._title_overlay.visible or main._intro.visible:
 		push_error("Title did not respond")
 		quit(1)
 		return
@@ -114,13 +115,14 @@ func run() -> void:
 
 # 30 帧固定步长录下走街与操作，性能另用 --perf-probe 验证。
 func _movie() -> void:
-	main.set_process_unhandled_input(false)
 	var success := true
 	for frame in 892:
 		await process_frame
 		match frame:
 			54:
 				main._start_at(0)
+				preload("night_opening.gd").skip(main)
+				main.set_process_unhandled_input(false)
 				town = main._current_scene
 			118:
 				tap_e()

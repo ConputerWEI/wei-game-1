@@ -1,4 +1,5 @@
 extends Control
+signal practice_requested
 ## 三汊驿。静景与行走独立绘制。只以真实剧情页驱动演出，不把中间帧存进章节。
 const Street := preload("res://world/qixi_street.gd")
 const Actor := preload("res://world/hd2d_actor.gd")
@@ -89,6 +90,7 @@ var _time := 0.0
 var _scene := "驿馆"
 var _voice := ""
 var _silk := Node2D.new()
+var _practice := Button.new()
 var _next := Button.new()
 var _skip := Button.new()
 var _pause := Button.new()
@@ -180,6 +182,8 @@ func _build_panel() -> void:
 	)
 	_body.add_theme_constant_override("line_spacing", 4)
 	# 选项绢底与按钮分层，切换焦点不重绘整个驿馆。
+	_link(_practice,Rect2(1393,655,423,62),_ask_practice)
+	_practice.text = "T　随桑禾试招　·　可略过"
 	_link(_next, Rect2(1490,985,330,62), _advance.bind(false))
 	_link(_pause, Rect2(905,985,246,62), _toggle_pause)
 	_link(_skip, Rect2(1170,985,300,62), _advance.bind(true))
@@ -386,7 +390,7 @@ func refresh_from_state() -> void:
 func set_input_locked(locked: bool) -> void:
 	_locked = locked
 	set_process(not locked)
-	for control: Button in [_next,_skip,_pause]:
+	for control: Button in [_next,_skip,_pause,_practice]:
 		control.disabled = locked
 	for i: int in range(_buttons.size()):
 		_buttons[i].disabled = locked
@@ -598,6 +602,7 @@ func _controls() -> void:
 	if _hint.visible:
 		_sense(true)
 	_silk.queue_redraw()
+	_practice.visible = offer and _page == "plan"
 	_next.visible = _automatic
 	_pause.visible = _automatic
 	_skip.visible = _automatic or (_moving and not _field)
@@ -687,11 +692,20 @@ func _advance(fast: bool) -> void:
 			return
 
 
+func _ask_practice() -> void:
+	if _practice.is_visible_in_tree() and not _locked and not _busy and _pending.is_empty():
+		practice_requested.emit()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _locked or _actions.is_empty() or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var count := mini(_actions.size(), _buttons.size())
 	var key: int = event.keycode if event.keycode else event.physical_keycode
+	if key == KEY_T and _practice.visible:
+		get_viewport().set_input_as_handled()
+		_ask_practice()
+		return
 	if key == KEY_C:
 		get_viewport().set_input_as_handled()
 		_toggle_pause()

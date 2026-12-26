@@ -664,7 +664,8 @@ func _attack(key: String,index: int) -> float:
 				return 0.52
 			if index == 2:
 				_hero.lunge(Vector3.RIGHT,0.12,0.18,false)
-				BattleAudio.cue(SLASH,0.73,-16)
+				BattleAudio.cue(preload("res://audio/prologue/sheathe.wav"),1.0,-9)
+				return 0.39
 		"e04_escort":
 			if index == 0:
 				_cross(_home,0.49)

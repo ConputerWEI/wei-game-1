@@ -24,6 +24,7 @@ func _run() -> void:
 	root.add_child(main)
 	await create_timer(0.7).timeout
 	main._start_at(0)
+	preload("night_opening.gd").skip(main)
 	var probe: Node = load("res://world/perf_probe.gd").new()
 	probe._main = main
 	state.submit_scene_event("e01_letter_pickup")

@@ -18,6 +18,11 @@ var _slot_buttons: Array[Button] = []
 var _art_buttons: Array[Button] = []
 var _other_rows: Array[Control] = []
 var _active_arts: Array[Dictionary] = []
+var _lesson := preload("res://world/lesson_book.gd").new()
+var _practice: Button
+var _road: Button
+var _section: Label
+var _section_tip: Label
 var _close_button: Button
 var _instruction: Label
 var _feedback: Label
@@ -38,9 +43,16 @@ func _ready() -> void:
 	_page.custom_minimum_size = PAGE
 	_page.draw.connect(_paint_page)
 	center.add_child(_page)
+	center.add_child(_lesson)
+	_lesson.return_to_book.connect(_return_to_book)
+	_lesson.leave.connect(close)
 	_build_slots()
 	_heading("招式谱", Rect2(530, 32, 150, 62))
-	_instruction = _label(_page, Rect2(684, 39, 596, 54), 23, MUTED)
+	_instruction = _label(_page, Rect2(684, 39, 391, 54), 23, MUTED)
+	_practice = _button(Rect2(1078,36,202,56),24)
+	_practice.text = "木人试招   T"
+	_practice.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_practice.pressed.connect(practice)
 	_close_button = _button(Rect2(1298, 36, 155, 56), 23)
 	_close_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_close_button.text = "合卷  Esc"
@@ -50,8 +62,12 @@ func _ready() -> void:
 			_build_art(_art_buttons.size())
 		else:
 			_build_other(_other_rows.size())
-	_heading("其余武学", Rect2(530, 451, 200, 56))
-	_label(_page, Rect2(721, 456, 697, 50), 23, MUTED).text = "习得后即可使用，不占招式位"
+	_section = _heading("其余武学", Rect2(530, 451, 200, 56))
+	_section_tip = _label(_page, Rect2(721, 456, 515, 50), 23, MUTED)
+	_road = _button(Rect2(1240,453,214,54),24)
+	_road.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_road.toggle_mode = true
+	_road.pressed.connect(_refresh)
 	_feedback = _label(_page, Rect2(61, 754, 686, 54), 24, JADE)
 	_footwork = _label(_page, Rect2(755, 754, 467, 54), 22, GOLD)
 	_footwork.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -111,6 +127,8 @@ func _build_other(index: int) -> void:
 
 
 func open() -> void:
+	_page.show()
+	_road.set_pressed_no_signal(false)
 	_select(0)
 	show()
 	# Tab 只遍历卷内可操作的控件，避免焦点落到遮罩后方。
@@ -118,6 +136,9 @@ func open() -> void:
 	for button: Button in _art_buttons:
 		if button.visible and not button.disabled:
 			order.append(button)
+	if _road.visible:
+		order.append(_road)
+	order.append(_practice)
 	order.append(_close_button)
 	for i: int in range(order.size()):
 		order[i].focus_previous = order[i].get_path_to(order[i - 1])
@@ -125,8 +146,22 @@ func open() -> void:
 	_slot_buttons[0].grab_focus()
 
 
+func practice() -> void:
+	if visible and not GameState.in_combat() and not _lesson.visible:
+		_page.hide()
+		_lesson.begin(GameState.current_map == "posthouse" and GameState.chapter.get("stage") == "plan")
+
+
+func _return_to_book() -> void:
+	_lesson.end()
+	_page.show()
+	_select(_slot)
+	_slot_buttons[_slot].grab_focus()
+
+
 func close() -> void:
 	if visible:
+		_lesson.end()
 		hide()
 		closed.emit()
 
@@ -160,12 +195,13 @@ func _refresh() -> void:
 	_footwork.text = "轻功　%s · 移动 +1" % " / ".join(movement)
 	_footwork.tooltip_text = "两门轻功同时习得时，移动加成不叠加。"
 	_footwork.mouse_filter = Control.MOUSE_FILTER_PASS
+	_practice.disabled = locked
 	_instruction.text = "战斗中仅可查看" if locked else "点选招式装入%s" % SLOTS[_slot]
 	for i: int in range(_slot_buttons.size()):
 		var slot := _slot_buttons[i]
 		var id := GameState.equipped_arts[i] if i < GameState.equipped_arts.size() else ""
 		var info: Dictionary = DataLoader.martial_arts.get(id, {})
-		slot.text = "%s　%s" % [SLOTS[i], info.get("name", "未装")]
+		slot.text = "%d　%s　%s" % [i+2, SLOTS[i], info.get("name", "未装")]
 		slot.set_pressed_no_signal(i == _slot)
 		(slot.get_node("State") as Label).text = "选中" if i == _slot else ""
 
@@ -182,6 +218,37 @@ func _refresh() -> void:
 		_art_buttons[i].visible = i < _active_arts.size()
 	for i: int in range(_other_rows.size()):
 		_other_rows[i].visible = i < other
+	_road.visible = not GameState.road_memories.is_empty()
+	_road.text = "其余武学" if _road.button_pressed else "行路心得 · %d" % GameState.road_memories.size()
+	_section.text = "其余武学"
+	_section_tip.text = "习得后即可使用，不占招式位"
+	if _road.visible and _road.button_pressed:
+		_show_road(GameState.road_memories)
+
+
+func _show_road(memories: Dictionary) -> void:
+	_section.text = "行路心得"
+	_section_tip.text = "初次领悟所得修为，可用于点通经脉"
+	var entries: Array[Array] = []
+	if memories.has("reed"):
+		entries.append(["芦花汀","修为 +1","观绳　活结留有余地，听钟岭上能早一步接槌。"])
+	if memories.has("wick"):
+		entries.append(["留灯祠","修为 +1","察风　灯芯先觉风动，能早些看准时机接槌。"])
+	match memories.get("bell",""):
+		"quiet":
+			entries.append(["听钟岭","修为 +2","托槌留渡　归帆卸劲，钟未响，接生婆过了渡。"])
+		"rung":
+			entries.append(["听钟岭","修为 +2","鸣钟开路　我放槌撞钟，樵夫背着病娘下了山。"])
+	for i: int in _other_rows.size():
+		var line := _other_rows[i]
+		line.visible = i < entries.size()
+		if not line.visible:
+			continue
+		(line.get_node("Title") as Label).text = entries[i][0]
+		var state := line.get_node("State") as Label
+		state.text = entries[i][1]
+		state.add_theme_color_override("font_color",GOLD)
+		(line.get_node("Usage") as Label).text = entries[i][2]
 
 
 func _show_art(button: Button, row: Dictionary, locked: bool) -> void:
@@ -189,6 +256,15 @@ func _show_art(button: Button, row: Dictionary, locked: bool) -> void:
 	button.text = row.name
 	(button.get_node("Category") as Label).text = row.category
 	(button.get_node("Stats") as Label).text = "伤害 %d　 削架 %d　 距离 %d 格" % [row.damage, row.posture, row.range]
+	if row.learned:
+		var rank := GameState.study_rank(row.id)
+		var label: String = ["","初识","得法","纯熟"][rank]
+		var gain := GameState.study_count(row.id)
+		var extra := "　实战留评「%s」%d 次　胜后记功" % [label,gain]
+		button.tooltip_text = "随身招式命中敌手，胜后每招至多记两次。一次评为得法，两次评为纯熟。评语不改变招力。"
+		(button.get_node("Stats") as Label).text = "伤 %d　削架 %d" % [row.damage,row.posture] + extra
+	else:
+		button.tooltip_text = ""
 	var usage := button.get_node("Usage") as Label
 	usage.text = row.usage if row.learned else row.source
 	if not row.learned and row.id == "skill_guifan":
@@ -218,10 +294,11 @@ func _show_other(line: Control, row: Dictionary) -> void:
 		usage.text += "，回复 %d 点气血" % row.heal
 
 
-func _heading(text: String, rect: Rect2) -> void:
+func _heading(text: String, rect: Rect2) -> Label:
 	var label := _label(_page, rect, 36, GOLD)
 	label.text = text
 	label.add_theme_font_override("font", _serif)
+	return label
 
 
 func _label(parent: Control, rect: Rect2, font_size: int, tint: Color) -> Label:

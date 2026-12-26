@@ -13,6 +13,9 @@ func _init() -> void:
 			return
 	for asset: String in ["world/travellers.png", "world/sang_he.png", "world/portraits.png", "world/posthouse_portraits.png", "world/reactions.png",
 			"world/blink.png", "world/shops.png", "world/garden.png", "world/stone.png",
+			"world/night_ferry.png", "world/riverlands.png", "world/river_props.png", "world/road_scenes.png",
+			"audio/prologue/river_splash.wav", "audio/prologue/night_rain.wav", "audio/prologue/bell.wav",
+			"audio/prologue/catch.wav", "audio/prologue/copper_tap.wav", "audio/prologue/oar_stroke.wav", "audio/prologue/sheathe.wav",
 			"world/bank.png", "world/inn_cast.png", "world/inn_rooms.png", "world/inn_street_props.png", "ui/landscape.png", "audio/qingxi.ogg", "audio/break.wav", "audio/hit.wav",
 			"audio/swing.wav", "audio/block.wav", "audio/heal.wav"]:
 		if not FileAccess.file_exists("res://" + asset + ".import"):

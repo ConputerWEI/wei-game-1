@@ -23,6 +23,7 @@ var _ui_root: Control
 
 const Scroll := preload("res://ui/scroll.gd")
 var _title_overlay: PanelContainer
+var _intro := preload("res://world/night_opening.gd").new()
 var _arts_panel := preload("res://world/arts_panel.gd").new()
 var _hero_panel := preload("res://world/hero_panel.gd").new()
 const Ink := preload("res://ui/ink.gd")
@@ -164,6 +165,8 @@ func _hide_initial_atlas() -> void:
 
 
 func _process(delta: float) -> void:
+	if _intro.visible:
+		return
 	if _prepare_in > 0 and _current_scene != _atlas:
 		_prepare_in -= delta
 		if _prepare_in <= 0:
@@ -203,7 +206,7 @@ func _process(delta: float) -> void:
 
 
 func _overlay_open() -> bool:
-	return _departing or _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
+	return _intro.visible or (_current_scene == _atlas and _atlas != null and _atlas._events.active()) or _departing or _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
 
 
 func _on_board() -> bool:
@@ -273,6 +276,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.keycode == KEY_ESCAPE and (_party_modal.visible or _save_modal.visible):
 			_close_book()
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_T and _arts_panel.visible:
+			_arts_panel.practice()
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_K and _arts_panel.visible and _arts_panel._lesson.visible:
+			_arts_panel._return_to_book()
 			get_viewport().set_input_as_handled()
 			return
 		if event.keycode in [KEY_ESCAPE, KEY_K, KEY_I] and (_arts_panel.visible or _hero_panel.visible):
@@ -385,6 +396,7 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 	if scene_id == "post_battle" and _current_scene is Control:
 		_enter_workshop()
 		return
+	var victory: bool = _current_scene != null and _current_scene.has_method("start_ferry_battle") and _current_scene._battle_over and _current_scene._btn_return_town.visible
 	_forget_workshop()
 	if _current_scene != null:
 		_world_container.remove_child(_current_scene)
@@ -401,6 +413,8 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 			room.set_input_locked(false)
 			room.show()
 			_refresh_hud()
+			if victory:
+				_study_toast()
 			return
 		_world_container.remove_child(room)
 		room.queue_free()
@@ -424,9 +438,29 @@ func _switch_scene(scene_id: String, spawn_id: String) -> void:
 		_prepare_in = 0.45
 	GameState.current_map = "posthouse" if scene_id == "post_battle" else scene_id
 	_world_container.add_child(_current_scene)
+	if scene_id == "posthouse":
+		_current_scene.practice_requested.connect(_practice_in_yard)
 	if _current_scene.has_method("place_player_at"):
 		_current_scene.call("place_player_at", spawn_id)
 	_refresh_hud()
+	if victory and scene_id == "qixi_town":
+		_study_toast()
+
+
+func _practice_in_yard() -> void:
+	if not _can_leave_scene() or GameState.current_map != "posthouse" or GameState.chapter.stage != "plan":
+		return
+	_open_sheet(_arts_panel)
+	_arts_panel.practice()
+
+
+func _study_toast() -> void:
+	var notes := GameState.last_study()
+	var marks := PackedStringArray()
+	for skill: String in notes:
+		marks.append("%s +%d" % [DataLoader.martial_arts[skill].name,notes[skill]])
+	_show_toast("此战研习　%s　·　K 看心得" % "　".join(marks) if not marks.is_empty() else "此战未以随身招式命中敌手　·　K 可试招")
+	_toast_timer = 4.6
 
 
 func _set_active_scene_locked(locked: bool) -> void:
@@ -566,6 +600,7 @@ func _advance_dialogue() -> void:
 func _close_dialogue() -> void:
 	if not _dlg_panel.visible:
 		return
+	var taught := _directed and _expressions.any(func(beat: Dictionary) -> bool: return beat.key == "e04_ambush_jade")
 	_directed = false
 	_lead_time = 0
 	_dialogue.modulate.a = 1.0
@@ -578,6 +613,9 @@ func _close_dialogue() -> void:
 	_set_active_scene_locked(false)
 	if finish.is_valid():
 		finish.call()
+	if taught and "skill_guifan" in GameState.learned_skills:
+		_show_toast("习得「归帆」　K 打开武学，选一式换上或先试招")
+		_toast_timer = 5.0
 
 
 func _begin_ferry_dialogue() -> void:
@@ -738,7 +776,7 @@ func _refresh_saves() -> void:
 	header.add_child(Scroll.caption("江 湖 旧 事    ·    " + ("读档" if _title_overlay.visible else "存档与读档"),38,Scroll.SEAL))
 	header.add_child(Scroll.action("合卷  Esc",_close_book))
 	_save_body.add_child(HSeparator.new())
-	var slots := {"auto_pre_ferry":"雁回渡 · 战前","auto_workshop":"三汊驿 · 战前","slot_1":"手动存档 · 一","slot_2":"手动存档 · 二"}
+	var slots := {"auto_pre_ferry":"雁回渡 · 战前","auto_workshop":"三汊驿 · 战前",GameState.AUTO_ROAD_SLOT:"听钟岭 · 归途","slot_1":"手动存档 · 一","slot_2":"手动存档 · 二"}
 	for slot_id: String in slots:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 13)
@@ -757,7 +795,7 @@ func _refresh_saves() -> void:
 		row.add_child(read)
 		_save_body.add_child(row)
 		_save_body.add_child(HSeparator.new())
-	_save_body.add_child(Scroll.caption("自动档保留在两战之前。F5 快存、F9 快读使用手动存档一。",22,Scroll.UMBER))
+	_save_body.add_child(Scroll.caption("两次战前、听钟岭归途各有一份自动档。F5 快存、F9 快读使用手动存档一。",22,Scroll.UMBER))
 
 
 func _write_manual(slot: String) -> void:
@@ -827,6 +865,8 @@ func _build_ui_layer() -> void:
 	_title_overlay = front
 	_ui_root.add_child(front)
 	front.chosen.connect(_start_at)
+	_ui_root.add_child(_intro)
+	_intro.finished.connect(_arrive_in_town)
 	# 底部对白面板
 	_dialogue.advance.connect(_advance_dialogue)
 	_dlg_panel = _dialogue
@@ -855,7 +895,7 @@ func _build_ui_layer() -> void:
 		_ui_root.add_child(modal)
 		modal.visibility_changed.connect(func() -> void: shade.visible = _party_modal.visible or _save_modal.visible)
 	Scroll.dialog(_party_modal,1210,762)
-	Scroll.dialog(_save_modal,1150,579)
+	Scroll.dialog(_save_modal,1150,692)
 	_party_body = VBoxContainer.new()
 	_party_body.add_theme_constant_override("separation",14)
 	_party_modal.add_child(_party_body)
@@ -879,14 +919,20 @@ func _start_at(index: int) -> void:
 			GameState.reset_new_game()
 			# 标题期间已建立并锁住青溪镇。复用材质、屋面、人物和相机，
 			# 避免第一次按下「踏入青溪镇」时拆掉整个世界又重新装载。
-			_title_overlay.hide()
 			_current_scene.place_player_at("gate")
-			_current_scene.enter_street()
-			_set_active_scene_locked(false)
+			_toast_label.hide()
+			_intro.start()
+			_title_overlay.hide()
+			_sync_hud_visibility()
 		1:
 			_open_save_modal()
 		2,3:
 			_start_chapter("rescue" if index == 2 else "ledger")
+
+
+func _arrive_in_town() -> void:
+	_current_scene.enter_street()
+	_set_active_scene_locked(false)
 
 
 func _start_chapter(route: String) -> void:

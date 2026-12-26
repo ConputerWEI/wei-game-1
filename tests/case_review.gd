@@ -1,5 +1,5 @@
 extends SceneTree
-## 以独立槽位连走新档到渡口。按正文长度安排 E，保留完整走位和转场；F 不参与正片。
+## 以独立槽位连走新档到渡口。F 仅跳过片头，进入街景后按正文长度安排 E，保留完整走位和转场。
 var main: Node
 var state: Node
 var out := ""
@@ -84,8 +84,8 @@ func tap() -> void:
 func opening() -> void:
 	# 不注入任何对白推进、剧情标记或位移，等每段自动完成再以原键位走街。
 	state.auto_read = true
-	main.set_process_unhandled_input(true)
 	main._start_at(0)
+	preload("night_opening.gd").skip(main)
 	var town: Node = main._current_scene
 	await hold(35)
 	tap()
@@ -123,7 +123,6 @@ func record() -> void:
 	state.reset_new_game()
 	main = load("res://world/main.tscn").instantiate()
 	root.add_child(main)
-	main.set_process_unhandled_input(false)
 	if "--opening-only" in OS.get_cmdline_user_args():
 		await opening()
 		cleanup(true)
@@ -132,6 +131,8 @@ func record() -> void:
 	await hold(55,"party")
 	assert(saved.ok and main._title_overlay._walkers.size() == 3)
 	main._start_at(0)
+	preload("night_opening.gd").skip(main)
+	main.set_process_unhandled_input(false)
 	var town: Node = main._current_scene
 	await hold(31,"gate")
 	town._trigger_interaction(town._nearest_interactable)

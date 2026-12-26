@@ -102,6 +102,7 @@ func _close(how: String, scene: Node, area: String, quiet: bool) -> bool:
 func _town() -> void:
 	if not _choose(main._title_overlay, "踏入青溪镇"):
 		return
+	_tap(KEY_F)
 	await _frames(4)
 	var town: Node = main._current_scene
 	var player: CharacterBody3D = town.player_body

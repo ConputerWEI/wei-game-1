@@ -1,0 +1,215 @@
+extends RefCounted
+## 小径用底图原像素标定。标点次序为镇东门、渡口、三汊驿、芦花汀、留灯祠、听钟岭、西岔口。
+const SCALE := Vector2(1920.0/1672.0,1080.0/941.0)
+const STOPS := [
+	Vector2(704,560),Vector2(1308,658),Vector2(1179,318),
+	Vector2(193,559),Vector2(828,492),Vector2(391,201),Vector2(699,455)
+]
+const ROADS := [
+	[0,Vector2(725,549),Vector2(759,539),Vector2(786,515),Vector2(806,496),4],
+	[4,Vector2(873,496),Vector2(900,510),Vector2(928,535),Vector2(960,545),
+		Vector2(1012,551),Vector2(1030,558),Vector2(1056,585),Vector2(1080,592),
+		Vector2(1128,601),Vector2(1153,612),Vector2(1167,637),Vector2(1190,650),
+		Vector2(1252,666),1],
+	[4,Vector2(865,488),Vector2(906,470),Vector2(922,436),Vector2(941,413),
+		Vector2(980,395),Vector2(1015,364),Vector2(1047,348),Vector2(1074,343),
+		Vector2(1109,344),Vector2(1141,329),2],
+	[4,Vector2(796,486),Vector2(761,472),6],
+	[6,Vector2(652,472),Vector2(610,483),Vector2(522,485),Vector2(446,509),
+		Vector2(360,512),Vector2(329,523),Vector2(295,549),Vector2(246,562),3],
+	[6,Vector2(682,435),Vector2(678,418),Vector2(659,405),Vector2(612,396),
+		Vector2(537,371),Vector2(518,348),Vector2(508,327),Vector2(462,299),5]
+]
+const SPEED := 208.0
+const SPACING := 56.0
+const LOOK_AHEAD := 104.0  # 留灯祠东侧两条路起步都向右，到桥下才分出东北和东南。
+
+var feet := Vector2.ZERO
+var bearing := Vector2.RIGHT
+var distance := 0.0
+var moving := false
+var route := PackedVector2Array()
+var _graph := AStar2D.new()
+var _edges: Array[Vector2i] = []
+var _history := PackedVector2Array()
+var _axis := Vector2.ZERO
+var _toward := -1
+
+
+func _init() -> void:
+	for i: int in STOPS.size():
+		_graph.add_point(i,stop(i))
+	for road: Array in ROADS:
+		var last: int = road.front()
+		for i: int in range(1,road.size()):
+			var next: int
+			if road[i] is Vector2:
+				next = _graph.get_point_count()
+				_graph.add_point(next,road[i]*SCALE)
+			else:
+				next = road[i]
+			_edges.append(Vector2i(last,next))
+			_graph.connect_points(last,next)
+			last = next
+
+
+static func stop(id: int) -> Vector2:
+	return STOPS[id]*SCALE
+
+
+func reset(id: int) -> void:
+	cancel()
+	feet = stop(id)
+	bearing = Vector2.RIGHT if id == 0 else Vector2.LEFT
+	distance = 0.0
+	# 开图时同伴分站城外空地、栈桥和驿门前，避开屋瓦。出发后按脚印排成一队。
+	var tail := Vector2(113,3)
+	match id:
+		0: tail = Vector2(108,35)
+		2: tail = Vector2(109,28)
+	_history = PackedVector2Array([feet,feet+tail*0.5,feet+tail])
+
+
+func cancel() -> void:
+	route.clear()
+	_axis = Vector2.ZERO
+	_toward = -1
+	moving = false
+
+
+func _nearest(at: Vector2) -> Vector2i:
+	var result := Vector2i.ZERO
+	var d := INF
+	for edge: Vector2i in _edges:
+		var d2 := at.distance_squared_to(_project(at,edge))
+		if d2 < d:
+			d = d2
+			result = edge
+	return result
+
+
+func _project(at: Vector2, edge: Vector2i) -> Vector2:
+	return Geometry2D.get_closest_point_to_segment(at,
+			_graph.get_point_position(edge.x),_graph.get_point_position(edge.y))
+
+
+func _attach(at: Vector2, edge: Vector2i) -> int:
+	var id := _graph.get_point_count()
+	_graph.add_point(id,at)
+	_graph.connect_points(id,edge.x)
+	_graph.connect_points(id,edge.y)
+	return id
+
+
+func walk_to(at: Vector2) -> bool:
+	var end_edge := _nearest(at)
+	var end := _project(at,end_edge)
+	if end.distance_to(at) > 52.0:
+		return false
+	cancel()
+	if end.distance_to(feet) < 0.1:
+		return true
+	# 把两端落在半道上的脚点临时接到各自路段，换目标不用先折回整条路的起点。
+	var start_edge := _nearest(feet)
+	if start_edge != end_edge:
+		var start_id := _attach(feet,start_edge)
+		var end_id := _attach(end,end_edge)
+		var path := _graph.get_point_path(start_id,end_id)
+		_graph.remove_point(end_id)
+		_graph.remove_point(start_id)
+		if path.is_empty():
+			return false
+		for p: Vector2 in path:
+			if p != feet and p != end:
+				route.append(p)
+	route.append(end)
+	return true
+
+
+# 在岔口按整段方向选支路，避免桥拱、台阶、拐弯处短短一截横路卡住方向键。
+func _look_ahead(from: int, to: int) -> Vector2:
+	var origin := _graph.get_point_position(from)
+	var point := _graph.get_point_position(to)
+	while origin.distance_to(point) < LOOK_AHEAD and to >= STOPS.size():
+		var ends := _graph.get_point_connections(to)
+		var next := ends[1] if ends[0] == from else ends[0]
+		from = to
+		to = next
+		point = _graph.get_point_position(to)
+	return point
+
+
+func _pick() -> int:
+	var edge := _nearest(feet)
+	var vertex := -1
+	for id: int in [edge.x,edge.y]:
+		if feet.is_equal_approx(_graph.get_point_position(id)):
+			vertex = id
+	var candidates := _graph.get_point_connections(vertex) if vertex >= 0 else PackedInt64Array([edge.x,edge.y])
+	var best := -1
+	var score := 0.015
+	for next: int in candidates:
+		var other := vertex if vertex >= 0 else (edge.y if next == edge.x else edge.x)
+		var dot := feet.direction_to(_look_ahead(other,next)).dot(_axis)
+		if dot > score:
+			score = dot
+			best = next
+	return best
+
+
+func advance(axis: Vector2, delta: float) -> bool:
+	if axis != _axis:
+		_axis = axis
+		_toward = -1
+		if not axis.is_zero_approx():
+			route.clear()
+	var budget := SPEED * delta
+	var previous := feet
+	var manual := not _axis.is_zero_approx()
+	while budget > 0.001 and (manual or not route.is_empty()):
+		if manual and _toward < 0:
+			_toward = _pick()
+			if _toward < 0:
+				break
+		var aim := _graph.get_point_position(_toward) if manual else route[0]
+		var travel := minf(budget,feet.distance_to(aim))
+		if travel > 0.0:
+			bearing = feet.direction_to(aim)
+			feet = feet.move_toward(aim,travel)
+			distance += travel
+			budget -= travel
+			_remember()
+		if not feet.is_equal_approx(aim):
+			break
+		feet = aim
+		if manual:
+			_toward = -1
+		else:
+			route.remove_at(0)
+	var was_moving := moving
+	moving = previous != feet
+	return moving or was_moving
+
+
+# 只存最近两个身位的折线，跟随者按路程取点，走过桥和折角时不会切到水里。
+func _remember() -> void:
+	if _history.size() > 1 and _history[1].direction_to(_history[0]).dot(bearing) > 0.9999:
+		_history[0] = feet
+	else:
+		_history.insert(0,feet)
+	var length := 0.0
+	for i: int in range(1,_history.size()):
+		length += _history[i-1].distance_to(_history[i])
+		if length >= SPACING*2+5:
+			_history.resize(i+1)
+			break
+
+
+func follower(index: float) -> Vector2:
+	var remaining := index*SPACING
+	for i: int in range(1,_history.size()):
+		var leg := _history[i-1].distance_to(_history[i])
+		if remaining <= leg:
+			return _history[i-1].move_toward(_history[i],remaining)
+		remaining -= leg
+	return _history[-1]
