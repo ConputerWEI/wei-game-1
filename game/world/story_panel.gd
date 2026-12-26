@@ -4,6 +4,8 @@ const FACES := [
 	preload("res://world/portraits.png"),
 	preload("res://world/blink.png")
 ]
+const INN_FACES := preload("res://world/posthouse_portraits.png")
+const INN_NAMES := ["桑禾","礼房先生","端菜的孩子","厨娘","老船工","账房","燕师傅","老镖师","赶车姑娘"]
 const ORDER := ["mc_shen", "npc_ajiu", "npc_tao", "npc_chen", "ally_su", "ally_lu", "npc_qin", "npc_xu", "npc_zhou"]
 const NAMES := ["沈清尘", "阿九", "陶掌柜", "陈伯", "苏晚晴", "陆铮", "船娘秦婆", "许郎中", "周铁匠"]
 const BEATS := {
@@ -253,6 +255,28 @@ func present(who: String, display: String, line: String, key: String, index: int
 	_beat.tween_callback(_pose.bind(0))
 	if pause:
 		_beat.tween_property(portrait,"position:y",74.0,0.35).set_trans(Tween.TRANS_SINE)
+
+
+func present_posthouse(display: String, line: String) -> void:
+	present("", display, line, "", 0)
+	var slot := INN_NAMES.find(display)
+	if slot >= 0:
+		portrait.texture = INN_FACES
+		portrait.frame = slot
+		portrait.visible = true
+		_left = 514
+		speaker.position.x = _left
+		words.offset_left = _left
+		(portrait.material as ShaderMaterial).set_shader_parameter("reserve",0.0)
+		portrait.position.y = 82
+		_beat = create_tween()
+		_beat.tween_property(portrait, "position:y", 74.0, 0.24).set_trans(Tween.TRANS_SINE)
+	# 长对白最多三行，给下方并排的行动选项留出间距。
+	words.add_theme_font_size_override("font_size", 29 if line.length() > 68 else 32)
+	words.add_theme_constant_override("line_spacing", 4)
+	words.offset_right = -78
+	words.offset_bottom = 233
+	queue_redraw()
 
 
 func _pose(which: int) -> void:

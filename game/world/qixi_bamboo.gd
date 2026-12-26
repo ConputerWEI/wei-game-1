@@ -105,7 +105,13 @@ func _ready() -> void:
 	if warming:
 		_dock_ui.visible = false
 		_battle_root.visible = true
+		# 标题背后的独立视口只画一帧，先排版棋盘和战果，避免第一次弹窗才初始化。
+		_battle_ui.show()
+		_end_text.text = "守渡 · 船离了岸\n阿九隔水喊道：「沈大哥，回陶记等我！」"
+		_end_modal.show()
 		return
+	_end_modal.hide()
+	_battle_ui.hide()
 	_battle_root.visible = false
 	_dock_ui.visible = true
 	if chapter_battle:
@@ -696,9 +702,9 @@ func _execute_skill_on(attacker: Dictionary, target: Dictionary, skill_key: Stri
 		if Grid.distance(attacker.cell, target.cell) > int(skill.range):
 			_hud_log.text = "【%s】距离不足，请先移动贴近。" % skill.name
 			return
-		_strike(attacker, target, skill)
+		var first_hit := _strike(attacker, target, skill)
 		if attacker.id == "mc_shen" and target.alive:
-			_try_assist(target)
+			_try_assist(target, first_hit)
 	_finish_active_turn(attacker)
 
 
@@ -722,7 +728,7 @@ func _assist_at(target: Dictionary, cell: Vector2i) -> Dictionary:
 	return action if Grid.distance(ally.cell, cell) <= reach else {}
 
 
-func _try_assist(target: Dictionary) -> void:
+func _try_assist(target: Dictionary, first_hit: String = "") -> void:
 	var action := _assist_at(target, target.cell)
 	if action.is_empty():
 		return
@@ -730,13 +736,16 @@ func _try_assist(target: Dictionary) -> void:
 	_assist_ready = false
 	var damage := mini(target.hp, action.damage)
 	var posture := mini(target.posture, action.posture)
+	var before := target.duplicate()
 	target.hp -= damage
 	target.posture -= posture
 	target.alive = target.hp > 0 and target.posture > 0
 	var move: String = action.name
 	var tag := "破防" if target.posture == 0 else ("追击" if target.alive else "击倒")
-	_feedback(ally, target, "break" if target.posture == 0 else "assist", "%s · %s −%d" % [move, tag, damage])
-	_hud_log.text += "  |  %s【%s】%s，气血 −%d、架势 −%d" % [ally.name, move, tag, damage, posture]
+	var note := "%s【%s】%s，气血 −%d、架势 −%d" % [ally.name, move, tag, damage, posture]
+	if not first_hit.is_empty():
+		note = first_hit + "  |  " + note
+	_feedback(ally, target, "break" if target.posture == 0 else "assist", "%s · %s −%d" % [move, tag, damage], "", before, note)
 
 
 func _heal(actor: Dictionary, target: Dictionary) -> bool:
@@ -744,29 +753,57 @@ func _heal(actor: Dictionary, target: Dictionary) -> bool:
 	if target.team == "enemy" or target.id == "cart" or not target.alive or Grid.distance(actor.cell, target.cell) > int(needle.range):
 		return false
 	var amount := int(needle.heal) + (int(_bonuses.heal) if actor.id == "mc_shen" else 0)
-	var before: int = target.hp
+	var before := target.duplicate()
 	target.hp = mini(int(target.max_hp), int(target.hp) + amount)
-	if target.hp > before:
-		_feedback(actor, target, "heal", "续灯 +%d" % (target.hp - before))
-	_hud_log.text = "%s 施展【%s】，%s 气血回至 %d/%d。" % [actor.name, needle.name, target.name, target.hp, target.max_hp]
+	var note := "%s 施展【%s】，%s 气血回至 %d/%d。" % [actor.name, needle.name, target.name, target.hp, target.max_hp]
+	if target.hp > before.hp:
+		_feedback(actor, target, "heal", "续灯 +%d" % (target.hp - before.hp), "", before, note)
+	else:
+		_hud_log.text = note
 	return true
 
 
-func _feedback(actor: Dictionary, target: Dictionary, kind: String, caption: String) -> void:
+func _feedback(actor: Dictionary, target: Dictionary, kind: String, caption: String, skill_id: String = "",
+		before: Dictionary = {}, message: String = "") -> float:
 	var center := Vector3.UP * 0.82
 	var source := camera.unproject_position(_cell_to_world(actor.cell) + center)
 	var hit := camera.unproject_position(_cell_to_world(target.cell) + center)
 	var victim: Hd2dActor = _unit_actors[target.id]
 	var striker: Hd2dActor = _unit_actors[actor.id]
-	var delay := _effects.play_hit(source, hit, kind, caption, victim.sprite, maxf(striker.travel_left(),victim.travel_left()))
-	_last_impact = maxf(_last_impact,delay + _effects.PAUSE + 0.24)
+	var style := "blade"
+	match actor.sprite_role:
+		"enemy_crossbow": style = "shot"
+		"enemy_hook": style = "hook"
+		"ally_su": style = "needle"
+		"ally_lu": style = "blade" if striker._stand == Hd2dActor.SABER else "thrust"
+	if skill_id in ["skill_koumen","skill_hengjianglan"]:
+		style = "thrust"
+	if kind == "heal":
+		style = "heal"
+	var contact := _effects.PAUSE
+	if style in ["shot","needle"]:
+		contact += clampf(source.distance_to(hit) / (1840 if style == "shot" else 2380), 0.02, 0.28)
+	var delay := _effects.play_hit(source, hit, kind, caption, victim.sprite,
+		maxf(striker.travel_left(),victim.travel_left()), style, contact, before, message)
+	var lands := delay + contact
+	_last_impact = maxf(_last_impact, lands + 0.24)
 	var direction := (_cell_to_world(target.cell) - _cell_to_world(actor.cell)).normalized()
 	striker.lunge(direction, delay, _effects.PAUSE, kind == "heal")
 	if not target.alive:
-		victim.withdraw(delay + _effects.PAUSE)
+		victim.withdraw(lands)
+		victim.name_label.visible = true # 退场已排队，破防这一击尚未落下。
+	return lands
 
 
-func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary) -> void:
+func _show_contact(message: String) -> void:
+	if not _in_battle:
+		return
+	if not message.is_empty():
+		_hud_log.text = message
+	_refresh_battle_visuals()
+
+
+func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary) -> String:
 	var delta_cell: Vector2i = target.cell - actor.cell
 	var step := Vector2i(signi(delta_cell.x), signi(delta_cell.y))
 	if Grid.STEPS.has(step):
@@ -775,6 +812,7 @@ func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary) -> void:
 		skill = skill.duplicate()
 		skill.posture += int(_bonuses.posture)
 	var result := Combat.strike(actor, target, skill)
+	var before := target.duplicate()
 	target.hp = result.hp
 	target.posture = result.posture
 	# Tutorial enemies retreat on a break. A broken bearer immediately drops the ledger.
@@ -785,17 +823,18 @@ func _strike(actor: Dictionary, target: Dictionary, skill: Dictionary) -> void:
 		caption = "破防！  −%d" % result.damage
 	elif not target.alive:
 		caption = "击倒  −%d" % result.damage
-	_feedback(actor, target, "break" if result.breaks else "hit", caption)
+	var landing: Vector2i = _landing(actor,target,skill) if target.alive else target.cell
 	var extra := ""
 	if not target.alive:
 		extra = " · 破防退场" if result.breaks else " · 击倒"
-	else:
-		var landing := _landing(actor,target,skill)
-		if landing != target.cell:
-			_unit_actors[target.id].recoil(_cell_to_world(landing),maxf(0,_last_impact-0.24))
-			target.cell = landing
-			extra = " · 击退"
-	_hud_log.text = "%s【%s】%s%s，气血 -%d、架势 -%d%s" % [actor.name, skill.name, hit_type, target.name, result.damage, result.posture_loss, extra]
+	elif landing != target.cell:
+		extra = " · 击退"
+	var note := "%s【%s】%s%s，气血 -%d、架势 -%d%s" % [actor.name, skill.name, hit_type, target.name, result.damage, result.posture_loss, extra]
+	var lands := _feedback(actor, target, "break" if result.breaks else "hit", caption, skill.get("id",""), before, note)
+	if landing != target.cell:
+		_unit_actors[target.id].recoil(_cell_to_world(landing),lands)
+		target.cell = landing
+	return note
 
 
 func _finish_active_turn(unit: Dictionary) -> void:
@@ -865,16 +904,17 @@ func _run_enemy_turn(enemy: Dictionary) -> void:
 				return
 			if _canvas_ready:
 				_canvas_ready = false
-				_feedback(enemy, target, "block", "湿篷 · 挡箭")
-				_hud_log.text = "秦婆挑起湿篷，头一箭扎进了篷布。破篷再挡不住下一箭了。"
+				_feedback(enemy, target, "block", "湿篷 · 挡箭", "", target.duplicate(),
+					"秦婆挑起湿篷，头一箭扎进了篷布。破篷再挡不住下一箭了。")
 				return
 			var dmg: int = 20 if str(target["id"]) == "npc_ajiu" else 16
 			dmg = _incoming(target,dmg)
+			var before := target.duplicate()
 			target["hp"] = maxi(0, int(target["hp"]) - dmg)
 			if int(target["hp"]) <= 0:
 				target["alive"] = false
-			_feedback(enemy, target, "enemy", "弩箭  −%d" % dmg)
-			_hud_log.text = "弩手放箭！%s 气血 -%d（余 %d）。" % [str(target["name"]), dmg, int(target["hp"])]
+			var note := "弩手放箭！%s 气血 -%d（余 %d）。" % [str(target["name"]), dmg, int(target["hp"])]
+			_feedback(enemy, target, "enemy", "弩箭  −%d" % dmg, "", before, note)
 		return
 
 	if eid == "enemy_hook":
@@ -886,10 +926,11 @@ func _run_enemy_turn(enemy: Dictionary) -> void:
 				enemy.facing = tc - ec
 				var dmg := 20 if target.id == "npc_ajiu" else Combat.damage(15, 1, 0, Combat.side(ec, tc, target.facing))
 				dmg = _incoming(target,dmg)
+				var before := target.duplicate()
 				target.hp = maxi(0, int(target.hp) - dmg)
 				target.alive = target.hp > 0
-				_feedback(enemy, target, "enemy", "钩袭  −%d" % dmg)
-				_hud_log.text = "钩手突袭 %s（气血 -%d）。" % [target.name, dmg]
+				_feedback(enemy, target, "enemy", "钩袭  −%d" % dmg, "", before,
+					"钩手突袭 %s（气血 -%d）。" % [target.name, dmg])
 			else:
 				var path := _grid.path(ec, tc, _occupied(), 1)
 				if path.is_empty():
@@ -914,7 +955,7 @@ func _check_battle_end() -> bool:
 			_finish_battle(false,"车轴已裂。先断吊索或夺铜哨，给桑禾留出时间。")
 			return true
 		if _fittings == 3 and _objective_done():
-			_finish_battle(true,"三枚轮销悉数归位。桑禾一声唿哨，木车冲出了窄巷。")
+			_finish_battle(true,"护车 · 三销归位\n桑禾一把攥住缰绳。「慢着，驿簿上还有个死人。」")
 			return true
 		if _clock.gong_count >= _clock.max_gongs:
 			_finish_battle(false,"追兵已经合围。五声梆响前须完成战术，护住三道轮销。")
@@ -923,7 +964,7 @@ func _check_battle_end() -> bool:
 	if _battle_route == "rescue":
 		var ajiu: Dictionary = _get_unit("npc_ajiu")
 		if ajiu.is_empty() or not bool(ajiu["alive"]) or int(ajiu["hp"]) <= 0:
-			_finish_battle(false, "阿九重伤不治，守渡失败（未写入任何永久奖励）。")
+			_finish_battle(false, "阿九倒在了跳板前。\n挡住钩手，留一手续灯针给阿九。")
 			return true
 		var any_enemy: bool = false
 		for u: Dictionary in _units:
@@ -931,12 +972,12 @@ func _check_battle_end() -> bool:
 				any_enemy = true
 				break
 		if not any_enemy or _clock.gong_count >= _clock.max_gongs:
-			_finish_battle(true, "第四声梆响！阿九成功登船脱险，守渡胜利！")
+			_finish_battle(true, "守渡 · 船离了岸\n阿九隔水喊道：「沈大哥，回陶记等我！」")
 			return true
 	else:
 		var bearer: Dictionary = _get_unit("enemy_bearer")
 		if bearer.is_empty() or int(bearer["hp"]) <= 0 or int(bearer["posture"]) <= 0:
-			_finish_battle(true, "押匣人破防！渡账落入掌中，截账胜利！")
+			_finish_battle(true, "截账 · 渡账到手\n陆铮抖开湿纸。「这笔账，陶掌柜看得懂。」")
 			return true
 		if _clock.gong_count >= _clock.max_gongs:
 			_finish_battle(false, "第四声梆响已至，未能破防押匣人，截账失败。")
@@ -976,9 +1017,11 @@ func _refresh_battle_visuals() -> void:
 			actor.position = _cell_to_world(u.cell)
 		actor.set_highlighted(uid == _clock.active_unit_id)
 		var direction: String = DIRECTIONS.get(u.facing, "")
-		var tag: String = "%s%s %d" % [u.name, direction if u.team != "escort" and not uid.begins_with("rope_") else "", u.hp]
+		var shown := _effects.readout(u)
+		actor.name_label.visible = shown.alive
+		var tag: String = "%s%s %d" % [u.name, direction if u.team != "escort" and not uid.begins_with("rope_") else "", shown.hp]
 		if uid == "mc_shen":
-			tag = "%s %d" % [direction, u.hp]
+			tag = "%s %d" % [direction, shown.hp]
 		actor.set_display_name(tag)
 		# 前后格相邻时把下方人物的名牌移至空侧，留出后排的脸和手。
 		# 若上格有人，标注移到脚下，防止侧移后再与相邻单位相叠。
@@ -1032,20 +1075,20 @@ func _refresh_battle_visuals() -> void:
 	var active_txt: String = str(active_u.name) if not active_u.is_empty() else "众人集气中"
 	var goal_txt: String = ""
 	if _battle_route == "rescue":
-		var ajiu_u: Dictionary = _get_unit("npc_ajiu")
+		var ajiu_u := _effects.readout(_get_unit("npc_ajiu"))
 		goal_txt = "阿九 气血 %d/60" % int(ajiu_u.get("hp", 0))
 	else:
-		var b_u: Dictionary = _get_unit("enemy_bearer")
+		var b_u := _effects.readout(_get_unit("enemy_bearer"))
 		goal_txt = "押匣人 架势 %d/60" % int(b_u.get("posture", 0))
 	if chapter_battle:
 		goal_txt = "切断两根吊索" if GameState.chapter.tactic == "rope" else "破领队架势，夺铜哨"
 		if _objective_done():
 			goal_txt = "退路已通，护住木车"
-		_hud_title.text = "三汊驿　◆　%s　　轮销 %d/3　　车架 %d" % [goal_txt, _fittings,_get_unit("cart").hp]
+		_hud_title.text = "三汊驿　◆　%s　　轮销 %d/3　　车架 %d" % [goal_txt, _fittings,_effects.readout(_get_unit("cart")).hp]
 	else:
 		_hud_title.text = "雁回渡　◆　%s　　%s" % ["守渡 · 护住阿九" if _battle_route == "rescue" else "截账 · 击破押匣人", goal_txt]
 	_order.text = "梆响　" + "◆ ".repeat(_clock.gong_count) + "◇ ".repeat(maxi(0,_clock.max_gongs-_clock.gong_count))
-	_character.show_unit(active_u if not active_u.is_empty() else _get_unit("mc_shen"))
+	_character.show_unit(_effects.readout(active_u if not active_u.is_empty() else _get_unit("mc_shen")))
 	_hud_stats.text = "战斗已结束" if _battle_over else "轮到 %s　·　%s" % [active_txt, "点击目标出招" if _turn_moved else "金格移动，点击敌人出招"]
 	if _bandaged and not chapter_battle:
 		_hud_stats.text += "　｜　包扎减伤 10"
@@ -1359,6 +1402,7 @@ func _build_ui() -> void:
 	_battle_ui.visible = false
 	layer.add_child(_battle_ui)
 	_battle_ui.add_child(_effects)
+	_effects.landed.connect(_show_contact)
 
 	var btop: PanelContainer = PanelContainer.new()
 	btop.anchor_left = 0.02
@@ -1604,6 +1648,7 @@ func _preview_cell(cell: Vector2i) -> void:
 	var unit := _get_unit_at_cell(cell)
 	var tint := Color("#ffffd3")
 	if not unit.is_empty():
+		var shown := _effects.readout(unit)
 		var distance := Grid.distance(active.cell,cell)
 		if unit.team == "enemy" and _selected_skill != "heal":
 			var skill: Dictionary = {"name":"普攻","damage":24,"posture":20,"range":1}
@@ -1636,9 +1681,9 @@ func _preview_cell(cell: Vector2i) -> void:
 				elif landing != cell and not _assist_at(unit,cell).is_empty():
 					follow = "　击退后超出追击范围"
 			var outcome := "　◆ 可破防" if breaks and reach == "可出手" else ""
-			_hud_stats.text = "%s　气血 %d/%d　架势 %d/%d　｜　%s · %s　预计伤害 %d，削架 %d%s%s" % [unit.name,unit.hp,unit.max_hp,unit.posture,unit.max_posture,skill.name,reach,hit.damage,hit.posture_loss,follow,outcome]
+			_hud_stats.text = "%s　气血 %d/%d　架势 %d/%d　｜　%s · %s　预计伤害 %d，削架 %d%s%s" % [unit.name,shown.hp,unit.max_hp,shown.posture,unit.max_posture,skill.name,reach,hit.damage,hit.posture_loss,follow,outcome]
 		else:
-			_hud_stats.text = "%s　气血 %d/%d　架势 %d/%d　相距 %d 格" % [unit.name,unit.hp,unit.max_hp,unit.posture,unit.max_posture,distance]
+			_hud_stats.text = "%s　气血 %d/%d　架势 %d/%d　相距 %d 格" % [unit.name,shown.hp,unit.max_hp,shown.posture,unit.max_posture,distance]
 	else:
 		_hud_stats.text = "%s　·　%s　　1 普攻　2 / 3 招式　F 待机" % [active.name,"可移动至此" if cell in _reachable_cells else "点击目标出招" if _turn_moved else "金格可移动"]
 	_cursor.material_override.albedo_color = tint
@@ -1666,8 +1711,8 @@ func _start_workshop() -> void:
 	_add_unit("cart","木车","escort",Vector2i(2,4),68,68,20,20,0,"npc_qin")
 	_prop_unit("cart","cart",0.030)
 	_add_unit("sang","桑禾","escort",Vector2i(3,3),80,80,20,20,0,"npc_qin")
-	_unit_actors.sang.set_stance(15)
-	_unit_actors.sang.sprite.modulate = Color("#eac48e")
+	_unit_actors.sang.set_stance(19)
+	_unit_actors.sang.sprite.modulate = Color("#fff1dc")
 	var guard := 72 if GameState.chapter.tactic == "whistle" else 58
 	if "item_paper" in GameState.inventory:
 		guard -= 8
@@ -1699,7 +1744,12 @@ func _objective_done() -> bool:
 
 func _fit_wheel() -> void:
 	if _fittings < 3:
-		_markers[_fittings].hide()
+		var mark: MeshInstance3D = _markers[_fittings]
+		var point := camera.unproject_position(mark.global_position + Vector3.UP * 0.32)
+		var lag := _effects.play_hit(point + Vector2(8,-28), point, "hit", "落销  %d/3" % (_fittings+1),
+			_unit_actors.cart.sprite, _unit_actors.sang.travel_left(), "pin", 0.11)
+		_last_impact = maxf(_last_impact, lag + 0.35)
+		mark.hide()
 		_fittings += 1
 		var sang := _get_unit("sang")
 		var next := Vector2i(3, mini(5,3+_fittings))
@@ -1719,17 +1769,19 @@ func _workshop_enemy(enemy: Dictionary) -> void:
 		if enemy.aiming:
 			_hud_log.text = "伏弩已瞄准木车，下轮放箭！"
 			return
+		var before := cart.duplicate()
 		cart.hp = maxi(0,cart.hp-25)
 		cart.alive = cart.hp > 0
-		_feedback(enemy,cart,"enemy","弩箭  −25")
+		_feedback(enemy,cart,"enemy","弩箭  −25","",before)
 	elif enemy.id == "enemy_hook":
 		var victim := hero if Grid.distance(enemy.cell, hero.cell) == 1 else cart
 		if Grid.distance(enemy.cell, victim.cell) > 1:
 			_walk(enemy, _grid.path(enemy.cell, victim.cell, _occupied(),1),2)
 			return
+		var before := victim.duplicate()
 		victim.hp = maxi(0,victim.hp-21)
 		victim.alive = victim.hp > 0
-		_feedback(enemy,victim,"enemy","钩袭  −21")
+		_feedback(enemy,victim,"enemy","钩袭  −21","",before)
 		if victim == hero:
 			var step: Vector2i = hero.cell-enemy.cell
 			if _saddle:
@@ -1739,6 +1791,7 @@ func _workshop_enemy(enemy: Dictionary) -> void:
 				hero.cell += step
 				_unit_actors.mc_shen.recoil(_cell_to_world(hero.cell),maxf(0,_last_impact-0.24))
 	elif Grid.distance(enemy.cell,hero.cell) == 1:
+		var before := hero.duplicate()
 		hero.hp = maxi(0,hero.hp-18)
 		hero.alive = hero.hp > 0
-		_feedback(enemy,hero,"enemy","反斩  −18")
+		_feedback(enemy,hero,"enemy","反斩  −18","",before)

@@ -11,7 +11,7 @@ func _init() -> void:
 			printerr("Missing packed scene: " + scene)
 			quit(1)
 			return
-	for asset: String in ["world/travellers.png", "world/portraits.png", "world/reactions.png",
+	for asset: String in ["world/travellers.png", "world/portraits.png", "world/posthouse_portraits.png", "world/reactions.png",
 			"world/blink.png", "world/shops.png", "world/garden.png", "world/stone.png",
 			"world/bank.png", "ui/landscape.png", "audio/qingxi.ogg", "audio/break.wav", "audio/hit.wav",
 			"audio/swing.wav", "audio/block.wav", "audio/heal.wav"]:

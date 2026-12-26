@@ -45,7 +45,11 @@ func _main_route(route: String, tactic: String, identity: String) -> Dictionary:
 	_reject(state, "won")
 	state = _go(state, EVIDENCE)
 	_reject(state, "tables")
-	state = _go(state, "guess goose review guess cormorant guess egret follow coffin plan")
+	state = _go(state, "guess goose review guess cormorant guess egret follow coffin")
+	var answer: String = Chapter.view(state, content).body
+	check("{answer}" not in answer and answer.length() <= 90, "complete response")
+	check(("少摆一桌" in answer) == (route == "rescue") and ("过了岭" in answer) == (route == "ledger"), "Ajiu " + route)
+	state = _go(state, "plan")
 	check(state.clues.size() == 3, "wrong bird keeps testimony")
 	_reject(state, "hidden")
 	state = _go(state, "hall guess egret follow coffin plan")

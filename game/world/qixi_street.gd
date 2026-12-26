@@ -25,13 +25,11 @@ const SHOP_RECTS := [
 const COOL := Color(0.70, 0.79, 0.84)
 const DUSK := Color(0.54, 0.63, 0.71)
 const SHADE := Color(0.42, 0.51, 0.57)
-var signs: Array[Label3D] = []
 var stall: Sprite3D
 var east: Node3D
 const House := preload("res://world/street_house.gd")
 var _foreground: Array[House] = []
 var _near_props: Array[Sprite3D] = []
-var _hidden_signs: Array[float] = []
 static var _shadow_mat: StandardMaterial3D
 
 
@@ -60,13 +58,12 @@ func build() -> void:
 	_prop(MAPLE, 11.5, -6.54, 5.6)
 	_prop(BAMBOO, 16.5, -5.4, 7.1, COOL)
 	# 保持主街视线通畅。南街铺面在两翼，不能挡住路中央的交互点。
-	_shop(0, "陶记客栈", 0.0, -3.45, 9.25)
-	_shop(1, "镇外驿站", 8.2, -3.57, 7.45)
-	_shop(2, "许氏医馆", 10.9, 8.5, 6.5)
-	_shop(3, "周氏铁匠铺", -12.9, 8.5, 6.4)
+	_shop(0, 0.0, -3.45, 9.25)
+	_shop(1, 8.2, -3.57, 7.45)
+	_shop(2, 10.9, 8.5, 6.5)
+	_shop(3, -12.9, 8.5, 6.4)
 	_lanterns()
 	_prop(GATE, -11.6, -3.05, 4.8)
-	_sign("青溪镇", Vector3(-11.6, 2.93, -3.0), 0.009)
 	_prop(GATE, 14.2, -3.1, 4.6)
 	_prop(CART, -8.6, -1.95, 2.35)
 	_prop(ROCK, -14.6, -1.2, 2.45)
@@ -75,7 +72,6 @@ func build() -> void:
 	_prop(CART, 11.85, -1.42, 2.54, COOL, true)
 	stall = _prop(STALL, -6.22, -2.5, 3.47)
 	east = _prop(FENCE, 13.65, 1.6, 2.15)
-	_sign("出镇 → 竹林", Vector3(13.2, 1.65, 1.6), 0.009)
 	for side: int in [-1, 1]:
 		_prop(BAMBOO, 17.8*side, -1.0, 6.1, COOL)
 		_prop(WILLOW, 18.5*side, 4.6, 7.1, COOL)
@@ -142,7 +138,7 @@ func _prop(frame: int, x: float, z: float, width: float, tint: Color = Color.WHI
 	return prop
 
 
-func _shop(frame: int, title: String, x: float, z: float, width: float) -> void:
+func _shop(frame: int, x: float, z: float, width: float) -> void:
 	var house := House.new()
 	add_child(house)
 	house.position = Vector3(x,0,z)
@@ -150,34 +146,14 @@ func _shop(frame: int, title: String, x: float, z: float, width: float) -> void:
 	house.build(SHOPS, rect, frame, width)
 	if frame >= 2:
 		_foreground.append(house)
-	var h := width * rect.size.y / rect.size.x
-	_sign(title, Vector3(x,h * (0.57 if frame == 0 else 0.65),z+0.13),0.007)
-
-
-func _sign(title: String, at: Vector3, size: float) -> void:
-	var label := Label3D.new()
-	label.text = title
-	label.font = WuxiaTheme.create_cjk_font()
-	label.font_size = 38
-	label.outline_size = 11
-	label.modulate = Color("#ffe5a7")
-	label.outline_modulate = Color("#21120f")
-	label.pixel_size = size
-	label.position = at
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(label)
-	signs.append(label)
 
 
 func clear_view(player: Vector3) -> void:
-	_hidden_signs.clear()
 	for house: House in _foreground:
 		var dx := absf(player.x - house.position.x)
 		# 三维屋脊仍在人物与镜头之间，跨过基脚也不能突然恢复。
 		var opacity := smoothstep(3.54,5.32,dx)
 		house.set_fade(opacity)
-		if opacity < 0.6:
-			_hidden_signs.append(house.position.x)
 	for prop: Sprite3D in _near_props:
 		var size := prop.region_rect.size * prop.pixel_size
 		var dz := prop.position.z - player.z
@@ -185,10 +161,6 @@ func clear_view(player: Vector3) -> void:
 		var cover := 1.0 - smoothstep(size.y*0.62,size.y,y)
 		cover *= 1.0 - smoothstep(size.x*0.4,size.x*0.6+0.48,absf(player.x-prop.position.x))
 		prop.transparency = 0.87 * cover if dz >= 0.0 else 0.0
-
-
-func sign_visible(label: Label3D) -> bool:
-	return not label.position.x in _hidden_signs
 
 
 func _shadow(x: float, z: float, width: float) -> void:

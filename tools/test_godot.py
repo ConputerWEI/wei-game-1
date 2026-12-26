@@ -47,6 +47,13 @@ def run():
                'AUTO_BATTLE_PASS')
         invoke(['--fixed-fps', '60', '--quit-after', '1700', '--script', str(ROOT / 'tests/chapter_demo.gd')],
                'CHAPTER_DEMO_PASS')
+        invoke(['--fixed-fps', '60', '--quit-after', '1600', '--script', str(ROOT / 'tests/strike_presentation.gd')],
+               'STRIKE_PRESENTATION_PASS')
+        invoke(['--fixed-fps', '60', '--quit-after', '1000', '--script', str(ROOT / 'tests/place_title.gd')],
+               'PLACE_TITLE_PASS')
+        for route in ('rescue', 'ledger'):
+            invoke(['--fixed-fps', '60', '--quit-after', '9000', '--script', str(ROOT / 'tests/chapter_journey.gd'),
+                    '--', '--' + route], 'CHAPTER_JOURNEY_PASS route=' + route)
         invoke(['--script', str(ROOT / 'tests/godot_smoke_slice1a.gd')], 'SMOKE_SLICE1A_PASS')
         invoke(['--script', str(ROOT / 'tests/town_visibility.gd')], 'TOWN_VISIBILITY_PASS')
         invoke(['--script', str(ROOT / 'tests/ferry_integration.gd')], 'FERRY_INTEGRATION_PASS')

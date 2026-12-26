@@ -402,6 +402,37 @@
       "初七那日，你爹的名字底下，还押了个“尘”字。末横也是断的。"
     ]
   },
+  "e09_road_rescue": {
+    "speaker_id": "npc_ajiu",
+    "speaker_name": "阿九",
+    "lines": [
+      "差点忘了！那人攥着我的手，来来回回就念一句。",
+      "“三汊驿，少摆一桌。”我还当她呛糊涂了。掌柜的，你手里那张……"
+    ]
+  },
+  "e09_road_ledger": {
+    "speaker_id": "ally_lu",
+    "speaker_name": "陆铮",
+    "lines": [
+      "掌柜的，把纸翻过来。底下这行小字，迎着灯才看得出。",
+      "“三汊驿，席七桌。”你爹的手印押在席钱底下。谁请客，请得动他？"
+    ]
+  },
+  "e09_road_bill": {
+    "speaker_id": "npc_tao",
+    "speaker_name": "陶掌柜",
+    "lines": [
+      "刚从后门递进来的。你闻闻，跟早先那张讣帖一个味儿。"
+    ]
+  },
+  "e09_road_depart": {
+    "speaker_id": "mc_shen",
+    "speaker_name": "{player_name}",
+    "lines": [
+      "灶灰……“今夜，三汊驿，沈清尘丧席。”",
+      "掌柜的，面先别下了。我得赶在开席前，去见见这位替我做东的人。"
+    ]
+  },
   "e09_already_claimed": {
     "speaker_id": "npc_tao",
     "speaker_name": "陶掌柜",

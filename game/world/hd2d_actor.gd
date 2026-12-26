@@ -42,7 +42,7 @@ const HEMS := {
 	5: Vector2i(66,70), 10: Vector2i(61,68), 11: Vector2i(62,71),
 	12: Vector2i(62,68), 13: Vector2i(65,71), 14: Vector2i(60,66),
 	15: Vector2i(62,67), 16: Vector2i(59,64), 17: Vector2i(61,65),
-	18: Vector2i(60,66), 44: Vector2i(64,67), 46: Vector2i(65,70),
+	18: Vector2i(60,66), 19: Vector2i(64,67), 44: Vector2i(64,67), 46: Vector2i(65,70),
 	47: Vector2i(63,66), 48: Vector2i(63,69)
 }
 const NPC_CYCLE := 1.20
@@ -203,6 +203,12 @@ static func _boot_strip() -> Image:
 				image.fill_rect(Rect2i(boot+Vector2i(1,0),Vector2i(8,3)),leather)
 				image.fill_rect(Rect2i(boot+Vector2i(5,1),Vector2i(4,1)),Color("#966d47"))
 	return image
+
+
+static func warm_gaits() -> void:
+	# 启动时一次读取人物图集，避免首段走动在渲染帧中回读 GPU。
+	for role: String in ["npc_ajiu", "npc_tao", "ally_lu", "enemy_hook"]:
+		_gait(FRAMES[role])
 
 
 static func _gait(pose: int) -> Texture2D:
@@ -420,7 +426,9 @@ func lunge(heading: Vector3, delay: float, windup: float, healing: bool) -> void
 		sprite.frame = poses[0]
 	)
 	# 与 BattleFeedback 的落点一致，出剑、命中、收势不占回合时钟。
-	_dash.tween_property(sprite, "position", REST + heading * reach, windup).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	# 后撤蓄力、蹬地送刃。命中时短暂停在最远处，随后回到格心。
+	_dash.tween_property(sprite, "position", REST - heading * 0.10 + Vector3.DOWN * 0.04, windup * 0.34)
+	_dash.tween_property(sprite, "position", REST + heading * reach, windup * 0.66).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_dash.tween_callback(sprite.set_frame.bind(poses[1]))
 	_dash.tween_interval(0.10)
 	_dash.tween_callback(sprite.set_frame.bind(poses[2]))

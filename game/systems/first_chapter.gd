@@ -105,6 +105,8 @@ static func view(state: Dictionary, content: Dictionary) -> Dictionary:
 	var page: Dictionary = content.get(_page(state), {}).duplicate(true)
 	if page.is_empty():
 		return {}
+	if state.stage == "coffin" and page.has("answers"):
+		page.body = page.body.replace("{answer}", page.answers[state.route])
 	var choices := []
 	for option: Dictionary in page.actions:
 		var id: String = option.id

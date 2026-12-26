@@ -1,6 +1,8 @@
 extends Control
 ## 三汊驿。静景与行走独立绘制。只以真实剧情页驱动演出，不把中间帧存进章节。
 const Street := preload("res://world/qixi_street.gd")
+const Actor := preload("res://world/hd2d_actor.gd")
+const Parts := preload("res://world/workshop_props.gd")
 const Scroll := preload("res://ui/scroll.gd")
 const CAST := preload("res://world/travellers.png")
 const DESIGN := Vector2(1920, 1080)
@@ -14,15 +16,20 @@ const PLACES := {
 }
 const PEOPLE := {
 	"礼房先生": 7, "老船工": 47, "账房": 5, "端菜的孩子": 9,
-	"厨娘": -1, "桑禾": 15, "燕师傅": 44, "赶车姑娘": 19, "老镖师": 44
+	"厨娘": -1, "桑禾": 19, "燕师傅": 44, "赶车姑娘": 7, "老镖师": 44
 }
 const HOSTS := {"驿馆":"礼房先生","后厨":"厨娘","车马棚":"老镖师","棺材铺":"桑禾","纸扎铺":"燕师傅"}
 const DECK := Vector2(852,657)
 const HOST := Vector2(1090,605)
 const BOATMAN := Vector2(338,622)
 const CHILD := Vector2(1466,591)
+const BOWL_SEAT := Vector2(715,633)
+const REAR_TABLES := [311,650,1270,1609]
+const FRONT_TABLES := [Vector3(510,688,1.09),Vector3(1327,683,1.05),Vector3(1640,712,1.02)]
+const TRAIL := [Vector2(540,702),Vector2(692,724),Vector2(803,693),Vector2(903,607),Vector2(951,527),Vector2(965,434)]
+const REGISTER_PAGES := ["sign","hidden","guarantor"]
 const Ink := preload("res://ui/ink.gd")
-# 题签、落脚处与交互半径分开，站在桌边或台阶下便可交互。
+# 物件、落脚处与交互半径分开，站在桌边或台阶下便可交互。
 const FIELD_PAGES := ["hall","sides","end","guess","review","wrong","egret","follow","s01","s03"]
 const SPOTS := {
 	"tables": ["桌牌与碗",Vector2(508,510),Vector2(575,716),160],
@@ -46,6 +53,7 @@ const SPOTS := {
 }
 
 var _stage := Node2D.new()
+var _diners := Node2D.new()
 var _walker := Node2D.new()
 var _feet := DECK
 var _stride := 0.0
@@ -60,6 +68,7 @@ var _hint := Label.new()
 var _world_font := WuxiaTheme.create_cjk_font()
 var _breeze := Node2D.new()
 var _serif := WuxiaTheme.serif_font()
+var _story := preload("res://world/story_panel.gd").new()
 var _speaker: Label
 var _body: Label
 var _buttons: Array[Button] = []
@@ -89,6 +98,9 @@ var _guest := HOST
 var _guest_start := HOST
 var _guest_end := HOST
 var _pending := ""
+var _arrival := false
+var _returning := ""
+var _return_from := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -96,13 +108,15 @@ func _ready() -> void:
 	add_child(_stage)
 	_stage.draw.connect(_paint)
 	_stage.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_stage.add_child(_diners)
+	_diners.draw.connect(_draw_diners)
 	_stage.add_child(_walker)
 	_walker.draw.connect(_draw_walker)
-	_stage.add_child(_breeze)
-	_breeze.draw.connect(_wind)
 	resized.connect(_fit)
 	_fit()
 	_build_panel()
+	_stage.add_child(_breeze)
+	_breeze.draw.connect(_wind)
 	refresh_from_state()
 
 
@@ -120,16 +134,20 @@ func _link(button: Button, rect: Rect2, action: Callable) -> void:
 	button.size = rect.size
 	button.focus_mode = Control.FOCUS_NONE
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	Scroll.mark(button, true)
-	button.add_theme_font_size_override("font_size", 27)
+	Ink.action(button, rect.size.x, rect.size.y, 25)
 	button.pressed.connect(action)
 	_stage.add_child(button)
 
 
 func _build_panel() -> void:
-	_speaker = _label(Rect2(99, 771, 340, 57), 37, Scroll.SEAL, true)
-	_body = _label(Rect2(99, 830, 1716, 94), 29, Color("#32251a"))
-	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_stage.add_child(_story)
+	_story.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_story.position = Vector2(0,740)
+	_story.size = Vector2(1920,340)
+	_story.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_story.buttons.hide()
+	_speaker = _story.speaker
+	_body = _story.words
 	_stage.add_child(_hint)
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -148,15 +166,16 @@ func _build_panel() -> void:
 		Ink.rule(brush,Vector2(brush.size.x-20,brush.size.y-4),40-brush.size.x)
 	)
 	_hint.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _nearest >= 0:
+		var click: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+		if (click or (event is InputEventScreenTouch and event.pressed)) and _nearest >= 0:
 			_hint.accept_event()
 			_choose(_nearest)
 	)
 	_body.add_theme_constant_override("line_spacing", 4)
 	# 选项绢底与按钮分层，切换焦点不重绘整个驿馆。
-	_link(_next, Rect2(98,940,363,65), _advance.bind(false))
-	_link(_pause, Rect2(1230,940,233,65), _toggle_pause)
-	_link(_skip, Rect2(1490,940,326,65), _advance.bind(true))
+	_link(_next, Rect2(1490,985,330,62), _advance.bind(false))
+	_link(_pause, Rect2(905,985,246,62), _toggle_pause)
+	_link(_skip, Rect2(1170,985,300,62), _advance.bind(true))
 	_stage.add_child(_silk)
 	_silk.draw.connect(_paint_choices)
 	var clear := StyleBoxEmpty.new()
@@ -187,9 +206,16 @@ func _build_panel() -> void:
 		var mark := Button.new()
 		Ink.bare(mark)
 		mark.pressed.connect(_choose.bind(i))
+		mark.gui_input.connect(_touch_spot.bind(i))
 		mark.draw.connect(_draw_marker.bind(i))
 		_stage.add_child(mark)
 		_markers.append(mark)
+
+
+func _touch_spot(event: InputEvent, i: int) -> void:
+	if event is InputEventScreenTouch and event.pressed and not Input.emulate_mouse_from_touch:
+		_markers[i].accept_event()
+		_choose(i)
 
 
 func _draw_marker(i: int) -> void:
@@ -197,12 +223,31 @@ func _draw_marker(i: int) -> void:
 	if not mark.visible or i >= _actions.size():
 		return
 	var lit := _nearest == i or mark.is_hovered()
-	var w := mark.size.x
-	Ink.wash(mark,Rect2(0,0,w,46),Ink.CINNABAR if lit else Color("#171b18ec"))
-	Ink.write(mark,Vector2(0,32),mark.text,26,Ink.GOLD if lit else Ink.SILK,w,true,2)
-	Ink.rule(mark,Vector2(w*0.5-7,44),-w*0.38)
-	Ink.rule(mark,Vector2(w*0.5+7,44),w*0.38)
-	Ink.diamond(mark,Vector2(w*0.5,47),8,Ink.CINNABAR,Ink.GOLD)
+	var id: String = _actions[i].id
+	var p := Vector2(mark.size.x*0.5,54)
+	if id == "child" or (id == "guess" and _page != "wrong"):
+		p.y = 16
+	elif id == "coffin":
+		p.y = 105
+	elif id == "tables" or (_page == "wrong" and id == "review"):
+		p.y = 90
+	if _page == "guess" and id in ["egret","goose","cormorant"]:
+		# 席卡落在各桌后沿，不盖住杯碗。鼠标和触屏都可点整张桌子。
+		var base := p+Vector2(38,29)
+		mark.draw_rect(Rect2(base+Vector2(-34,-3),Vector2(73,6)),Color("#27180ebb"))
+		mark.draw_colored_polygon(PackedVector2Array([base+Vector2(-28,-39),
+				base+Vector2(28,-39),base+Vector2(32,0),base+Vector2(-32,0)]),
+				Color("#ffe5aa") if lit else Color("#dec7a2"))
+		mark.draw_line(base+Vector2(-28,-38),base+Vector2(28,-38),INK,2)
+		mark.draw_line(base+Vector2(-31,-3),base+Vector2(31,-3),Scroll.SEAL,3)
+		mark.draw_string(_serif,base+Vector2(-31,-10),_actions[i].label,
+				HORIZONTAL_ALIGNMENT_CENTER,62,24,INK)
+		return
+	# 远处只留一点落墨。靠近后动作及名称由下方同一个交互提示显示。
+	mark.draw_circle(p,10 if lit else 8,Color("#1e160fd1"))
+	mark.draw_circle(p,6 if lit else 4,Color("#ffe2a7") if lit else Color("#e7bf7b"))
+	if lit:
+		mark.draw_arc(p,13,0,TAU,24,GOLD,1.5,true)
 
 
 func _spot(id: String) -> Array:
@@ -234,26 +279,21 @@ func _sense(force: bool = false) -> void:
 	_hint.visible = closest >= 0 or not _has_walked
 	if not _hint.visible:
 		return
-	_hint.text = "E / 空格　" + str(_actions[closest].label) if closest >= 0 else "WASD / 方向键　行走　·　点选场中标记"
+	if closest >= 0:
+		var name_on_site: String = _spot(_actions[closest].id)[0]
+		var action: String = _actions[closest].label
+		if action in name_on_site:
+			action = name_on_site
+		elif name_on_site not in action and action.length() <= 8:
+			action = name_on_site + " · " + action
+		_hint.text = "E / 空格　" + action
+	else:
+		_hint.text = "WASD / 方向键　行走　·　点选人物或物件"
 	var width := _world_font.get_string_size(_hint.text,HORIZONTAL_ALIGNMENT_LEFT,-1,26).x+100
 	_hint.size = Vector2(width,64)
 	_hint.position = Vector2((DESIGN.x-width)*0.5,951)
 	_hint.mouse_filter = Control.MOUSE_FILTER_STOP if closest >= 0 else Control.MOUSE_FILTER_IGNORE
 	_hint.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-
-
-func _label(rect: Rect2, font_size: int, tint: Color, serif: bool = false) -> Label:
-	var label := Label.new()
-	_stage.add_child(label)
-	label.position = rect.position
-	label.size = rect.size
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", tint)
-	if serif:
-		label.add_theme_font_override("font", _serif)
-	return label
 
 
 func refresh_from_state() -> void:
@@ -267,14 +307,11 @@ func refresh_from_state() -> void:
 	_nearest = -1
 	_scene = view.get("place", "驿馆")
 	_voice = view.get("speaker", "旁白")
-	_speaker.text = _voice
-	_body.text = view.get("body", "")
+	_story.present_posthouse(_voice, view.get("body", ""))
 	_actions = view.get("actions", [])
 	_field = _page in FIELD_PAGES
-	_speaker.position.y = 857 if _field else 771
-	_body.position.y = 913 if _field else 830
 	var count := mini(_actions.size(), _buttons.size())
-	var width := minf(611, (1724.0 - (count - 1) * 16.0) / maxi(1, count))
+	var width := minf(611, (1320.0 - (count - 1) * 16.0) / maxi(1, count))
 	for i: int in range(_buttons.size()):
 		var choice := _buttons[i]
 		var mark := _markers[i]
@@ -285,10 +322,12 @@ func refresh_from_state() -> void:
 		var action: Dictionary = _actions[i]
 		if _field:
 			var spot := _spot(action.id)
-			mark.text = spot[0]
-			mark.size = Vector2(53+mark.text.length()*26,59)
-			mark.position = spot[1]-mark.size*0.5
-			mark.tooltip_text = action.label
+			# 触区覆盖实物及原引导位置。门与礼房相邻，不能挡住另一处入口。
+			var table: bool = action.id in ["tables","goose","egret","cormorant"] or (_page == "wrong" and action.id == "review")
+			mark.size = Vector2(238,226) if table else Vector2(158,232)
+			if action.id == "coffin":
+				mark.size = Vector2(470,278)
+			mark.position = spot[1]-Vector2(mark.size.x*0.5,26)
 			continue
 		choice.text = action.label
 		var points := 28
@@ -297,12 +336,14 @@ func refresh_from_state() -> void:
 			points -= 1
 		choice.add_theme_font_size_override("font_size", points)
 		choice.size = Vector2(width, 67)
-		choice.position = Vector2(1822 - width - (count - i - 1) * (width + 16), 941)
+		choice.position = Vector2(1822 - width - (count - i - 1) * (width + 16), 981)
 	_focus_choice(0)
 	# 首次到场先留出阅读时间。再回到同一段堂中说明时可直接行动。
 	_automatic = not _read_fields.has(_body.text) if _field else count == 1
 	_read_time = maxf(3.4, 1.25 + _body.text.length()/8.2)
 	_stage_positions(arrival)
+	_diners.visible = _scene == "驿馆"
+	_diners.queue_redraw()
 	_stage.queue_redraw()
 	_walker.queue_redraw()
 	_breeze.queue_redraw()
@@ -367,7 +408,10 @@ func _paint_choices() -> void:
 # 每次只保留一段行程。离开驿馆、读档时，节点移除即取消，绝不延时派发旧选项。
 func _stage_positions(arrival: bool) -> void:
 	var old := _lead
+	_arrival = arrival
 	_lead = _voice if _voice in PEOPLE else HOSTS[_scene]
+	_returning = old if not arrival and old != _lead else ""
+	_return_from = _guest
 	_guest_start = _guest if old == _lead and not arrival else Vector2(986,499)
 	_guest_end = HOST
 	_from = Vector2(918,523) if arrival else _feet
@@ -383,58 +427,68 @@ func _stage_positions(arrival: bool) -> void:
 			_duration = 1.58
 		"seat":
 			if _scene == "驿馆":
-				_guest_start = Vector2(673,576)
-				_guest_end = Vector2(682,597)
+				_guest_start = BOWL_SEAT
+				_guest_end = BOWL_SEAT
 				_to = Vector2(832,643)
 		"tables","egret","review":
 			_to = Vector2(700,646)
 			_guest_end = Vector2(1060,553)
-			_duration = 0.95
+			_duration = 1.08 if _page == "egret" else 1.42
 		"child","guess","wrong":
 			if old != _lead:
 				_guest_start = CHILD
-			_guest_end = Vector2(1140,594)
+			_guest_end = CHILD if _page == "wrong" else Vector2(1128,594)
 			_to = Vector2(995,652)
-			_duration = 0.89
+			_duration = 1.16
 		"kitchen":
-			_guest_start = Vector2(1193,574)
 			_to = Vector2(945,652)
+			_duration = 1.39
 		"follow":
 			_lead = ""
 			_to = Vector2(1076,656)
 			_duration = 1.48
 		"coffin":
-			_guest_start = Vector2(617,536)
-			_guest_end = Vector2(830,583)
-			_to = Vector2(969,652)
-			_duration = 1.42
+			_guest_start = Vector2(615,687)
+			_guest_end = Vector2(825,636)
+			_to = Vector2(976,648)
+			_duration = 2.24
 		"plan":
-			_to = Vector2(871,667)
-			_duration = 0.86
+			_guest_start = Vector2(825,636)
+			_guest_end = Vector2(1174,621)
+			_to = Vector2(894,664)
+			_duration = 1.98
 		"sign":
 			_from = Vector2(702,716)
-			_guest_start = Vector2(1163,555)
-			_to = Vector2(866,633)
-			_duration = 0.95
+			_guest_start = Vector2(1282,667)
+			_guest_end = Vector2(1098,630)
+			_to = Vector2(840,638)
+			_duration = 1.78
 		"hidden","guarantor":
-			_to = Vector2(901,628)
-			_guest_end = Vector2(1040,480) if _page == "hidden" else Vector2(1050,610)
-			_duration = 1.96
+			_from = Vector2(840,638)
+			_to = Vector2(848,636)
+			_guest_start = Vector2(1098,630)
+			_guest_end = Vector2(969,415) if _page == "hidden" else Vector2(1080,634)
+			_duration = 2.51
 		"board":
+			_from = Vector2(848,649)
+			_guest_start = Vector2(1132,614)
 			_to = Vector2(819,628)
 			_guest_end = Vector2(953,601)
+			_duration = 1.96
 		"trace":
 			_to = Vector2(861,549)
-			_guest_end = Vector2(690,226)
+			_guest_end = Vector2(735,166)
 			_duration = 2.15
 		"hall","sides","end":
 			if not arrival:
 				_to = _from
-			_duration = 0.53
+			_duration = 1.24 if _returning in ["老船工","端菜的孩子"] else 0.62
 		"compare","hoof","pole","wall","cart_two":
 			_to = Vector2(796,605)
 		"lure","umbrella","cart_three","debt":
 			_to = Vector2(959,609)
+	if _lead == "厨娘":
+		_guest_start = _guest_end
 	if not _field:
 		_from.y = minf(_from.y,721)
 	elif not arrival and _page in ["s01","review","wrong","guess"]:
@@ -459,7 +513,8 @@ func _begin_motion() -> void:
 
 func _controls() -> void:
 	var offer := not _moving and not _automatic
-	_speaker.visible = not _field or _automatic
+	_story.visible = not _field or _automatic
+	_speaker.visible = _story.visible
 	_body.visible = _speaker.visible
 	for i: int in _buttons.size():
 		_buttons[i].visible = offer and not _field and i < _actions.size()
@@ -471,11 +526,8 @@ func _controls() -> void:
 	_next.visible = _automatic
 	_pause.visible = _automatic
 	_skip.visible = _automatic or (_moving and not _field)
-	_next.position = Vector2(816,850) if _field else Vector2(98,940)
-	_pause.position.y = 850 if _field else 940
-	_skip.position.y = _pause.position.y
 	if _automatic:
-		_next.text = "E / 空格　收卷行走" if _field else "E / 空格　下一句　›"
+		_next.text = "E / 空格　开始走动" if _field else "E / 空格　下一句　›"
 	_pause.text = "C　暂停自动" if GameState.auto_read else "C　自动播放"
 	_skip.text = "F　略过此段" if _field else ("F　快进到选择" if _automatic else "F　略过动作")
 
@@ -487,6 +539,7 @@ func _close_narration() -> void:
 	_next_press = Time.get_ticks_msec()+300
 	_controls()
 	_stage.queue_redraw()
+	_walker.queue_redraw()
 	_breeze.queue_redraw()
 
 
@@ -508,16 +561,19 @@ func _choose(index: int) -> void:
 	if _locked or _moving or _automatic or _busy or index < 0 or index >= _actions.size() or Time.get_ticks_msec() < _next_press:
 		return
 	var id: String = _actions[index].id
+	if _field:
+		_has_walked = true # 直接点选也算掌握操作，后续回到堂中不再重复提示。
 	if _page == "guess":
 		_fish_table = id
 	if id in ["rope","whistle"]:
 		# 交给状态层前先收好队形。若战前档写入失败，停留在原来的战术页。
 		_pending = id
 		_from = _feet
-		_to = Vector2(808,627) if id == "rope" else Vector2(989,637)
+		_to = Vector2(808,627) if id == "rope" else Vector2(980,637)
 		_guest_start = _guest
-		_guest_end = Vector2(1195,598)
-		_duration = 0.84
+		_guest_end = Vector2(1256,636)
+		_duration = 1.34
+		_arrival = false
 		_next_press = Time.get_ticks_msec() + 180
 		_begin_motion()
 		return
@@ -590,7 +646,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not _moving and _automatic and not get_window().has_focus() and DisplayServer.get_name() != "headless":
 		return
+	var last_seat := int(_time*8)
 	_time += delta
+	if _diners.visible and int(_time*8) != last_seat:
+		_diners.queue_redraw()
 	_breeze.queue_redraw()
 	if _moving or (_automatic and GameState.auto_read):
 		var last := _elapsed
@@ -615,33 +674,66 @@ func _sound_cues(last: float) -> void:
 		for beat: float in [0.51,0.88]:
 			if last < beat and _elapsed >= beat:
 				BattleAudio.cue(preload("res://audio/block.wav"),1.35 if _page == "welcome" else 0.72,-15)
-	elif last < 0.38 and _elapsed >= 0.38:
-		if _page in ["hidden","guarantor"]:
-			BattleAudio.cue(preload("res://audio/block.wav"),0.82,-17)
-		elif _page == "coffin" or _pending != "":
+	elif _pending != "":
+		if last < 0.46 and _elapsed >= 0.46:
 			BattleAudio.cue(preload("res://audio/swing.wav"),0.85,-12)
+	elif _page == "coffin" and last < 0.49 and _elapsed >= 0.49:
+		BattleAudio.cue(preload("res://audio/swing.wav"),0.70,-15)
+	elif _page in ["hidden","guarantor"] and last < 0.79 and _elapsed >= 0.79:
+		BattleAudio.cue(preload("res://audio/block.wav"),0.82,-17)
 
 
 func _sample_motion() -> void:
 	var t := clampf(_elapsed / _duration,0.0,1.0)
 	var walk := smoothstep(0.0,0.75,t)
 	var guest_walk := smoothstep(0.0,0.89,t)
-	if _page in ["hidden","guarantor","trace"]:
-		guest_walk = smoothstep(0.43,0.96,t)
-		walk = smoothstep(0.45,0.95,t) if _page == "trace" else smoothstep(0.0,0.24,t)
+	if not _pending.is_empty():
+		walk = smoothstep(0.0,0.32,t)
+		guest_walk = smoothstep(0.0,0.50,t)
+	elif _page == "plan":
+		guest_walk = smoothstep(0.01,0.59,t)
+	elif _page == "sign":
+		guest_walk = smoothstep(0.08,0.67,t)
+		walk = smoothstep(0.03,0.62,t)
+	elif _page in ["hidden","guarantor","trace"]:
+		guest_walk = smoothstep(0.69,0.99,t) if _page == "hidden" else smoothstep(0.1,0.32,t)
+		walk = smoothstep(0.45,0.95,t) if _page == "trace" else smoothstep(0.0,0.15,t)
+	elif _page in ["tables","egret","review","kitchen"]:
+		walk = smoothstep(0.0,0.43,t)
 	_guest = _guest_start.lerp(_guest_end,guest_walk)
 	_feet = _from.lerp(_to,walk)
 	var direction := _to - _from
+	# 开盖前先收脚，等人坐起才让开。分段取样，快进和读档不用补跑补间。
+	if _page == "coffin":
+		var edge := Vector2(854,643)
+		walk = smoothstep(0.0,0.14,t) if t < 0.32 else smoothstep(0.32,0.62,t)
+		_feet = _from.lerp(edge,walk) if t < 0.32 else edge.lerp(_to,walk)
+		direction = edge-_from if t < 0.32 else _to-edge
+		var climb := smoothstep(0.30,0.58,t)
+		var land := smoothstep(0.58,0.92,t)
+		_guest = _guest_start.lerp(Vector2(641,563),climb).lerp(_guest_end,land)
+		_guest.y -= 113*sin(land*PI)
+	elif _page == "trace":
+		var perch := smoothstep(0.13,0.46,t)
+		var leap := smoothstep(0.48,0.97,t)
+		_guest = _guest_start.lerp(Vector2(745,541),perch).lerp(_guest_end,leap)
+		_guest.y -= 95*sin(perch*PI)+28*sin(leap*PI)
+	elif _page in ["child","guess","wrong"] or (_page == "plan" and _pending.is_empty()):
+		_guest.y -= (103 if _page == "plan" else 36)*sin(guest_walk*PI)
+	elif _page == "hidden":
+		_guest.x += 48*sin(guest_walk*PI)
 	if walk < 1.0 and walk > 0.0 and direction.length() > 5:
 		_flip = direction.x < 0
 		var row := 20 if absf(direction.x) >= absf(direction.y) else (26 if direction.y < 0 else 32)
 		_frame = row + int(_feet.distance_to(_from)/25.0)%6
 	else:
-		_flip = _guest.x < _feet.x or _page in ["tables","egret","review","follow","board"] or _pending == "rope"
+		_flip = _guest.x < _feet.x or _page in ["tables","egret","review","follow","board","coffin"] or _pending == "rope"
 		_frame = 2
-		if _pending != "":
-			_frame = 39 if t < 0.55 else 42
-		elif _page in ["welcome","child","kitchen","tables","board","hidden","guarantor"] and t < 0.91:
+		if not _pending.is_empty():
+			_frame = Actor.DRAW if t < 0.67 else Actor.GUARD
+		elif _page == "coffin" and t < 0.32:
+			_frame = Actor.GIVE
+		elif _page in ["welcome","child","kitchen","tables","egret","board","hidden","guarantor"] and t < 0.91:
 			_frame = 3
 		elif _page == "trace":
 			_frame = 38
@@ -649,13 +741,17 @@ func _sample_motion() -> void:
 
 
 func _wind() -> void:
+	# 换门时保留卷轴，只在院中压一道门帘阴影。与走步共用时钟，菜单暂停和快进一致。
+	if _arrival and _elapsed < 0.34:
+		var shade := 0.88*(1.0-smoothstep(0.0,0.34,_elapsed))
+		_breeze.draw_rect(Rect2(0,0,DESIGN.x,843 if _field else 733),Color(0.055,0.067,0.091,shade))
 	if _scene == "后厨":
 		for i: int in 9:
 			var age := fmod(_time*0.49+i*0.32,1.0)
 			var steam := Vector2(469+107*(i%2)+19*(i%3)+sin(age*7+i)*8,415+26*(i%2)-age*86)
 			_breeze.draw_circle(steam,4+10*age,Color(1,0.96,0.87,0.28*sin(PI*age)))
 	if _automatic and GameState.auto_read:
-		_breeze.draw_line(Vector2(98,1012),Vector2(98+1718*minf(_elapsed/_read_time,1),1012),Scroll.SEAL,2)
+		_breeze.draw_line(Vector2(514,1061),Vector2(514+1307*minf(_elapsed/_read_time,1),1061),GOLD,2)
 	for i: int in range(14):
 		var t := fmod(_time * 0.10 + 0.37 * i, 1.0)
 		var p := Vector2(fmod(i * 267 + t * 362 + 31 * sin(9 * t + i), 1920), 94 + 630 * t)
@@ -699,7 +795,6 @@ func _paint() -> void:
 	_wash(Rect2(0,576,1920,504 if _field else 174),Color("#1a172100"),Color("#14121f7a"))
 	_prop(Street.BAMBOO, -47, 923, 487, Color("#4e696c"))
 	_prop(Street.WILLOW, 2017, 986, 509, Color("#505963"))
-	_folio()
 
 
 func _prop(id: int, x: float, base: float, w: float, tint: Color = Color.WHITE) -> void:
@@ -808,13 +903,30 @@ func _backdrop() -> void:
 	_wing(shops[2], true)
 	_terrace()
 	_shop(shops[0], 960, 461, 802 if shops[0] == 1 else 675, Color("#f2dfca"))
+	if _scene == "棺材铺":
+		# 封住原铺的炉膛，改为开间、木架与码好的杉料。
+		_stage.draw_texture_rect_region(Street.SHOPS,Rect2(742,226,442,199),
+			Rect2(1043,290,230,162),Color("#806952"))
+		_wash(Rect2(742,226,442,199), Color("#211612bc"), Color("#20171645"))
+		for side: int in [-1, 1]:
+			var x := 960 + side * 169
+			_box(x-16,225,32,202,Color("#301c13"))
+			_box(x-13,230,6,194,Color("#a26938"))
+			_box(x+8,232,4,193,Color("#65371d"))
+			_box(x-20,404,40,21,Color("#635443"))
+			for j: int in 5:
+				var y := 402 - j * 16
+				var start := x - 70 + (j%2) * 8
+				_box(start,y,150,16,Color("#30190e"))
+				_box(start+2,y+2,145,11,Color("#79431e"))
+				_box(start+2,y+2,145,3,Color("#c48a4c"))
+				_box(start+118,y+2,28,11,Color("#b87a41"))
+				_box(start+122,y+5,16,2,Color("#6c411f"))
+		_shadow(Vector2(962,423),82,12)
 	_prop(Street.ROCK, 128, 591, 270, Color("#bcc4b9"))
 	_prop(Street.FENCE, 1790, 659, 309, Color("#aab8b0"))
-	# 金匾与两盏纸灯。
+	# 檐下两盏纸灯。地点名由 HUD 在抵达时短暂显示。
 	var eave := 214 if shops[0] == 1 else 166
-	_box(867, eave, 186, 59, Color("#3b241b"))
-	_stage.draw_rect(Rect2(872, eave + 5, 176, 49), Color("#ba9059"), false, 2)
-	_stage.draw_string(_serif, Vector2(874, eave + 39), "三汊驿" if _scene == "驿馆" else _scene, HORIZONTAL_ALIGNMENT_CENTER, 172, 30, GOLD)
 	for x: int in [701, 1219]:
 		_lantern(Vector2(x, eave + 105))
 	_wash(Rect2(0, 0, 1920, 212), Color("#0c222ce8"), Color("#14282e00"))
@@ -879,12 +991,26 @@ func _banner(x: int) -> void:
 func _banquet() -> void:
 	_banner(559)
 	_banner(1361)
-	# 四桌在后，三桌在前。白鹭席只留下木屑。
-	for x: int in [311, 650, 1270, 1609]:
-		_feast(Vector2(x, 520), 0.86)
-	_feast(Vector2(510, 688), 1.09, true)
-	_feast(Vector2(1327, 683), 1.05)
-	_feast(Vector2(1640, 712), 1.02)
+	# 战后撤下右前两桌给木车和账案让道，抄簿人留在后门廊下。
+	for x: int in REAR_TABLES:
+		_shadow(Vector2(x+5,521),84,22)
+	for table: Vector3 in FRONT_TABLES:
+		_feast(Vector2(table.x,table.y),table.z,table.x == 510)
+		if _page in REGISTER_PAGES:
+			break
+	if _page in REGISTER_PAGES:
+		_shadow(Vector2(964,642),106,19)
+		for x: int in [891,1029]:
+			_box(x,576,14,67,Color("#3a211a"))
+			_box(x+3,605,6,34,Color("#945833"))
+		_box(878,574,176,33,Color("#48281d"))
+		_box(881,585,170,8,Color("#8f5735"))
+		_box(881,585,170,2,Color("#ce9854"))
+		_face(Rect2(125,299,194,157),Vector2(896,512),Vector2(1034,512),
+			Vector2(1056,584),Vector2(874,584),Color("#d4a87f"))
+		_box(874,581,182,4,Color("#e6b06f"))
+		_oval(Vector2(1026,561),14,10,Color("#251f23"))
+		_oval(Vector2(1026,558),11,7,Color("#080f1b"))
 	# 一张门口讣帖。
 	_box(770, 304, 58, 115, Color("#e1d4b9"))
 	_stage.draw_rect(Rect2(775, 309, 48, 105), Color("#675546"), false, 2)
@@ -896,12 +1022,58 @@ func _banquet() -> void:
 static var _tables: Array[ImageTexture] = []
 
 
-func _feast(p: Vector2, k: float, sawdust: bool = false) -> void:
+func _feast(p: Vector2, k: float, sawdust: bool = false, layer: Node2D = null) -> void:
 	if _tables.is_empty():
 		_make_tables()
-	_shadow(p+Vector2(6,1)*k,98*k,25*k)
-	var tint := Color("#d7c9bb") if k < 1.0 else Color("#f5e7d5")
-	_stage.draw_texture_rect(_tables[1 if sawdust else 0],Rect2(p-Vector2(111,126)*k,Vector2(222,147)*k),false,tint)
+	if not layer:
+		layer = _stage
+		_shadow(p+Vector2(6,1)*k,98*k,25*k)
+	var tint := Color("#c3b6a9") if k < 1.0 else Color("#f5e7d5")
+	layer.draw_texture_rect(_tables[1 if sawdust else 0],Rect2(p-Vector2(111,126)*k,Vector2(222,147)*k),false,tint)
+
+
+# 后排独立低频绘制。席面盖住腰以下，桌前的走动、指引和白鹭席留在原图层。
+func _draw_diners() -> void:
+	var quiet: bool = _page in REGISTER_PAGES or GameState.chapter.get("finished",false)
+	var pause := smoothstep(0.08,0.43,_elapsed) if _page == "welcome" else 0.0
+	if not quiet:
+		_seated(14,Vector2(265,435),1.39,false,Color("#bea591"),0.3,pause)
+		_seated(19,Vector2(691,437),1.27,true,Color("#e1bfa7"),3.1,pause)
+		_seated(54,Vector2(1266,429),1.38,true,Color("#d2b5ac"),5.3,pause)
+		_seated(5,Vector2(1588,435),1.40,false,Color("#b1a496"),2.1,pause)
+	_seated(10,Vector2(353,431),1.30,true,Color("#dabeb0"),4.6,pause)
+	_seated(44,Vector2(613,438),1.45,false,Color("#d2bba0"),1.9,pause)
+	_seated(13,Vector2(1657,435),1.33,true,Color("#bdb4a9"),0.6,pause)
+	for x: int in REAR_TABLES:
+		_feast(Vector2(x,520),0.86,false,_diners)
+
+
+func _seated(pose: int, seat: Vector2, zoom: float, left: bool, tint: Color,
+		phase: float, pause: float) -> void:
+	var side := -1.0 if left else 1.0
+	var cycle := _time*(1.18+0.07*phase)+phase
+	var sip := smoothstep(0.25,0.95,sin(cycle))*(1.0-pause)
+	var lean := roundf(3*sip+2*pause)
+	var anchor := seat+Vector2(side*lean,roundf(2*sip+sin(cycle*2)))
+	_diners.draw_set_transform(anchor,0,Vector2(zoom*side,zoom))
+	var crop := Rect2((pose%8)*128,(pose>>3)*80,128,56)
+	_diners.draw_texture_rect_region(CAST,Rect2(-64,-56,128,56),crop,tint)
+	_diners.draw_set_transform(Vector2.ZERO)
+	# 进门答话时搁筷。对坐者有的举盏，有的只微微探身听。
+	if pose in [19,54]:
+		return
+	var hand := seat+Vector2(side*(19-5*sip),-18-15*sip+6*pause)
+	if pose in [14,44,13]:
+		_diners.draw_line(hand,hand+Vector2(6*side,5),Color("#59331e"),10)
+		_diners.draw_line(hand,hand+Vector2(6*side,4),Color("#ce9264"),6)
+		for offset: int in [0,4]:
+			var end := hand+Vector2(side*17,13+offset-18*sip+4*pause)
+			_diners.draw_line(hand+Vector2(-7*side,-8+offset),end,Color("#4c271d"),3)
+			_diners.draw_line(hand+Vector2(-7*side,-9+offset),end-Vector2(0,1),Color("#d7a759"),1.5)
+	else:
+		_diners.draw_rect(Rect2(hand-Vector2(8,6),Vector2(16,11)),Color("#262b36"))
+		_diners.draw_rect(Rect2(hand-Vector2(6,5),Vector2(12,8)),Color("#95a9ad"))
+		_diners.draw_line(hand-Vector2(9,6),hand+Vector2(9,-6),Color("#f7e1be"),3)
 
 
 # 椭圆截面由上到下压暗。瓷口与桌沿保留一行高光。
@@ -1134,20 +1306,34 @@ func _kitchen() -> void:
 
 
 func _workshop() -> void:
-	_prop(Street.CART, 1476, 653, 373)
 	_prop(Street.ROCK, 237, 698, 260)
-	# 开盖悬棺与两条吊索。
-	for x: int in [457, 707]:
-		_box(x - 3, 268, 6, 311, Color("#835d3c"))
-		_box(x - 2, 268, 2, 311, GOLD)
-	_shadow(Vector2(588, 657), 194, 29)
-	_box(398, 547, 365, 71, Color("#522b23"))
-	_box(407, 557, 347, 45, Color("#874932"))
-	_box(430, 604, 305, 11, Color("#b87f44"))
-	_box(391, 502, 378, 58, Color("#9b6840"))
-	_box(405, 512, 350, 37, Color("#38221c"))
-	for x: int in [447, 699]:
-		_box(x, 514, 15, 103, Color("#ac7b47"))
+	# 后架吊两口，地上另放薄板一口。绳头都绕到架右的木栓。
+	for x: int in [154,650]:
+		_shadow(Vector2(x,492),47,13)
+		_box(x-11,216,23,278,Color("#2a1b18"))
+		_box(x-7,216,12,276,Color("#7b4628"))
+		_box(x-5,225,3,267,Color("#ad6b3b"))
+		_stage.draw_line(Vector2(x,306),Vector2(x+signf(450-x)*68,223),Color("#47291b"),12)
+	_box(125,216,555,24,Color("#2a1b18"))
+	_box(128,218,549,14,Color("#7f492a"))
+	_box(130,218,544,3,Color("#c28447"))
+	_shadow(Vector2(585,623),198,21)
+	_box(396,529,371,94,Color("#311c17"))
+	_box(400,547,362,68,Color("#84442c"))
+	_stage.draw_texture_rect_region(Street.SHOPS,Rect2(401,552,360,59),Rect2(125,299,194,157),Color("#ffecb48e"))
+	_wash(Rect2(400,547,362,66),Color("#40172d55"),Color("#391a11aa"))
+	for y: int in [556,573,594,606]:
+		_box(409,y,343,2,Color("#421b19"))
+		_box(409,y+2,343,2,Color("#bf88545c"))
+	_box(391,501,378,47,Color("#ad7541"))
+	_box(405,508,350,31,Color("#1c1516"))
+	_box(391,537,378,5,Color("#da9957"))
+	_box(391,544,378,6,Color("#472315"))
+	for x: int in [432,711]:
+		_box(x,540,16,81,Color("#372225"))
+		_box(x+3,540,8,78,Color("#875734"))
+		for y: int in [546,607]:
+			_oval(Vector2(x+6,y),3,3,GOLD)
 	for i: int in range(22):
 		_box(453 + (i*41)%270, 647 + (i*13)%36, 13, 4, Color("#cdad75"))
 
@@ -1196,45 +1382,15 @@ func _yard() -> void:
 
 func _wood_trail() -> void:
 	# 足下的刨花从白鹭席一直延伸到后门门槛，门里就是巷尾。
-	var trail := [Vector2(540,702),Vector2(692,724),Vector2(803,693),Vector2(903,607),Vector2(951,527),Vector2(965,434)]
-	for i: int in range(1,trail.size()):
-		var a: Vector2 = trail[i-1]
-		var b: Vector2 = trail[i]
+	for i: int in range(1,TRAIL.size()):
+		var a: Vector2 = TRAIL[i-1]
+		var b: Vector2 = TRAIL[i]
 		for j: int in 9:
 			var p := a.lerp(b,j/9.0)+Vector2(15*sin(i+j*11),11*cos(i*3+j))
 			var d := Vector2(5+2*sin(i+j),0).rotated(j*2.7+i)
 			_stage.draw_line(p-d+Vector2.DOWN*2,p+d+Vector2.DOWN*2,Color("#46250d"),5,true)
 			_stage.draw_line(p-d,p+d,Color("#ffc66f") if j%3 else Color("#ffedb5"),4,true)
 			_stage.draw_line(p+d,p+d+Vector2(2,-4),Color("#cf8644"),2,true)
-
-
-func _folio() -> void:
-	# 地点、目标与进度统一由主场景显示，横卷只保留叙事和选项。
-	if _field:
-		if not _automatic:
-			return
-		var sheet := Rect2(42,843,1836,191)
-		_wash(sheet,Color("#f7edcf"),Color("#e3d1a9"))
-		_stage.draw_texture_rect_region(Scroll.PAPER,sheet,Rect2(0,364,1672,196),Color("#ffffff24"))
-		_stage.draw_rect(sheet,Color("#65402d"),false,3)
-		_stage.draw_rect(sheet.grow(-9),Color("#a37d48"),false,2)
-		_box(101,912,1717,2,Color("#8e704768"))
-		_box(75,870,8,36,Scroll.SEAL)
-		return
-	_box(42, 757, 1842, 291, Color("#0c1b22a0"))
-	var page := Rect2(42, 745, 1836, 292)
-	_wash(page, Color("#f7edcf"), Color("#e3d1a9"))
-	_stage.draw_texture_rect_region(Scroll.PAPER,page,Rect2(0,364,1672,266),Color("#ffffff24"))
-	_stage.draw_rect(page, Color("#65402d"), false, 3)
-	_stage.draw_rect(page.grow(-10), Color("#a37d48"), false, 2)
-	_box(101, 825, 1717, 2, Color("#8e704768"))
-	_box(75, 784, 8, 36, Color("#a24630"))
-	for x: int in [32, 1859]:
-		_box(x, 731, 29, 319, Color("#4a2c21"))
-		_box(x + 4, 756, 20, 271, Color("#a27247"))
-		_box(x + 7, 758, 6, 266, Color("#c49356"))
-		for y: int in [744, 1025]:
-			_box(x, y, 29, 9, GOLD)
 
 
 # 调查提示由脚底位置决定。移动和换向只重画人物，席面与卷轴不跟着重绘。
@@ -1244,7 +1400,8 @@ func _room_walkable(p: Vector2) -> bool:
 	if _lead != "" and p.distance_to(_guest) < 77.0:
 		return false
 	if _scene == "驿馆":
-		for obstacle: Vector2 in [Vector2(510,668), Vector2(1327,664), Vector2(1640,687)]:
+		for table: Vector3 in FRONT_TABLES:
+			var obstacle := Vector2(table.x,table.y-20)
 			if ((p-obstacle) * Vector2(0.52,1.0)).length() < 86.0:
 				return false
 		for x: int in [311,650,1270,1609]:
@@ -1286,61 +1443,139 @@ func _walk_room(delta: float) -> void:
 	_walker.queue_redraw()
 
 
-# 非主角只有单帧原画，路上用落足节奏抬肩，影子始终留在地面。主角复用六帧步态。
-func _person(index: int, foot: Vector2, zoom: float, flip: bool, rise: float = 0, tag: String = "") -> void:
+# 脚步按位移选帧，停下恢复原站姿。与街上共用已缓存的腿部和衣摆。
+static var _short_steps: Texture2D
+
+
+func _person(index: int, foot: Vector2, zoom: float, flip: bool, stride: Vector2 = Vector2.ZERO,
+		tag: String = "", clip: float = INF, grounded: bool = true, opacity: float = 1.0) -> void:
 	var pos := foot.round()
-	_walker.draw_set_transform(pos,0,Vector2(1,0.23))
-	if rise < 20:
-		_walker.draw_circle(Vector2.ZERO,26*zoom,Color("#10182782"))
-	var head := pos - Vector2(0,roundf(rise))
-	_walker.draw_set_transform(head,0,Vector2(-zoom if flip else zoom,zoom))
+	# 穿行前后两排桌案之间时，按桌面的椭圆后沿遮住鞋尖。
+	if _scene == "驿馆" and pos.y < 635:
+		for table: Vector3 in FRONT_TABLES:
+			if _page in REGISTER_PAGES and table.x != 510:
+				break
+			var across := (pos.x-table.x)/(104*table.z)
+			if absf(across) < 1.0:
+				clip = minf(clip,table.y-(76.5+39*sqrt(1.0-across*across))*table.z)
+				grounded = grounded and clip > pos.y+6
+	if opacity <= 0 or clip <= pos.y-76*zoom:
+		return
+	var tint := Color(Color("#fff1dc"),opacity)
+	if grounded:
+		_walker.draw_set_transform(pos,0,Vector2(1,0.23))
+		_walker.draw_circle(Vector2.ZERO,26*zoom,Color(0.06,0.09,0.15,0.51*opacity))
+	_walker.draw_set_transform(pos,0,Vector2(-zoom if flip else zoom,zoom))
 	if index == PEOPLE["厨娘"]:
-		_walker.draw_texture_rect(_kitchen_host(),Rect2(-24,-72,48,72),false,Color("#fff1dc"))
+		_walker.draw_texture_rect(_kitchen_host(),Rect2(-24,-72,48,72),false,tint)
 	else:
-		var region := Rect2((index%8)*128,(index>>3)*80,128,80)
-		_walker.draw_texture_rect_region(CAST,Rect2(-64,-76,128,80),region,Color("#fff1dc"))
+		var texture: Texture2D = CAST
+		var region := Rect2((index%8)*128,(index>>3)*80,128,minf(80,76+(clip-pos.y)/zoom))
+		if stride.length_squared() > 1:
+			var step := int(stride.length()/(zoom*10.0))%Actor.STEPS
+			var row := 80 if absf(stride.y) > absf(stride.x) else 0
+			var gait: Texture2D = Actor._gait(index) if Actor.HEMS.has(index) else null
+			if gait:
+				texture = gait
+				region.position = Vector2(step*128,row)
+			elif index in [7,9,19]:
+				# 礼房、孩子、赶车姑娘的衣摆各异，保留原画衣襟，只补原图下十像素。
+				if not _short_steps:
+					_short_steps = ImageTexture.create_from_image(Actor._boot_strip())
+				var mid := 62 if index == 9 else 64
+				var boots := region.size.y-62
+				if boots > 0:
+					_walker.draw_texture_rect_region(_short_steps,Rect2(mid-80,-14,32,boots),
+						Rect2(step*128+48,row+62,32,boots),tint)
+				region.position.y += step%3
+				region.size.y = minf(region.size.y,68-step%3)
+		_walker.draw_texture_rect_region(texture,Rect2(Vector2(-64,-76),region.size),region,tint)
 	_walker.draw_set_transform(Vector2.ZERO)
 	if not tag.is_empty():
-		var label := head-Vector2(160,83*zoom)
+		var label := pos-Vector2(160,83*zoom)
 		_walker.draw_string_outline(_world_font,label,tag,HORIZONTAL_ALIGNMENT_CENTER,320,23,5,Color("#142021"))
 		_walker.draw_string(_world_font,label,tag,HORIZONTAL_ALIGNMENT_CENTER,320,23,Color("#fff0ca"))
+
+
+func _bystanders(t: float) -> void:
+	if _lead != "老船工":
+		var approach := 0.0
+		if _page == "welcome" and GameState.ferry_choice == "rescue":
+			approach = smoothstep(0.24,0.87,t)
+		elif _returning == "老船工":
+			approach = 1.0-smoothstep(0.0,0.95,t)
+		var old := BOATMAN.lerp(BOWL_SEAT,approach)
+		old.y += 92*sin(approach*PI)
+		var step := old-BOATMAN if approach > 0 and approach < 1 else Vector2.ZERO
+		_person(47,old,1.58,_returning == "老船工" and approach > 0,step)
+	if _lead != "端菜的孩子" and _page not in REGISTER_PAGES:
+		var home := smoothstep(0.0,0.88,t) if _returning == "端菜的孩子" else 1.0
+		var child := _return_from.lerp(CHILD,home)
+		child.y -= 36*sin(home*PI)
+		_person(9,child,1.62,home < 1,child-_return_from if home < 1 else Vector2.ZERO)
+	if _page == "guarantor":
+		# 后门廊下停笔，从窄道带走副本，脚底不穿过后排桌面。
+		var leave := smoothstep(0.67,0.97,t)
+		var here := Vector2(1111,442).lerp(Vector2(963,402),leave)
+		var alpha := 1.0-smoothstep(0.85,0.98,t)
+		_person(17,here,1.38,true,Vector2(-150,-40)*leave,"",INF,true,alpha)
+		if alpha > 0:
+			var copy := here+Vector2(-33,-51)
+			_document(copy,-0.12,false,alpha)
+			if t < 0.67:
+				var nib := copy+Vector2(4,-18+31*smoothstep(0.32,0.64,t))
+				_walker.draw_line(nib,nib+Vector2(25,-24),GOLD,3)
+	if _page == "welcome" and t < 0.60:
+		var reply := Vector2(_feet.x-130,_feet.y-171)
+		var answer: String = DataLoader.first_chapter.door.actions[0].label
+		_walker.draw_string_outline(_serif,reply,answer,HORIZONTAL_ALIGNMENT_CENTER,260,31,6,INK)
+		_walker.draw_string(_serif,reply,answer,HORIZONTAL_ALIGNMENT_CENTER,260,31,Color("#fff0ca"))
+
+
+func _draw_guest(t: float) -> void:
+	var stride := _guest-_guest_start if _moving and _guest.distance_squared_to(_guest_end) > 1 else Vector2.ZERO
+	var tag := _lead
+	var clip := INF
+	var grounded := true
+	var alpha := 1.0
+	if _page == "coffin" or _page == "trace":
+		stride = Vector2.ZERO
+		if _page == "coffin":
+			clip = 538 if t < 0.69 else INF
+			grounded = t >= 0.91
+			if t < 0.47:
+				tag = ""
+		else:
+			grounded = t < 0.14 or t > 0.96
+			if t > 0.17:
+				tag = ""
+	elif _page == "hidden" and t > 0.7:
+		tag = ""
+		alpha = 1.0-smoothstep(0.9,0.99,t)
+	var left := stride.x < 0 if absf(stride.x) > 4 else _feet.x < _guest.x
+	var flip := not left if _lead in ["厨娘","端菜的孩子"] else left
+	_person(PEOPLE[_lead],_guest,1.62 if _lead == "端菜的孩子" else 2.0,
+		flip,stride,tag,clip,grounded,alpha)
 
 
 func _draw_walker() -> void:
 	var t := clampf(_elapsed/_duration,0.0,1.0)
 	if _scene == "驿馆":
-		if _lead != "老船工":
-			var approach := smoothstep(0.41,0.97,t) if _page == "welcome" and GameState.ferry_choice == "rescue" else 0.0
-			_person(47,BOATMAN.lerp(Vector2(673,576),approach),1.58,false,absf(sin(approach*PI*7))*5)
-		if _lead != "端菜的孩子":
-			_person(9,CHILD,1.53,false)
-		if _page == "guarantor":
-			# 具保后，窥簿的人在廊下停笔，随即往右侧厢房退走。
-			var retreat := smoothstep(0.68,1,t)
-			_person(17,Vector2(1230,469).lerp(Vector2(1634,468),retreat),1.39,true,absf(sin(retreat*PI*9))*4)
-		if _page == "welcome" and t < 0.60:
-			var reply := Vector2(_feet.x-130,_feet.y-171)
-			var answer: String = DataLoader.first_chapter.door.actions[0].label
-			_walker.draw_string_outline(_serif,reply,answer,HORIZONTAL_ALIGNMENT_CENTER,260,31,6,INK)
-			_walker.draw_string(_serif,reply,answer,HORIZONTAL_ALIGNMENT_CENTER,260,31,Color("#fff0ca"))
-	if _scene == "车马棚":
+		_bystanders(t)
+		if _page in REGISTER_PAGES:
+			_cart(t)
+	elif _scene == "棺材铺":
+		_hanging(t)
+		_cart(t)
+		_lid(t)
+	elif _scene == "车马棚":
 		var elder := _lead != "老镖师"
-		_person(44 if elder else 19,Vector2(1202,568),1.75,elder)
+		_person(44 if elder else 7,Vector2(1202,568),1.75,elder)
 	var hero_first := _feet.y < _guest.y
 	if hero_first:
 		_person(_frame,_feet,2,_flip)
 	if _lead != "":
-		var travel := _guest_start.distance_to(_guest)
-		var rise := 5*absf(sin(travel*PI/46)) if _moving and _guest != _guest_end else 0.0
-		var face_left := _feet.x < _guest.x
-		if _page == "coffin":
-			rise += sin(smoothstep(0.10,0.82,t)*PI)*68
-		elif _page == "trace":
-			rise += sin(smoothstep(0.43,0.96,t)*PI)*152
-		var show_name := _page != "trace" or t < 0.48
-		if _page != "coffin" or t >= 0.1:
-			_person(PEOPLE[_lead],_guest,1.76 if _lead == "端菜的孩子" else 2.0,
-				not face_left if _lead in ["厨娘","端菜的孩子"] else face_left,rise,_lead if show_name else "")
+		_draw_guest(t)
 	if not hero_first:
 		_person(_frame,_feet,2,_flip)
 	_draw_evidence(t)
@@ -1350,39 +1585,24 @@ func _draw_evidence(t: float) -> void:
 	match _page:
 		"welcome":
 			if GameState.ferry_choice == "rescue":
-				_bowl(_feet+Vector2(69,-71),t)
+				var pass_bowl := smoothstep(0.62,0.95,t)
+				var p := (_feet+Vector2(65,-82)).lerp(BOWL_SEAT+Vector2(38,-60),pass_bowl)
+				_bowl(p-Vector2(0,18*sin(pass_bowl*PI)),t)
 			else:
-				_document(_feet+Vector2(73,-71),-0.15, true)
-		"tables","review","egret":
-			_bowl(Vector2(606,580),t)
-		"kitchen":
-			for i: int in 7:
-				var tip := Vector2(1000+9*i,534-13*smoothstep(0.18,0.85,t)*int(i == 6))
-				_walker.draw_line(tip,tip+Vector2(-8,43),INK,8)
-				_walker.draw_line(tip,tip+Vector2(-8,43),GOLD if i == 6 else Color("#ab7952"),5)
+				_document(_feet+Vector2(73,-71),-0.15,true)
+		"seat":
+			if _scene == "驿馆":
+				_bowl(BOWL_SEAT+Vector2(38,-60),1)
+		"tables","review","egret","kitchen":
+			_clue(t)
 		"follow","coffin":
-			var lift := smoothstep(0,0.42,t) if _page == "coffin" else 0.0
-			var jump := 8.0*maxf(0,1.0-absf(_elapsed-0.51)*10)+6.0*maxf(0,1.0-absf(_elapsed-0.88)*10)
-			_walker.draw_set_transform(Vector2(395,510-jump),-0.94*lift)
-			_walker.draw_rect(Rect2(0,-6,369,42),Color("#452519"))
-			_walker.draw_rect(Rect2(5,-3,359,31),Color("#a97547"))
-			for y: int in [4,16,24]:
-				_walker.draw_line(Vector2(14,y),Vector2(348,y-2),Color("#7f482e"),2)
-			_walker.draw_set_transform(Vector2.ZERO)
+			_nail(t)
 		"plan":
-			if _pending == "whistle":
-				_person(16,Vector2(1340,560).lerp(Vector2(1120,542),t),1.7,true)
-			elif _pending == "rope":
-				for x: int in [457,707]:
-					_walker.draw_line(Vector2(x,268),Vector2(x,500),Color("#ffdb8b"),6)
-			else:
-				for i: int in 7:
-					_document(_guest+Vector2(-86+i*8,-68),-0.52+i*0.15,false)
+			_manifest(t)
 		"sign","hidden","guarantor":
 			_register(t)
 		"board","trace":
-			for i: int in 2:
-				_document(Vector2(660+i*57,506),0.12-i*0.22,true)
+			_rubbings(t)
 
 
 func _bowl(p: Vector2, t: float) -> void:
@@ -1397,36 +1617,269 @@ func _bowl(p: Vector2, t: float) -> void:
 		_walker.draw_arc(p,29+pulse*24,PI*1.2,PI*1.8,22,Color(PAPER,1-pulse),3,true)
 
 
-func _document(p: Vector2, angle: float, stamp: bool) -> void:
+func _document(p: Vector2, angle: float, stamp: bool, alpha: float = 1.0) -> void:
 	_walker.draw_set_transform(p,angle)
-	_walker.draw_rect(Rect2(-21,-26,42,54),INK)
-	_walker.draw_rect(Rect2(-19,-24,38,50),PAPER)
+	_walker.draw_rect(Rect2(-21,-26,42,54),Color(INK,alpha))
+	_walker.draw_rect(Rect2(-19,-24,38,50),Color(PAPER,alpha))
 	for i: int in 3:
-		_walker.draw_line(Vector2(i*8-7,-18),Vector2(i*8-7,5),Scroll.UMBER,2)
+		_walker.draw_line(Vector2(i*8-7,-18),Vector2(i*8-7,5),Color(Scroll.UMBER,alpha),2)
 	if stamp:
-		_walker.draw_rect(Rect2(0,6,14,14),Scroll.SEAL)
+		_walker.draw_rect(Rect2(0,6,14,14),Color(Scroll.SEAL,alpha))
 	_walker.draw_set_transform(Vector2.ZERO)
 
 
+# 碗底、灶间木签和桌下的刻痕用同一笔。嘴直、腿一长一短。
+func _egret_mark(p: Vector2, k: float) -> void:
+	_walker.draw_set_transform(p,0,Vector2.ONE*k)
+	_walker.draw_polyline(PackedVector2Array([Vector2(-16,2),Vector2(-7,7),Vector2(4,3),
+		Vector2(3,-8),Vector2(6,-13),Vector2(20,-13)]),INK,3,true)
+	_walker.draw_line(Vector2(-9,5),Vector2(-9,16),INK,2.5)
+	_walker.draw_line(Vector2(-3,6),Vector2(-3,12),INK,2.5)
+	_walker.draw_set_transform(Vector2.ZERO)
+
+
+func _tally(pos: Vector2, turn: float, gate: bool = false) -> void:
+	_walker.draw_set_transform(pos,-0.12,Vector2(maxf(0.07,absf(cos(turn*PI))),1))
+	_walker.draw_rect(Rect2(-19,-36,38,72),INK)
+	_walker.draw_rect(Rect2(-17,-34,34,68),Color("#edbd75"))
+	_walker.draw_rect(Rect2(-14,-31,28,62),Color("#905432"),false,2)
+	_walker.draw_circle(Vector2(0,-24),3,INK)
+	if turn > 0.5:
+		if gate:
+			for x: int in [-8,0,8]:
+				_walker.draw_line(Vector2(x,-10),Vector2(x,16),INK,3)
+			for y: int in [-12,7,13]:
+				_walker.draw_line(Vector2(-11,y),Vector2(11,y),INK,3)
+		else:
+			for i: int in 7:
+				var pen := Vector2(5 if i < 4 else -5,-16+i%4*10)
+				_walker.draw_line(pen,pen+Vector2(-3,6),INK,3)
+	_walker.draw_set_transform(Vector2.ZERO)
+	if turn < 0.18 and not gate:
+		_egret_mark(pos+Vector2(0,4),0.67)
+
+
+func _clue(t: float) -> void:
+	if _page == "kitchen":
+		var fan := smoothstep(0.2,0.56,t)
+		for i: int in 6:
+			var tip := Vector2(1034+(i-2)*10*fan,545)
+			_walker.draw_line(tip,tip+Vector2(-8,43),INK,8)
+			_walker.draw_line(tip,tip+Vector2(-8,43),Color("#ab7952"),5)
+		_tally(Vector2(1028,562).lerp(Vector2(986,503),smoothstep(0.47,0.82,t)),0)
+	elif _page == "egret":
+		# 两摞七只空碗从桌下露出。木签翻面后放回桌边，走动时不跟着玩家。
+		for i: int in 7:
+			var bowl := Vector2(489+44*(i%2),685-9*floori(i/2.0))
+			_walker.draw_set_transform(bowl,0,Vector2.ONE*0.76)
+			_walker.draw_circle(Vector2.ZERO,16,Color("#1e2734a0"))
+			_walker.draw_colored_polygon(PackedVector2Array([Vector2(-22,-6),Vector2(22,-6),
+				Vector2(12,8),Vector2(-12,8)]),Color("#b9cccb"))
+			_walker.draw_line(Vector2(-20,-4),Vector2(20,-4),Color("#33516b"),4)
+			_walker.draw_line(Vector2(-22,-8),Vector2(22,-8),PAPER,4)
+		_walker.draw_set_transform(Vector2.ZERO)
+		var raise := smoothstep(0.07,0.46,t)-smoothstep(0.78,1.0,t)
+		_tally(Vector2(589,586).lerp(Vector2(622,531),raise),smoothstep(0.45,0.73,t))
+		var along := smoothstep(0.50,1.0,t)*(TRAIL.size()-1)
+		if along > 0 and along < TRAIL.size()-1:
+			var i := floori(along)
+			var start: Vector2 = TRAIL[i]
+			var chip := start.lerp(TRAIL[i+1],along-i)
+			for j: int in 4:
+				var curl := chip+Vector2(12*j-18,sin(j+along*4)*10)
+				_walker.draw_line(curl,curl+Vector2(8,-6),PAPER,4)
+	else:
+		var lift := smoothstep(0.31,0.68,t)
+		var p := Vector2(569,588).lerp(_to-Vector2(71,95),lift)
+		if _page == "review" and not _automatic:
+			p = Vector2(569,588)
+		_walker.draw_circle(p,29,Color("#293842"))
+		_walker.draw_circle(p,26,Color("#eee5cc"))
+		_walker.draw_arc(p,22,0,TAU,28,Color("#385774"),3)
+		_egret_mark(p,1.0)
+
+
+# 战前只晃动绳结，成败交给战棋。战后回来拆船板才看见断索那条路的悬棺落地。
+func _hanging(t: float) -> void:
+	var fallen: bool = _page in ["board","trace"] and GameState.chapter.tactic == "rope"
+	for i: int in 2:
+		var x := 285+241*i
+		var sway := sin(t*TAU*2+i)*6 if _pending == "rope" else 0.0
+		var y := 454 if fallen else 323+18*i
+		_walker.draw_line(Vector2(x,230),Vector2(x+sway,288 if fallen else y-64),Color("#bc8b53"),5)
+		if not fallen:
+			_walker.draw_line(Vector2(x+sway,y-64),Vector2(x+sway-12,y-44),Scroll.SEAL,6)
+			_walker.draw_line(Vector2(x+sway,y-64),Vector2(x+sway+10,y-41),Color("#d03c28"),6)
+		for d: int in [-1,1]:
+			var end := Vector2(x+67*d,y)
+			_walker.draw_line(Vector2(x+sway,y-26 if fallen else y-66),end,Color("#d69859"),4)
+		_walker.draw_set_transform(Vector2(x,y))
+		_walker.draw_rect(Rect2(-104,-20,208,56),Color("#2f1e1a"))
+		_walker.draw_rect(Rect2(-101,-14,202,43),Color("#734126"))
+		_walker.draw_texture_rect_region(Street.SHOPS,Rect2(-101,-14,202,43),Rect2(125,299,194,157),Color("#edb57690"))
+		_walker.draw_rect(Rect2(-107,-26,214,12),Color("#4a2819"))
+		_walker.draw_rect(Rect2(-105,-25,210,4),Color("#b2773d"))
+		for d: int in [-1,1]:
+			_walker.draw_rect(Rect2(d*67-4,-25,8,60),Color("#3c2016"))
+			_walker.draw_rect(Rect2(d*67-3,-25,4,60),Color("#af7441"))
+		_walker.draw_set_transform(Vector2.ZERO)
+		if _pending == "rope":
+			var knot := Vector2(x+sway,y-64)
+			var pulse := clampf((t-i*0.25)*1.4,0.0,1.0)
+			_walker.draw_arc(knot,5+30*pulse,0,TAU,18,Color(GOLD,sin(PI*pulse)),3)
+
+
+func _lid(t: float) -> void:
+	var lift := smoothstep(0.2,0.51,t) if _page == "coffin" else 0.0 if _page == "follow" else 1.0
+	var bounce := 0.0
+	if _page == "follow":
+		for beat: float in [0.51,0.88]:
+			bounce += 12*maxf(0.0,1.0-absf(_elapsed-beat)*9)
+	var at := Vector2(392,503).lerp(Vector2(144,473),lift)
+	_walker.draw_set_transform(at-Vector2(0,bounce+38*sin(PI*lift)),-0.16*lift)
+	_walker.draw_rect(Rect2(0,-6,377,49),Color("#3a231b"))
+	_walker.draw_rect(Rect2(4,-3,369,34),Color("#a26a3e"))
+	_walker.draw_texture_rect_region(Street.SHOPS,Rect2(4,-3,369,34),Rect2(125,299,194,157),Color("#fcd18e80"))
+	for y: int in [3,15,24]:
+		_walker.draw_line(Vector2(11,y),Vector2(362,y-2),Color("#60391e"),2)
+	for x: int in [15,358]:
+		_walker.draw_circle(Vector2(x,11),5,INK)
+		_walker.draw_circle(Vector2(x,10),3,Color("#ae9671"))
+	_walker.draw_set_transform(Vector2.ZERO)
+
+
+func _nail(t: float) -> void:
+	var tip := Vector2(809,650)
+	var turn := 0.33
+	if _page == "coffin":
+		var pick := smoothstep(0.1,0.26,t)
+		var pass_to_hand := smoothstep(0.28,0.56,t)
+		tip = tip.lerp(Vector2(766,550),pick).lerp(_guest+Vector2(47,-71),pass_to_hand)
+		turn -= pick*1.04
+		if pass_to_hand > 0.78:
+			_walker.draw_line(tip-Vector2(21,2),tip,Color("#673326"),13)
+			_walker.draw_line(tip-Vector2(20,4),tip-Vector2(0,2),GOLD,7)
+	_walker.draw_set_transform(tip,turn)
+	_walker.draw_line(Vector2(-14,0),Vector2(20,0),INK,6)
+	_walker.draw_line(Vector2(-14,-1),Vector2(20,-1),Color("#e0d4b0"),3)
+	_walker.draw_line(Vector2(-13,-6),Vector2(-13,6),PAPER,4)
+	_walker.draw_set_transform(Vector2.ZERO)
+
+
+# 战前收件藏进车底，战后同一辆车在驿前停稳。原画轮毂的铜钉按车程滚动。
+func _cart(t: float) -> void:
+	var r: Rect2 = Street.GARDEN_RECTS[Street.CART]
+	var w := 373.0
+	var x := 1476.0
+	var y := 653.0
+	var roll := 0.0
+	if _page in REGISTER_PAGES:
+		w = 337.0
+		roll = smoothstep(0.0,0.74,t) if _page == "sign" else 1.0
+		x = 1602-141*roll
+		y = 626+52*roll-absf(sin(roll*PI*4))*3
+	elif not _pending.is_empty():
+		roll = smoothstep(0.67,1.0,t)
+		x += 51*roll
+		y -= sin(PI*roll)*4
+	var height := w*r.size.y/r.size.x
+	_walker.draw_set_transform(Vector2(x-26,y-8),0,Vector2(1,0.17))
+	_walker.draw_circle(Vector2.ZERO,w*0.41,SHADE)
+	_walker.draw_set_transform(Vector2.ZERO)
+	_walker.draw_texture_rect_region(Street.GARDEN,Rect2(x-w/2,y-height,w,height),r)
+	var hub := Vector2(x-0.163*w,y-0.187*w)
+	_walker.draw_circle(hub,9,INK)
+	_walker.draw_line(hub,hub+Vector2(8,0).rotated(roll*(-2.49 if _page in REGISTER_PAGES else 0.81)),GOLD,5)
+	if _page in REGISTER_PAGES and GameState.chapter.tactic == "whistle":
+		_walker.draw_texture_rect(Parts.sprite("whistle"),Rect2(x+24,y-128,49,49),false)
+
+
+func _manifest(t: float) -> void:
+	var unfurl := smoothstep(0.50,0.85,t) if _pending.is_empty() else 1.0
+	var gather := smoothstep(0.0,0.29,t) if not _pending.is_empty() else 0.0
+	var hide := smoothstep(0.29,0.58,t) if not _pending.is_empty() else 0.0
+	if unfurl > 0 and hide < 1:
+		var fan := unfurl*(1.0-gather)
+		var hand := (_guest+Vector2(-57,-77)).lerp(Vector2(1329,569),hide)
+		for i: int in 7:
+			var offset := (i-3)*fan
+			var tip := hand+Vector2(offset*18,1.9*offset*offset)
+			_document(tip,offset*0.16,true,1.0-hide)
+		if gather > 0.72:
+			_walker.draw_line(hand-Vector2(21,0),hand+Vector2(21,0),Color(Scroll.SEAL,1-hide),5)
+	if _pending == "whistle":
+		var rush := smoothstep(0.04,0.53,t)
+		var sentry := Vector2(1148,446).lerp(Vector2(1118,603),rush)
+		var stride := Vector2(-30,157)*rush if rush < 1 else Vector2.ZERO
+		_person(16,sentry,1.72,true,stride,"",INF,true,smoothstep(0.0,0.12,t))
+		var brass := sentry-Vector2(42,57+31*smoothstep(0.48,0.61,t))
+		_walker.draw_texture_rect(Parts.sprite("whistle"),Rect2(brass-Vector2(26,26),Vector2(52,52)),false)
+		if t > 0.61:
+			var call := smoothstep(0.61,0.96,t)
+			for i: int in 2:
+				_walker.draw_arc(brass,29+16*i+call*42,2.61,3.69,16,Color(PAPER,1-call),3,true)
+
+
 func _register(t: float) -> void:
-	var p := Vector2(965,542)
-	_walker.draw_set_transform(p,0.08)
+	var lay := smoothstep(0.52,0.84,t) if _page == "sign" else 1.0
+	var p := (_guest-Vector2(59,80)).lerp(Vector2(961,547),lay)
+	var turn := smoothstep(0.16,0.34,t)
+	_walker.draw_set_transform(p,0.05,Vector2(0.62+lay*0.38,0.9))
+	_walker.draw_rect(Rect2(-56,-45,111,91),Color("#21191692"))
 	_walker.draw_rect(Rect2(-53,-44,106,88),INK)
 	_walker.draw_rect(Rect2(-50,-41,100,82),PAPER)
 	_walker.draw_line(Vector2(0,-40),Vector2(0,40),Scroll.RULE,2)
 	for i: int in 2:
 		_walker.draw_string(_serif,Vector2(-49,-6+32*i),"桑禾"[i],HORIZONTAL_ALIGNMENT_CENTER,48,28,INK)
 	if _page == "hidden":
-		var stroke := smoothstep(0.14,0.35,t)
-		_walker.draw_line(Vector2(-42,32),Vector2(-42,32)+Vector2(35,-65)*stroke,INK,5,true)
-	elif _page == "guarantor" and t > 0.19:
-		_walker.draw_set_transform(p+Vector2(27,6),0.3,Vector2(0.72,1))
-		_walker.draw_circle(Vector2.ZERO,17,Scroll.SEAL)
-		for i: int in [5,9,13]:
-			_walker.draw_arc(Vector2.ZERO,i,0.15,PI*1.61,16,Color("#f9db9c80"),1,true)
+		var tip := Vector2(-42,32)+Vector2(35,-65)*turn
+		_walker.draw_line(Vector2(-42,32),tip,INK,5,true)
+		if t < 0.41:
+			_walker.draw_line(tip,tip+Vector2(-50,-20),Color("#37251a"),6)
+			_walker.draw_line(tip-Vector2(11,4),tip-Vector2(50,20),GOLD,3)
+	elif _page == "guarantor":
+		if turn > 0:
+			for i: int in 3:
+				var stroke := clampf(turn*3-i,0.0,1.0)
+				_walker.draw_string(_serif,Vector2(0,-17+23*i),"沈清尘"[i],HORIZONTAL_ALIGNMENT_CENTER,26,22,Color(INK,stroke))
+		if t > 0.31:
+			var press := 1.0+0.18*sin(smoothstep(0.31,0.44,t)*PI)
+			_walker.draw_set_transform(p+Vector2(34,12),0.3,Vector2(0.64,1)*press)
+			_walker.draw_circle(Vector2.ZERO,17,Scroll.SEAL)
+			for i: int in [5,9,13]:
+				_walker.draw_arc(Vector2.ZERO,i,0.15,PI*1.61,16,Color("#f9db9c80"),1,true)
 	_walker.draw_set_transform(Vector2.ZERO)
-	if _page == "guarantor":
-		_document(Vector2(1190,414)+Vector2(404,0)*smoothstep(0.68,1,t),0.1,false)
-	elif _page == "hidden" and t > 0.34:
-		_walker.draw_rect(Rect2(_guest-Vector2(67,97),Vector2(31,51)),Color("#bd8251"))
-		_walker.draw_rect(Rect2(_guest-Vector2(63,92),Vector2(23,42)),INK,false,2)
+	if _page == "hidden" and t > 0.32 and t < 0.79:
+		var take := smoothstep(0.32,0.43,t)
+		var stow := smoothstep(0.68,0.79,t)
+		var tag := _guest+Vector2(-57+52*stow,-66-34*take+43*stow)
+		_tally(tag,smoothstep(0.42,0.6,t),true)
+
+
+func _rubbings(t: float) -> void:
+	var press := smoothstep(0.19,0.49,t) if _page == "board" else 1.0
+	var flip := smoothstep(0.48,0.76,t) if _page == "board" else 1.0
+	var take := smoothstep(0.04,0.35,t) if _page == "trace" else 0.0
+	var p := Vector2(619,515)
+	_walker.draw_set_transform(p,0,Vector2(1,maxf(0.06,absf(cos(flip*PI)))))
+	_walker.draw_rect(Rect2(-100,-42,200,85),INK)
+	_walker.draw_rect(Rect2(-96,-38,192,77),Color("#996033"))
+	_walker.draw_texture_rect_region(Street.SHOPS,Rect2(-96,-38,192,77),Rect2(125,299,194,157),Color("#ffe5a967"))
+	_walker.draw_set_transform(Vector2.ZERO)
+	for i: int in 2:
+		var reveal := press if i == 0 else smoothstep(0.66,0.82,t) if _page == "board" else 1.0
+		if reveal <= 0 or take >= 1:
+			continue
+		var paper := Vector2(648+i*58,508)
+		if i == 0:
+			paper.x -= 64*flip
+		var center := (_feet-Vector2(53,82)).lerp(paper,reveal*(1-take))
+		_walker.draw_set_transform(center,0.09-i*0.21)
+		_walker.draw_rect(Rect2(-33,-31,66,62),INK)
+		_walker.draw_rect(Rect2(-31,-29,62,58),PAPER)
+		if reveal > 0.77:
+			_walker.draw_rect(Rect2(-12,1,24,24),Scroll.SEAL)
+			_walker.draw_rect(Rect2(-9,4,18,18),PAPER,false,2)
+			if i == 0:
+				_walker.draw_string(_serif,Vector2(-31,-4),"沈泊川",HORIZONTAL_ALIGNMENT_CENTER,62,20,INK)
+		_walker.draw_set_transform(Vector2.ZERO)

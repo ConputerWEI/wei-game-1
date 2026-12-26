@@ -86,7 +86,7 @@ func _layout() -> void:
 	_bar.position = Vector2(size.x-568,18.0)
 	_map.position = Vector2(size.x-341,size.y-213)
 	coach.position = Vector2(size.x-265,139)
-	_tracker.size.y = 129 if _home else 174
+	_tracker.size.y = 158 if GameState.current_map == "posthouse" else 129
 	_tracker.queue_redraw()
 	_map.queue_redraw()
 
@@ -172,25 +172,21 @@ func _draw_tracker() -> void:
 	var b := _tracker
 	var main: bool = _row.id == "main"
 	var gold := Ink.GOLD if main else Color("#a9e6ce")
-	var oy := 0.0 if _home else 43.0
-	Ink.wash(b,Rect2(-28,0,510,126+oy),Color("#181914e4"),true)
-	if not _home:
-		Ink.write(b,Vector2(40,37),_place,26,Ink.SILK,-1,false,3)
-		Ink.rule(b,Vector2(40,44),300,Color("#d9b477aa"))
-	var p := Vector2(59,49+oy)
+	Ink.wash(b,Rect2(-28,0,510,126),Color("#181914e4"),true)
+	var p := Vector2(59,49)
 	b.draw_line(p-Vector2(0,35),p+Vector2(0,57),gold,2)
 	Ink.diamond(b,p,32,Ink.BLACK,gold)
 	Ink.diamond(b,p,27,Ink.CINNABAR if main else Scroll.PINE,gold,1)
 	Ink.write(b,p+Vector2(-22,9),"主" if main else "支",26,Ink.SILK,44)
 	Ink.diamond(b,p+Vector2(0,45),5,gold,gold)
-	Ink.write(b,Vector2(104,56+oy),_row.title,36,gold,-1,false,4)
+	Ink.write(b,Vector2(104,56),_row.title,36,gold,-1,false,4)
 	var text_end: float = 112+36*_row.title.length()
-	Ink.rule(b,Vector2(99,68+oy),285,Color("#f3d69799"))
-	Ink.write(b,Vector2(text_end+7,52+oy),"〔J〕",19,Color.WHITE if b.is_hovered() else Color("#cfbc97"),-1,true,3)
-	Ink.write(b,Vector2(101,103+oy),_row.goal,25,Color("#fff6e1"),-1,true,4)
+	Ink.rule(b,Vector2(99,68),285,Color("#f3d69799"))
+	Ink.write(b,Vector2(text_end+7,52),"〔J〕",19,Color.WHITE if b.is_hovered() else Color("#cfbc97"),-1,true,3)
+	Ink.write(b,Vector2(101,103),_row.goal,25,Color("#fff6e1"),-1,true,4)
 	if GameState.current_map == "posthouse":
-		Ink.wash(b,Rect2(-15,156,376,44),Color("#1a1712b6"),true)
-		Ink.write(b,Vector2(50,185),_row.note,22,Ink.GOLD,-1,true,3)
+		Ink.wash(b,Rect2(-15,113,376,44),Color("#1a1712b6"),true)
+		Ink.write(b,Vector2(50,142),_row.note,22,Ink.GOLD,-1,true,3)
 
 
 func _draw_medal(b: Button, i: int) -> void:
@@ -233,8 +229,6 @@ func _draw_map() -> void:
 	m.draw_texture_rect_region(Shops.GARDEN,Rect2(2,102,39,48),Shops.GARDEN_RECTS[Shops.MAPLE],Color("#a87553"))
 	for at: Vector2 in [Vector2.ZERO, Vector2(312,0),Vector2(0,157),Vector2(312,157)]:
 		Ink.diamond(m,at,7,Scroll.WOOD,Ink.GOLD)
-	Ink.wash(m,Rect2(72,137,170,46),Color("#201a13fd"))
-	Ink.write(m,Vector2(70,170),"青 溪 镇",27,Ink.SILK,172,false,3)
 
 
 func _draw_route() -> void:

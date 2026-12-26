@@ -62,6 +62,10 @@ def validate(src=ROOT / 'data'):
         require(piece['id'] == key and piece['name'] == tables['items'][key]['name'], 'gear id or name mismatch')
         require(any(key in r['items'] for r in rules['rewards'].values()), 'unobtainable equipment')
     for key, page in tables['first_chapter'].items():
+        if key == 'coffin':
+            require('{answer}' in page['body'] and 'answers' in page, 'missing route answer at coffin')
+            for answer in page['answers'].values():
+                require(len(page['body'].replace('{answer}', answer)) <= 90, 'long response at coffin')
         actions = [a['id'] for a in page['actions']]
         require(len(set(actions)) == len(actions), f'duplicate action in {key}')
 

@@ -254,16 +254,6 @@ func _project_mesh_rect(cam: Camera3D, mesh_node: MeshInstance3D) -> Dictionary:
 	return {"valid": true, "rect": Rect2(Vector2(min_x, min_y), Vector2(max_x - min_x, max_y - min_y))}
 
 
-func _find_label_by_text(node: Node, target_text: String) -> Label3D:
-	if node is Label3D and (node as Label3D).text == target_text:
-		return node as Label3D
-	for child: Node in node.get_children():
-		var found: Label3D = _find_label_by_text(child, target_text)
-		if found != null:
-			return found
-	return null
-
-
 func _collect_bamboo_stalks(node: Node, out: Array[MeshInstance3D]) -> void:
 	if node is MeshInstance3D:
 		var mi: MeshInstance3D = node as MeshInstance3D
@@ -358,11 +348,8 @@ func run(window: Window) -> void:
 			print("INFO bamboo intersects prompt at ", stalk.global_position, " rect=", sproj["rect"])
 	_check(not fg_bamboo_blocked, "foreground bamboo does not overlap prompt label")
 
-	# 诊断记录周氏铁匠铺招牌投影（仅报告实测值，不掩盖现状）
-	var smith_lbl: Label3D = _find_label_by_text(town, "周氏铁匠铺")
-	if smith_lbl != null:
-		var smith_at_spawn: Dictionary = _project_billboard_rect(cam, smith_lbl.global_position, _estimate_label_half_width(smith_lbl), 0.24)
-		print("INFO smith_sign_spawn valid=", smith_at_spawn["valid"], " rect=", smith_at_spawn["rect"], " vp=", vp_rect, " enclosed=", bool(smith_at_spawn["valid"]) and vp_rect.encloses(smith_at_spawn["rect"]))
+	_check(town.street.find_children("*", "Label3D", true, false).is_empty(), "no floating street signs")
+	_check(town._actors.npc_chen.name_label.text == "陈伯", "Chen name excludes location")
 
 	await _check_journal(main)
 	# 伞贩与伞摊投影相叠。点击应先与人说话，收起后 E 仍应找到脚边的阿九。
@@ -406,13 +393,12 @@ func run(window: Window) -> void:
 	await _talk_in_place(main, Vector3.LEFT * 2.5, KEY_SPACE, "Ajiu far west")
 	await _talk_in_place(main, Vector3(-1.8, 0, 1.1), KEY_E, "Ajiu moving", true)
 
-	# 诊断记录靠近周铁匠时的招牌投影
+	# 铁铺不再挂浮字，周铁匠仍可直接交谈。
 	var zhou: Hd2dActor = town._actors["npc_zhou"] as Hd2dActor
-	if smith_lbl != null and zhou != null:
-		body.position = zhou.position + Vector3(0.0, 0.0, 1.2)
-		await _settle_camera(town, 4)
-		var smith_near_zhou: Dictionary = _project_billboard_rect(cam, smith_lbl.global_position, _estimate_label_half_width(smith_lbl), 0.24)
-		print("INFO smith_sign_near_zhou valid=", smith_near_zhou["valid"], " rect=", smith_near_zhou["rect"], " vp=", vp_rect, " enclosed=", bool(smith_near_zhou["valid"]) and vp_rect.encloses(smith_near_zhou["rect"]))
+	body.position = zhou.position + Vector3(0.0, 0.0, 1.2)
+	await _settle_camera(town, 4)
+	_check(zhou.name_label.visible and zhou.name_label.text == "周铁匠", "smith name remains visible")
+	_check(town._nearest_interactable.get("id") == "npc_zhou" and prompt.visible, "smith proximity prompt")
 
 	# D. 截账回镇：许郎中与苏晚晴位置分离、名字不重叠且均可分别交谈
 	gs.quest_stage = "reported"
@@ -469,13 +455,15 @@ func run(window: Window) -> void:
 	if bool(main._dlg_panel.visible):
 		main._close_dialogue()
 
-	# 空摊及路牌用实际场景道具投影点击。此前仅模拟回镇，竹林仍未解锁。
+	# 空摊及东口用实际场景道具投影点击。此前仅模拟回镇，竹林仍未解锁。
 	body.position = Vector3(-2, 0, 2)
 	await _settle_camera(town, 3)
 	await _click_town(main, town._props.umbrella_scales.global_position, "umbrella_stall", "旁白")
 	body.position = Vector3(11, 0, 2)
 	await _settle_camera(town, 3)
-	await _click_town(main, town.street.east.global_position + Vector3.UP, "town_exit_east", "路牌")
+	_check(town._nearest_interactable.get("id") == "town_exit_east" and prompt.visible, "east gate proximity prompt")
+	await _click_town(main, town.street.east.global_position + Vector3.UP, "town_exit_east", "沈清尘")
+	await _click_town(main, Vector3(13.2, 1.65, 1.6), "town_exit_east", "沈清尘")
 	await _check_south_edge(town)
 
 	# 彻底清理输入状态、临时场景节点与全局状态，确保后续套件无污染

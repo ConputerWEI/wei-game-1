@@ -9,6 +9,8 @@ const HAND := Vector3(0,0.98,0.08)
 const WAIT := Vector3(-11.2,0,0.4)
 const WINDOW := Vector3(-3.12,0,-1.33)
 const BOWL := Vector3(-1.65,1.04,-2.15)
+const CUP_HANDS := 43 # 低头合掌。GIVE 的手上已画着一封红印白帖。
+const WAIST := Vector3(0,0.83,0)
 var running := false
 var _scene := ""
 var _town: Node3D
@@ -26,6 +28,8 @@ var _left_gate := false
 var _returning := false
 var _papers := Node3D.new()
 var _jade := Sprite3D.new()
+var _china: Array[Sprite3D] = []
+var _sash := Sprite3D.new()
 var _litter := Node3D.new()
 var _bearers: Array[Hd2dActor] = []
 var _case := Node3D.new()
@@ -56,21 +60,8 @@ func setup(town: Node3D) -> void:
 	_vendor.add_child(_umbrella)
 	_props.umbrella_canopy = _umbrella
 	_umbrella.position = Vector3(-0.41,1.94,-0.31)
-	_piece(_umbrella,Vector3(0,-0.64,0),Vector3(0.047,1.56,0.046),Color("#875026"))
-	for i in 3:
-		var roof := MeshInstance3D.new()
-		var canopy := CylinderMesh.new()
-		canopy.radial_segments = 12
-		canopy.top_radius = [0.065,0.38,0.91][i]
-		canopy.bottom_radius = [0.38,0.91,0.96][i]
-		canopy.height = [0.105,0.17,0.045][i]
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = [Color("#ffd284"),Color("#ae3a20"),Color("#f8b860")][i]
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		canopy.material = mat
-		roof.mesh = canopy
-		roof.position.y = [0.19,0.053,-0.052][i]
-		_umbrella.add_child(roof)
+	var props := preload("res://world/town_props.gd").new()
+	props.attach(_umbrella,"umbrella")
 	hook.setup("enemy_hook","")
 	hook.name_label.hide()
 	add_child(hook)
@@ -83,6 +74,7 @@ func setup(town: Node3D) -> void:
 	_jade.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	_jade.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_jade.no_depth_test = true
+	_make_hand_props()
 	for side: int in [-1,1]:
 		_piece(_litter,Vector3(0,0.69,side*0.22),Vector3(2.75,0.07,0.07),Color("#d0a662"))
 		var porter := Hd2dActor.new()
@@ -97,9 +89,7 @@ func setup(town: Node3D) -> void:
 	_case.hide()
 	_case.position = Vector3(-0.61,1.19,-0.24)
 	_case.rotation.z = -0.26
-	_piece(_case,Vector3.ZERO,Vector3(1.63,0.255,0.22),Color("#3c2017"))
-	for x: float in [-0.72,0.72]:
-		_piece(_case,Vector3(x,0,0),Vector3(0.09,0.27,0.24),Color("#d69a4b"))
+	props.attach(_case,"case")
 	_piece(_papers,Vector3.ZERO,Vector3(0.44,0.52,0.035),Color("#efdbad"))
 	_piece(_papers,Vector3(0.102,-0.12,0.024),Vector3(0.115,0.11,0.018),Color("#9d3424"))
 	for i in 2:
@@ -108,16 +98,49 @@ func setup(town: Node3D) -> void:
 		_piece(_dust,Vector3.ZERO,Vector3.ONE*(0.036+0.018*(i%3)),Color("#524637"))
 	# 同一双鞋的印子一深一浅。敲痕和步幅在对白出现前就能看见。
 	_trail.position = Vector3(-3.28,0.042,1.53)
-	for i in 13:
-		var at := Vector3(-2.37+i*0.68,0,0.69-0.05*pow(i-7,2)+0.18*(1 if i%2 else -1))
-		var wet := Color("#423e36") if i%2 else Color("#625c4c")
-		_piece(_trail,at,Vector3(0.235,0.014,0.137),wet)
-		_piece(_trail,at-Vector3(0.23,0,0),Vector3(0.112,0.012,0.12),wet)
-		if i%2:
-			_piece(_trail,at+Vector3(0.31,0,-0.56),Vector3(0.23,0.018,0.055),Color("#dcccc0"))
+	props.attach(_trail,"tracks")
 	_shard.position = _props.bowl_broken.position
 	town._interactables.append({"node":_shard,"id":"bowl_shards","prompt":"拼一拼碎碗"})
 	town._interactables.append({"node":_trail,"id":"wet_prints","prompt":"辨认湿脚印"})
+
+
+func _make_hand_props() -> void:
+	# 两片青花合拢，鸟颈跨过裂缝。布带用主角的靛蓝和铜扣，与白帖区别开。
+	var glaze := _pixels([
+		"..............####..", ".....#########wwww##", ".####wwwwwwwwwwbbww#",
+		"#wwwwwwwwwwwwwbwwb##", "#wwwbbwwwwwwwwbwww#.", ".#wwwbbbbbbbbbwgw#..",
+		".#ggwwbbbbbbwwwwg#..", "..#gwwwwbwwbwwwg#...", "...#gwwwbwwbwwg#....",
+		"....#ggwbwwggg#.....", ".....#########......"])
+	for i in 2:
+		var chip := Sprite3D.new()
+		chip.texture = glaze
+		chip.region_enabled = true
+		chip.region_rect = Rect2(10*i,0,10,11)
+		add_child(chip)
+		_china.append(chip)
+	_boy.add_child(_sash)
+	_sash.texture = _pixels([
+		"....####............", "####bbgb#####.......", "#ggbboyobgggg#######",
+		"#bbboyyyobbbbbbbbgg#", ".###bbobbb##########", "...#gb#bbb#.........",
+		"..#gb#.#bb#.........", "..#b#..#bg#.........", "..##....#bb#........",
+		"........###........."])
+	for prop: Sprite3D in [_china[0],_china[1],_sash]:
+		prop.pixel_size = 0.024
+		prop.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		prop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		prop.no_depth_test = true
+		prop.hide()
+
+
+func _pixels(rows: Array[String]) -> Texture2D:
+	var palette := {"#":Color("#211923"),"w":Color("#fff5dd"),"g":Color("#84b9ce"),
+		"b":Color("#204378"),"o":Color("#ae6324"),"y":Color("#ffda68")}
+	var art := Image.create_empty(rows[0].length(),rows.size(),false,Image.FORMAT_RGBA8)
+	for y in rows.size():
+		for x in rows[y].length():
+			if rows[y][x] != ".":
+				art.set_pixel(x,y,palette[rows[y][x]])
+	return ImageTexture.create_from_image(art)
 
 
 func _build_counter() -> void:
@@ -125,12 +148,7 @@ func _build_counter() -> void:
 	var table := Node3D.new()
 	add_child(table)
 	table.position = Vector3(BOWL.x,0,BOWL.z)
-	for side in [-1,1]:
-		_piece(table,Vector3(0.54*side,0.35,0),Vector3(0.105,0.7,0.42),Color("#543423"))
-		_piece(table,Vector3(0.54*side,0.09,0),Vector3(0.15,0.1,0.46),Color("#a97436"))
-	_piece(table,Vector3(0,0.41,0),Vector3(1.15,0.1,0.12),Color("#744a29"))
-	_piece(table,Vector3(0,0.65,0),Vector3(1.54,0.16,0.62),Color("#58301b"))
-	_piece(table,Vector3(0,0.734,0),Vector3(1.56,0.041,0.67),Color("#bc864d"))
+	preload("res://world/town_props.gd").new().attach(table,"table")
 
 
 func _piece(parent: Node3D, at: Vector3, span: Vector3, color: Color) -> void:
@@ -239,6 +257,10 @@ func _settle() -> void:
 		_after.call()
 		_after = Callable()
 	_dust.hide()
+	for chip in _china:
+		chip.hide()
+	if _hero.sprite.frame == CUP_HANDS and not _hero.marching():
+		_hero.inn_gesture(false)
 
 
 func _award() -> void:
@@ -275,6 +297,7 @@ func finish() -> void:
 		porter.hide()
 	_boy.sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_boy.sprite.rotation = Vector3.ZERO
+	_sash.hide()
 	_props.bowl_chipped.position = BOWL
 	_props.rubbing.position = Vector3(0.8,0.65,-2)
 	_papers.hide()
@@ -322,10 +345,11 @@ func _street(key: String,index: int) -> float:
 				_startle(_boy)
 				_boy.march([_hero.global_position+Vector3(-1.21,0,-0.94)],0.42)
 				return 0.48
-			_hero.inn_gesture(true)
+			_hero.face_partner(true)
 			_pass_paper(_boy.position,_home+Vector3(-0.49,0,0))
 			return 0.58
 		"e01_observe":
+			_hero.inn_gesture(true)
 			_dust.show()
 			_cut = create_tween().set_parallel()
 			var start := _home+Vector3(-0.55,1.13,0.16)
@@ -344,15 +368,25 @@ func _street(key: String,index: int) -> float:
 			_boy.march([WAIT],0.56)
 			return 0.44
 		"e03_shard":
-			_hero.inn_gesture(true)
+			_hero.face_partner(false)
+			_hero.sprite.frame = CUP_HANDS
+			_cut = create_tween().set_parallel()
+			for i: int in 2:
+				var chip := _china[i]
+				var side := 2*i-1
+				chip.position = _shard.position+Vector3(0.21*side,0.08,0)
+				chip.show()
+				var palm := _home+Vector3(0.12*side,0.93,0.06)
+				_cut.tween_property(chip,"position",palm,0.36).set_trans(Tween.TRANS_SINE)
 			_tao.march([Vector3(-0.77,0,-1.37)],0.36)
-			BattleAudio.cue(KNOCK,1.44,-20)
+			_cut.chain().tween_callback(BattleAudio.cue.bind(KNOCK,1.44,-20))
 			return 0.41
 		"e03_warn":
 			_tao.march([Vector3(-0.2,0,-2.73)],0.46)
 			_tao.sprite.flip_h = true
 		"e03_umbrella_clue":
-			_hero.inn_gesture(true)
+			_hero.face_partner(_trail.position.x < _home.x)
+			_hero.sprite.frame = CUP_HANDS
 		"e03_trace":
 			_hero.face_partner(false)
 			BattleAudio.cue(KNOCK,0.7,-17)
@@ -363,7 +397,7 @@ func _inn(key: String,index: int) -> float:
 	match key:
 		"e02_inn_delivery":
 			if index == 0:
-				_hero.inn_gesture(true)
+				_hero.face_partner(_tao.position.x < _home.x)
 				_pass_paper(_home,_tao.position+Vector3(-0.47,0,0))
 				return 0.46
 			_hero.inn_gesture(false)
@@ -503,6 +537,13 @@ func _cover_boy() -> void:
 	_lu.march([Vector3(8.26,0,-0.91)],0.53)
 
 
+func _tie_sash() -> void:
+	_hero.face_partner(false)
+	_hero.sprite.frame = CUP_HANDS
+	_sash.global_position = _hero.global_position + HAND
+	_sash.show()
+
+
 func _attack(key: String,index: int) -> float:
 	match key:
 		"e04_door":
@@ -562,14 +603,18 @@ func _attack(key: String,index: int) -> float:
 				_cut.tween_interval(0.28)
 				_cut.tween_callback(_cover_boy)
 				_cut.tween_interval(1.06)
-				_cut.tween_callback(_hero.face_partner.bind(false))
-				_cut.tween_callback(_hero.inn_gesture.bind(true))
-				_cut.tween_interval(0.37)
+				_cut.tween_callback(_tie_sash)
+				_cut.tween_property(_sash,"position",WAIST,0.28).set_trans(Tween.TRANS_SINE)
+				_cut.tween_interval(0.09)
 			else:
 				_cut.tween_interval(1.71)
 			_cut.tween_callback(_clear_threat)
-			_after = _clear_threat
-			return 0.35 if parry else contact+1.58
+			_after = func() -> void:
+				_clear_threat()
+				if not parry:
+					_sash.position = WAIST
+					_sash.show()
+			return 0.35 if parry else contact+1.8
 		"e04_wrist","e04_grin":
 			if key == "e04_wrist":
 				_lu.march([Vector3(8.26,0,-0.69)],0.56)
@@ -580,11 +625,11 @@ func _attack(key: String,index: int) -> float:
 				_award()
 				_hero.finish_march()
 				_hero.face_partner(true)
-				_hero.inn_gesture(true)
+				_hero.sprite.frame = CUP_HANDS
 				_jade.position = _chen.position+HAND
 				_jade.show()
 				_cut = create_tween()
-				_cut.tween_property(_jade,"position",_hero.global_position+Vector3(-0.38,1.26,0),0.55)
+				_cut.tween_property(_jade,"position",_hero.global_position+Vector3(0,1.01,0),0.55)
 				_after = _jade.hide
 				_cut.tween_callback(BattleAudio.cue.bind(preload("res://audio/heal.wav"),1.32,-18))
 				return 0.52
@@ -596,6 +641,7 @@ func _attack(key: String,index: int) -> float:
 				_cross(_home,0.49)
 				_lu.sprite.flip_h = true
 			if index == 1:
+				_sash.hide()
 				_lu.march([Vector3(8.85,0,-1.84)],0.44)
 				_bring_litter()
 			if index == 2:
@@ -606,12 +652,53 @@ func _attack(key: String,index: int) -> float:
 
 
 func _report(key: String,index: int) -> float:
+	if key in ["e09_road_rescue", "e09_road_ledger"]:
+		var companion := _boy if key == "e09_road_rescue" else _lu
+		companion.finish_march()
+		if index == 0:
+			var side := -1.0 if companion == _boy else 1.0
+			companion.march([_home+Vector3(side*1.62,0,-0.72)],0.38)
+			_hero.face_partner(side < 0)
+			# 白碗/拓印先放回案边，给掌柜递来的新帖留出位置。快进也要落位。
+			var keepsake := (_props.bowl_chipped if companion == _boy else _props.rubbing) as Sprite3D
+			var spot := BOWL if companion == _boy else Vector3(0.8,0.65,-2)
+			_cut = create_tween()
+			_cut.tween_property(keepsake,"position",spot,0.36).set_trans(Tween.TRANS_SINE)
+			_after = func() -> void: keepsake.position = spot
+			return 0.39
+		companion.sprite.flip_h = companion.position.x > _tao.position.x
+		_tao.inn_gesture(true)
+		return 0.25
+	if key == "e09_road_bill":
+		_hero.face_partner(_tao.position.x < _home.x)
+		_pass_paper(_tao.position,_home+Vector3(-0.68 if _hero.sprite.flip_h else 0.68,0.1,0))
+		BattleAudio.cue(SLASH,1.44,-20)
+		return 0.48
+	if key == "e09_road_depart":
+		_tao.inn_gesture(false)
+		if index == 0:
+			# _settle 已收掉飞行中的纸，接过后只画角色手里的那一张。
+			_hero.inn_gesture(true)
+			return 0.34
+		_papers.hide()
+		_hero.inn_gesture(false)
+		_hero.face_partner(false)
+		var saved := GameState.ferry_choice == "rescue"
+		var actor := _boy if saved else _lu
+		actor.march([Vector3(-1.4,0,-1.6) if saved else Vector3(2.4,0,-1.3)],0.52)
+		return 0.54
 	if key not in ["e09_report_rescue","e09_report_ledger"]:
 		return 0.0
 	var rescue := key == "e09_report_rescue"
 	var witness := _boy if rescue else _lu
 	var item := (_props.bowl_chipped if rescue else _props.rubbing) as Sprite3D
 	if index == 0:
+		# 交差先写入状态，常驻人物要等 finish 才刷新。让伤者从苏晚晴身前入镜。
+		if rescue:
+			witness.finish_march()
+			witness.position = _home+Vector3(-2.89,0,0.5)
+			witness.show()
+		_hero.face_partner(rescue)
 		witness.march([_home+Vector3(-1.45 if rescue else 1.45,0,-1.12)],0.72)
 		return 0.62
 	if index == 1:
@@ -624,5 +711,5 @@ func _report(key: String,index: int) -> float:
 			_cut.tween_interval(0.46)
 			_cut.tween_callback(BattleAudio.cue.bind(KNOCK,1.35,-19))
 		return 1.18 if rescue else 0.68
-	witness.march([Vector3(-1.4,0,-1.6) if rescue else Vector3(2.4,0,-1.3)],0.64)
+	_hero.face_partner(rescue)
 	return 0.0

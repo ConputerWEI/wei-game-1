@@ -34,6 +34,7 @@ func _run() -> void:
 		_fail("missing start button")
 		return
 	# Warm up fonts, materials and the window before measuring. Discard these frames.
+	print("PERF_WORLD scale=%.3f" % get_window().scaling_3d_scale)
 	var warm_until := Time.get_ticks_usec() + 1_500_000
 	while Time.get_ticks_usec() < warm_until:
 		await get_tree().process_frame
@@ -60,8 +61,8 @@ func _run() -> void:
 	if GameState.current_map != "qixi_bamboo" or not _main._current_scene._in_battle:
 		_fail("battle did not open")
 		return
-	await _sample("ferry_battle", 8200, _battle)
-	if GameState.quest_stage != "battle_won" or _main._current_scene._clock.gong_count != 4:
+	await _sample("ferry_battle", 9000, _battle)
+	if GameState.quest_stage != "battle_won" or _main._current_scene._clock.gong_count != 4 or not _main._current_scene._end_modal.visible:
 		_fail("did not finish all four gongs")
 		return
 	await _sample("reset_to_ledger", 1000, _enter_ledger, true)

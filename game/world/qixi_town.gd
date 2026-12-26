@@ -27,7 +27,6 @@ const Ink := preload("res://ui/ink.gd")
 var _prompt_label: Label
 var _names := Control.new()
 var _brush := Control.new()
-var _sign_labels: Array[Label3D] = []
 const GATE_SPAWN := Vector3(-9.6, 0.0, 2.3)
 
 
@@ -111,12 +110,10 @@ func refresh_from_state() -> void:
 		chen_node.visible = true
 		chen_node.position = Vector3(5.8, 0.0, -2.18)
 		chen_node.set_stance(Hd2dActor.FRAMES.npc_chen)
-		chen_node.set_display_name("陈伯（驿站）")
 	else:
 		chen_node.visible = true
 		chen_node.position = Vector3(1.8, 0.0, 6.2)
 		chen_node.set_stance(Hd2dActor.FRAMES.npc_chen if chen_awake else Hd2dActor.INJURED)
-		chen_node.set_display_name("陈伯（清醒）" if chen_awake else "陈伯（昏睡）")
 
 	# 陆铮：遇袭后出现在驿站，战后在客栈外
 	var lu_node: Hd2dActor = _actors["ally_lu"]
@@ -169,8 +166,14 @@ func _physics_process(delta: float) -> void:
 	# 角色、碰撞体与取景中心共用同一位置，交谈只转身。
 	var target_cam := _stage.framing(player_body.position,delta) + Vector3(0.0, 8.6, 11.4)
 	var view := get_viewport().get_visible_rect().size
-	if _stage.moving():
+	# 对话中切换站位只需刷新演员与说话标记。街景遮挡和交互距离随玩家更新。
+	if _stage.moving() and not _input_locked:
 		_last_player = Vector3.INF
+	if _input_locked and _last_player == player_body.position and view == _last_view and camera.position == target_cam:
+		if _stage.moving():
+			_update_scene_text()
+			_names.queue_redraw()
+		return
 	if _last_player == player_body.position and view == _last_view and camera.position == target_cam:
 		return
 	if _last_player != player_body.position:
@@ -190,8 +193,6 @@ func _physics_process(delta: float) -> void:
 func _update_scene_text() -> void:
 	var size := get_viewport().get_visible_rect().size
 	var area := Rect2(Vector2(12, size.y * 0.10), Vector2(size.x - 24, size.y * (0.59 if _input_locked else 0.77)))
-	for label: Label3D in _sign_labels:
-		label.visible = _fits_screen(label, area) and street.sign_visible(label)
 	for actor: Hd2dActor in _actors.values():
 		if not actor.visible:
 			continue
@@ -200,12 +201,14 @@ func _update_scene_text() -> void:
 		# 同位时让前面的 NPC 局部退淡，主角仍留在玩家选择的位置。
 		var crossing := absf(gap.x) < 0.62 and gap.z >= -0.05 and gap.z < 1.55
 		actor.sprite.transparency = 0.63 * (1.0 - smoothstep(0.20,0.62,absf(gap.x))) * (1.0 - smoothstep(0.8,1.55,gap.z)) if crossing else 0.0
+		if _input_locked:
+			continue
 		var tag_delta := (camera.unproject_position(actor.name_label.global_position) - camera.unproject_position(player_actor.sprite.global_position)).abs()
 		if tag_delta.x < size.y * (0.05 + 0.014 * actor.name_label.text.length()) and tag_delta.y < size.y * 0.11:
 			actor.name_label.visible = false
 
 
-# 姓名和匾额从头顶坐标投到独立画层。与树冠共用虚化通道会把字也抹掉。
+# 人物姓名从头顶坐标投到独立画层。与树冠共用虚化通道会把字也抹掉。
 func _draw_names() -> void:
 	if _input_locked:
 		_stage.draw_speaker(_names, camera)
@@ -213,9 +216,6 @@ func _draw_names() -> void:
 	for actor: Hd2dActor in _actors.values():
 		if actor.visible and actor.name_label.visible:
 			_name_at(actor.name_label, 24, Color("#fff4d7") if not actor.ring_mesh.visible else Color("#ffda81"))
-	for label: Label3D in _sign_labels:
-		if label.visible:
-			_name_at(label, 23, Color("#fed489"))
 
 
 func _name_at(label: Label3D, points: int, color: Color) -> void:
@@ -265,6 +265,10 @@ func _pointed_at(point: Vector2) -> Dictionary:
 			var scale := maxf(1.0,absf(at.y-up.y))
 			var ground: bool = entry.id in ["bowl_shards","wet_prints"]
 			var hit := ((point-at.lerp(up,0.0 if ground else extent.y*0.82))/(extent*scale)).length_squared()
+			if entry.id == "town_exit_east":
+				# 保留原指路文字一带的点击范围，仍由同一个栅栏触发出镇。
+				var arrow := camera.unproject_position(item.global_position+Vector3(-0.45,1.65,0))
+				hit = minf(hit, ((point-arrow)/(Vector2(1.6,0.53)*scale)).length_squared())
 			if entry.id == "wet_prints":
 				for mark: Node3D in item.get_children():
 					if point.distance_to(camera.unproject_position(mark.global_position)) < scale*0.33:
@@ -403,7 +407,7 @@ func _trigger_interaction(entry: Dictionary) -> void:
 				_say("苏晚晴", "“有伤者需要照顾，我先在镇上待命。”")
 		"town_exit_east":
 			if not bool(GameState.flags.get("bamboo_unlocked", false)):
-				_say("路牌", "先去镇内把讣帖交给陶掌柜，再去驿站见陈伯吧。")
+				_say("沈清尘", "先把讣帖拿给陶掌柜瞧瞧，再到驿站找陈伯。")
 			else:
 				EventBus.scene_change_requested.emit("world_map_mini", "")
 
@@ -547,6 +551,9 @@ func _play_event(event_id: String) -> void:
 				ids.append_array(["e02_fee","e02_debt","e02_jest","e02_signal","e02_fold","e02_warning"])
 			"e03_umbrella_clue":
 				ids.append("e03_trace")
+			"e09_town_report":
+				if not res.get("already_claimed", false):
+					ids.append_array(["e09_road_" + GameState.ferry_choice, "e09_road_bill", "e09_road_depart"])
 	var payload := {"dialogue_ids": ids}
 	if _stage.running:
 		payload.directed = true
@@ -611,11 +618,12 @@ func toggle_depth() -> bool:
 func _build_ground_and_buildings() -> void:
 	add_child(street)
 	street.build()
-	_sign_labels = street.signs
 	_interactables.append({"id": "town_exit_east", "node": street.east, "prompt": "出镇前往大地图"})
-	var scales_sprite: Sprite3D = _make_prop_sprite("umbrella_scales", Vector3(-5.8, 0.35, -1.4))
-	add_child(scales_sprite)
-	_props["umbrella_scales"] = scales_sprite
+	var cashbox := Node3D.new()
+	cashbox.position = Vector3(-5.8, 0.015, -1.4)
+	preload("res://world/town_props.gd").new().attach(cashbox, "coins")
+	add_child(cashbox)
+	_props["umbrella_scales"] = cashbox
 	# 使用常驻锚点保证未收摊/已收摊均只有一个伞摊交互项
 	var stall_anchor: Node3D = Node3D.new()
 	stall_anchor.position = Vector3(-5.8, 0.0, -1.4)
@@ -687,8 +695,6 @@ func _build_prompt_hud() -> void:
 	# 原 Label3D 仅作投影锚点，关闭其 3D 绘制层。
 	for actor: Hd2dActor in _actors.values():
 		actor.name_label.layers = 0
-	for label: Label3D in _sign_labels:
-		label.layers = 0
 	_prompt_label = Label.new()
 	_prompt_label.theme = WuxiaTheme.create_theme()
 	_prompt_label.add_theme_color_override("font_outline_color", Color(0.08, 0.08, 0.06))

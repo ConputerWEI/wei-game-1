@@ -167,7 +167,7 @@ func story(branch: int) -> void:
 				if not fleeing.visible:
 					break
 			check(not fleeing.visible and town.player_actor.global_position.distance_to(Vector3(6.72,0,0.16)) < 0.1,"Shen returns to the boy as Lu covers him")
-			check(not town.player_actor.sprite.flip_h and town.player_actor.sprite.frame == 3,"turn back to the boy before offering the belt")
+			check(not town.player_actor.sprite.flip_h and town.player_actor.sprite.frame == town._stage.CUP_HANDS and town._stage._sash.is_visible_in_tree(),"turn back to the boy before offering the belt")
 		advance_to(m,"e04_wrist" if prints else "e04_grin")
 		check(not fleeing.visible and not fleeing.marching(),"advancing never leaves the attacker behind")
 		advance_to(m,"e04_ambush_jade")

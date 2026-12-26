@@ -9,6 +9,7 @@ const WIDTHS := [350,450,377]
 const INK := Color("#35271f")
 const FADED := Color("#6d6255")
 
+var warming := false
 var tracked := "main"
 var _terrain := Control.new()
 var _sheet := Control.new()
@@ -39,7 +40,8 @@ func _ready() -> void:
 	resized.connect(_fit)
 	_fit()
 	_build_ui()
-	EventBus.state_changed.connect(refresh_from_state)
+	if not warming:
+		EventBus.state_changed.connect(refresh_from_state)
 	refresh_from_state()
 
 

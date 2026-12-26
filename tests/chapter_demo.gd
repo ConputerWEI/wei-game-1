@@ -193,7 +193,7 @@ func _path(ids: String) -> void:
 				continue
 			scene._next_press = 0
 			if scene._markers[i].visible:
-				check(not scene._buttons[i].visible and not scene._markers[i].text.is_valid_int(),"no numbered menu for "+id)
+				check(not scene._buttons[i].visible and scene._markers[i].text.is_empty() and scene._markers[i].tooltip_text.is_empty(),"no floating sign for "+id)
 				if id in ["tables","egret","follow","coffin"]:
 					await _approach(scene,i,id)
 				else:

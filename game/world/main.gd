@@ -22,6 +22,7 @@ var _arts_panel := preload("res://world/arts_panel.gd").new()
 var _hero_panel := preload("res://world/hero_panel.gd").new()
 const Ink := preload("res://ui/ink.gd")
 var _hud_bar := preload("res://ui/journey_hud.gd").new()
+var _place_title := preload("res://ui/place_title.gd").new()
 var _toast_label: Label
 var _toast_timer: float = 0.0
 
@@ -50,7 +51,21 @@ var _save_modal: PanelContainer
 var _save_body: VBoxContainer
 
 
+# 限制高分屏上景深与街景的离屏像素数。名牌、立绘、纸面 UI 仍用原生画布。
+func _fit_world_buffer() -> void:
+	var window := get_window()
+	if not window or window.size.y <= 0:
+		return
+	var ratio := clampf(1224.0 / window.size.y, 0.60, 1.0)
+	if "--native-world" in OS.get_cmdline_user_args():
+		ratio = 1.0
+	if not is_equal_approx(window.scaling_3d_scale, ratio):
+		window.scaling_3d_scale = ratio
+
+
 func _ready() -> void:
+	_fit_world_buffer()
+	get_window().size_changed.connect(_fit_world_buffer)
 	# 隔离世界只绘制一帧，避免首次选船时同时准备地形、材质和 UI。
 	_warmup = SubViewport.new()
 	_warmup.size = Vector2i(192, 108)
@@ -61,6 +76,13 @@ func _ready() -> void:
 	_ferry_stage.warming = true
 	_ferry_stage.process_mode = Node.PROCESS_MODE_DISABLED
 	_warmup.add_child(_ferry_stage)
+	if DisplayServer.get_name() != "headless":
+		# 让舆图的字形与材质也在这一次离屏绘制中准备。不持有全尺寸地形缓存。
+		var atlas := SCENE_PATHS.world_map_mini.instantiate() as Control
+		atlas.warming = true
+		atlas.process_mode = Node.PROCESS_MODE_DISABLED
+		_warmup.add_child(atlas)
+	Hd2dActor.warm_gaits()
 	_ensure_input_actions()
 	_world_container = Node.new()
 	_world_container.name = "WorldContainer"
@@ -76,6 +98,13 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if _title_overlay.visible or _on_board():
+		if _place_title.visible:
+			_place_title.clear()
+	else:
+		# 可走动时才触发区域。剧情对白可与上方题字共存，菜单和舆图不叠字。
+		var covered := _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
+		_place_title.visit(_current_scene,GameState.current_map,delta,covered)
 	if _dlg_panel.visible:
 		if _dialogue.deciding:
 			_choice_age += delta
@@ -638,6 +667,10 @@ func _build_ui_layer() -> void:
 	_toast_label.add_theme_color_override("font_outline_color",Color("#231911"))
 	_toast_label.add_theme_constant_override("outline_size",8)
 	_ui_root.add_child(_toast_label)
+	_ui_root.add_child(_place_title)
+	_place_title.visibility_changed.connect(func() -> void:
+		_toast_label.position.y = 138 if _place_title.visible else 78
+	)
 
 	var front := preload("res://ui/front_page.gd").new()
 	_title_overlay = front

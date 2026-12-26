@@ -36,7 +36,8 @@ static func entries() -> Array[Dictionary]:
 			rows.append(_row("main","归去来","回陶记，给掌柜报信","npc_tao","将渡口发生的事告诉陶掌柜。"))
 		"reported":
 			var complete: bool = GameState.chapter.get("finished",false)
-			rows.append(_row("main","故地重游" if complete else "活人的丧席","回三汊驿了却余事" if complete else "打开舆图，前往三汊驿","", "启程之前，也可以留在镇上找同伴切磋。"))
+			var lead := "阿九听见落水人嘱咐，少摆一桌。去三汊驿查这场丧席。" if GameState.ferry_choice == "rescue" else "沈泊川的手印押在席钱下。去三汊驿查请客的人。"
+			rows.append(_row("main","故地重游" if complete else "活人的丧席","回三汊驿了却余事" if complete else "打开舆图，前往三汊驿","", "还有没办完的事，可以随时回去。" if complete else lead))
 		_:
 			rows.append(_row("main","雁回渡",GameState.get_quest_objective(),"",""))
 	if not flags.q_herb_done:
