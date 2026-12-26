@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "武当 · 不许鸣的钟",
+  "type": "object",
+  "required": ["lines", "battle"],
+  "additionalProperties": false,
+  "properties": {
+    "lines": {
+      "type": "object",
+      "required": [
+        "rescue", "ledger", "hidden", "guarantor", "quiet", "rung", "unknown",
+        "accuse", "gu", "empty", "rope", "oil", "sleeve", "lights", "reveal",
+        "raid", "held", "chased", "dilemma", "publish", "conceal", "seal",
+        "teach", "hook", "stay", "leave", "noodle", "scholar", "truth", "copy",
+        "cost", "escort_west", "escort_east", "oath", "public_reward", "secret_reward"
+      ],
+      "maxProperties": 36,
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [
+          {"type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S"},
+          {"type": "string", "minLength": 1, "maxLength": 38, "pattern": "\\S"}
+        ]
+      }
+    },
+    "battle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["waves", "hp", "posture", "limit", "power", "hero_hp", "hero_posture"],
+      "properties": {
+        "waves": {"type": "integer", "const": 3},
+        "hp": {"$ref": "#/$defs/stat"},
+        "posture": {"$ref": "#/$defs/stat"},
+        "limit": {"type": "integer", "minimum": 2, "maximum": 99},
+        "power": {"$ref": "#/$defs/stat"},
+        "hero_hp": {"$ref": "#/$defs/stat"},
+        "hero_posture": {"$ref": "#/$defs/stat"}
+      }
+    }
+  },
+  "$defs": {
+    "stat": {"type": "integer", "minimum": 1, "maximum": 9999}
+  }
+}

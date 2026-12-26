@@ -1,0 +1,411 @@
+extends SceneTree
+## 标题、舆图、两种裁决及重读均从实际场景进入。只在一次性目录读写。
+const Case := preload("res://systems/wudang_case.gd")
+var main: Node
+var stage: Control
+var gs: Node
+var out := ""
+var scratch := ""
+var failures := 0
+var checks := 0
+var timed := false
+var last := 0
+var phases := {}
+var phase := ""
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures += 1
+		printerr("WUDANG_JOURNEY_FAIL frame ",Engine.get_process_frames()," ",label)
+	return ok
+
+
+func _measure() -> void:
+	var now := Time.get_ticks_usec()
+	if last != 0 and phase != "":
+		if not phases.has(phase):
+			phases[phase] = []
+		phases[phase].append((now-last)/1000.0)
+		if now-last > 25000:
+			print("WUDANG_PEAK %.2fms frame=%d %s %s %s" % [(now-last)*0.001,Engine.get_process_frames(),phase,gs.wudang.get("stage",""),stage.line if is_instance_valid(stage) else ""])
+	last = now
+
+
+func _report() -> void:
+	for key: String in phases:
+		var frames: Array = phases[key]
+		frames.sort()
+		var total := 0.0
+		var over := 0
+		for ms: float in frames:
+			total += ms
+			over += int(ms>16.67)
+		print("WUDANG_TIMING %s size=%s n=%d fps=%.1f p99=%.2f peak=%.2f over16=%d" % [key,root.size,frames.size(),1000*frames.size()/total,frames[int(frames.size()*0.99)],frames.back(),over])
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _tap(code: Key) -> void:
+	for down: bool in [true,false]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.physical_keycode = code
+		key.pressed = down
+		Input.parse_input_event(key)
+		Input.flush_buffered_events()
+
+
+func _click(c: Control, pos: Vector2) -> void:
+	for down: bool in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = c.get_global_transform_with_canvas()*pos
+		event.global_position = event.position
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		event.pressed = down
+		root.push_input(event,true)
+
+
+func _shot(key: String) -> void:
+	if out != "":
+		RenderingServer.force_draw(false)
+		var image := root.get_texture().get_image()
+		_check(image != null and image.save_png(out.path_join(key+".png")) == OK,key)
+
+
+func _visit(key: String) -> void:
+	_click(stage._scene,stage.POINTS[key]-Vector2(0,66))
+	for i in 620:
+		await process_frame
+		if stage.pending == "":
+			break
+	await _frames(6)
+	_check(stage.pending == "","walk "+key)
+
+
+func _talk() -> void:
+	for i in 9:
+		if stage.line == "":
+			return
+		_tap(KEY_E)
+		await _frames(3)
+	_check(false,"conversation stuck")
+
+
+func _chapter(ledger: bool) -> bool:
+	if is_instance_valid(main):
+		main.free()
+	gs.reset_new_game()
+	main = load("res://world/main.tscn").instantiate()
+	root.add_child(main)
+	await _frames(5)
+	main._title_overlay._buttons[4].pressed.emit()
+	await _frames(4)
+	_shot("00_title")
+	main._title_overlay._buttons[7 if ledger else 6].pressed.emit()
+	await _frames(9)
+	if not _check(gs.current_map == "wudang" and gs.chapter.finished and gs._valid_snapshot(gs.serialize_state()),"chapter select"):
+		return false
+	stage = main._current_scene
+	if ledger:
+		# 模拟第一章既有档，确认保留通关、招式评语和听钟岭判断，读盘不虚构第二章结果。
+		var old: Dictionary = gs.serialize_state()
+		old.current_map = "posthouse"
+		old.schema_version = 4
+		old.erase("wudang")
+		old.road_memories = {"bell":"rung"}
+		old.victory_notes.ferry = {"skill_guifan":2}
+		var f := FileAccess.open(scratch.path_join("old.json"),FileAccess.WRITE)
+		f.store_string(JSON.stringify(old))
+		f.close()
+		if not _check(gs.load_slot("old").ok and gs.wudang.is_empty(),"v4 migration"):
+			return false
+		main._switch_scene(gs.current_map,"")
+		await _frames(5)
+		_tap(KEY_G)
+		await _frames(9)
+		var atlas: Node = main._atlas
+		if not _check(main._current_scene == atlas and atlas._signs[6].is_visible_in_tree(),"road unlocked"):
+			return false
+		_shot("10_atlas")
+		var button: Button = atlas._signs[6]
+		_click(button,button.size*0.5)
+		await _frames(4)
+		await _frames(6)
+		if not _check(gs.current_map == "wudang" and gs.study_rank("skill_guifan") == 3,"travel up mountain"):
+			return false
+		stage = main._current_scene
+		_check(gs.equip_art(0,"skill_guifan"),"equip old art")
+	phase = "gate"
+	_check(stage.line == ("ledger" if ledger else "rescue"),"first line")
+	await _frames(30)
+	_shot("11_ledger" if ledger else "01_arrive")
+	_tap(KEY_E)
+	await _frames(4)
+	_check(stage.line == ("guarantor" if ledger else "hidden"),"registry")
+	_tap(KEY_E)
+	await _frames(4)
+	_check(stage.line == ("rung" if ledger else "unknown"),"bell outcome")
+	await _talk()
+	await _frames(18)
+	if not _check(gs.wudang.stage == "court" and main._hud_bar.visible,"free movement"):
+		return false
+	_shot("02_court")
+	_check(not stage.reading,"notes optional")
+	_tap(KEY_F1)
+	_check(stage.reading,"open notes")
+	_click(stage._scene,stage.POINTS.noodle)
+	_check(not stage.reading and stage.pending == "" and stage.target == stage.hero,"closing click ignored")
+	await _visit("noodle")
+	await _talk()
+	await _visit("scholar")
+	await _talk()
+	_check(stage.decision == "scholar","optional supper")
+	_tap(KEY_2 if ledger else KEY_1)
+	await _talk()
+	_check(gs.wudang.noodle == ("copy" if ledger else "truth") and not gs.wudang_step("copy"),"side quest once")
+	for id: String in (["rope","oil","sleeve"] if ledger else ["oil","sleeve","rope"]):
+		await _visit(id)
+		if not _check(stage.line == id,"evidence "+id):
+			return false
+		await _talk()
+	phase = "lamps"
+	await _frames(32)
+	_shot("03_lamps")
+	_click(stage._scene,stage.GUIDE.get_center())
+	_tap(KEY_2)
+	_check(stage.reading and gs.wudang.out.is_empty(),"notes do not answer lamps")
+	await _frames(3)
+	_shot("03b_notes")
+	_tap(KEY_ESCAPE)
+	_check(not stage.reading and main._hud_bar.visible,"dismiss notes")
+	_tap(KEY_2)
+	_check(gs.wudang.out == ["2"],"first wick")
+	_tap(KEY_1)
+	_check(gs.wudang.out.is_empty(),"wrong lamp resets")
+	_click(stage._scene,stage._lamp_base(4)-Vector2(0,145))
+	_check(gs.wudang.out == ["5"] and gs.save_slot("wick").ok,"save in puzzle")
+	_tap(KEY_2)
+	if not _check(gs.wudang.stage == "ready" and stage.line == "reveal","river reveal"):
+		return false
+	phase = "river"
+	await _frames(141 if not timed else 280)
+	_shot("04_river")
+	await _talk()
+	phase = "book"
+	_tap(KEY_J)
+	await _frames(8)
+	_shot("05_journal")
+	_tap(KEY_ESCAPE)
+	await _frames(4)
+	phase = "approach"
+	await _visit("tower")
+	if not _check(gs.in_combat() and stage.board != null and not gs.save_slot("battle").ok,"tower battle"):
+		return false
+	phase = "battle"
+	var b: Node = stage.board
+	_check(b.model.arts[1].rank == (3 if ledger else 1),"rank reaches board")
+	await _frames(10)
+	_shot("06_tower")
+	_check(not b.reading,"no forced lesson")
+	for art_id: String in ["skill_boyu","skill_koumen","skill_guifan"]:
+		if art_id not in gs.equipped_arts:
+			for wave in 3:
+				_check(not str(b._tactic(wave,false)).contains(root.get_node("DataLoader").martial_arts[art_id].name),"guide follows loadout")
+	var hands: int = b.model.left
+	_tap(KEY_R)
+	_tap(KEY_F1)
+	_tap(KEY_SPACE)
+	await _frames(55)
+	_check(b.reading and b.auto and b.duration == 0 and b.model.left == hands,"tactics pauses auto")
+	_shot("06b_help")
+	_click(b,b._point(Vector2i(3,1)))
+	_tap(KEY_R)
+	_check(not b.auto and not b.reading and b.duration == 0 and b.model.hero.cell == Vector2i(2,1),"no move through hint")
+	_click(b,b.GUIDE.get_center())
+	_check(b.reading,"mouse can open tactics")
+	_tap(KEY_ESCAPE)
+	_check(not b.reading,"keyboard can dismiss tactics")
+	if ledger:
+		for i in 3:
+			_tap(KEY_SPACE)
+			await _idle(b)
+		_check(b.model.chase and b.ring >= 0,"pursuit starts")
+		_shot("12_chase")
+		for i in 4:
+			if b.model.result != "":
+				break
+			_tap(KEY_SPACE)
+			await _idle(b)
+		_check(b.model.result == "lost","missed bird")
+		_tap(KEY_E)
+		await _frames(4)
+		_check(b.model.result == "" and not b.model.chase and b.ring < 0,"retry resets")
+		for i in 3:
+			_tap(KEY_SPACE)
+			await _idle(b)
+	else:
+		_tap(KEY_D)
+		_tap(KEY_F1)
+		await _idle(b)
+		_check(b.reading and b.model.hero.cell == Vector2i(3,1),"wait until step ends")
+		_tap(KEY_F1)
+		_tap(KEY_3)
+		_tap(KEY_E)
+		await _frames(17)
+		_shot("07_impact")
+		await _frames(26)
+		_shot("07b_fall")
+		await _idle(b)
+		if b.model.wave == 0:
+			_tap(KEY_1)
+			_tap(KEY_E)
+			await _idle(b)
+		_check(b.model.wave == 1,"manual first wave")
+		# 第二拨从上方正面削架，最后一拨再验副索确实拦住单发叩门。
+		_click(b,b._point(Vector2i(4,2)))
+		await _idle(b)
+		_tap(KEY_3)
+		_tap(KEY_E)
+		await _idle(b)
+		if b.model.wave == 1:
+			_tap(KEY_E)
+			await _idle(b)
+		_check(b.model.wave == 2 and not b.model.chase,"manual second wave")
+		_click(b,b._point(Vector2i(3,0)))
+		await _idle(b)
+		_tap(KEY_3)
+		await _frames(2)
+		_shot("07c_tether")
+		_tap(KEY_E)
+		await _idle(b)
+		_check(b.model.wave == 2 and b.model.result == "" and not b.model.foe.guard,"third wave tether holds")
+		_tap(KEY_1)
+		_tap(KEY_E)
+		await _idle(b)
+	_tap(KEY_R)
+	for i in 2000:
+		await process_frame
+		if b.model.result != "" and b.duration == 0:
+			break
+	if not _check(b.model.result == ("chased" if ledger else "held"),"auto win"):
+		return false
+	phase = "verdict"
+	_tap(KEY_E)
+	await _frames(4)
+	await _talk()
+	phase = "gate"
+	if not _check(stage.decision == "decide" and not gs.in_combat(),"court reconvenes"):
+		return false
+	_shot("08_decision")
+	_tap(KEY_2 if ledger else KEY_1)
+	await _frames(6)
+	if ledger:
+		_check(stage.line == "oath","promise to keep the pass")
+		await _talk()
+		await _visit("return_sword")
+	else:
+		await _visit("west")
+		_check(stage.line == "escort_west" and gs.wudang.houses == ["west"],"first family departs")
+		await _talk()
+		await _visit("east")
+	_check(stage.line == ("conceal" if ledger else "publish"),"verdict")
+	await _frames(18)
+	_shot("13_conceal" if ledger else "09_publish")
+	await _talk()
+	if not _check(gs.wudang.stage == "end" and gs.learned_skills.has(Case.ART) and gs.save_slot("final").ok,"teaching"):
+		return false
+	_tap(KEY_G)
+	await _frames(6)
+	_check(main._atlas.visible,"return to map")
+	_shot("15_shortcut" if ledger else "15_sealed")
+	_tap(KEY_G)
+	await _frames(6)
+	await _visit("gu")
+	_check(stage.line == ("leave" if ledger else "stay"),"revisit Gu")
+	await _talk()
+	phase = "book"
+	_tap(KEY_K)
+	await _frames(5)
+	_shot("14_arts")
+	_check(main._arts_panel.visible,"K opens")
+	_tap(KEY_ESCAPE)
+	await _frames(6)
+	phase = "spar"
+	await _visit("tower")
+	if not _check(stage.board != null,"spar"):
+		return false
+	b = stage.board
+	_check(b.model.max_posture == (80 if ledger else 77),"escort reward or secret route")
+	_tap(KEY_D)
+	await _idle(b)
+	_tap(KEY_4)
+	await _idle(b)
+	_check(b.model.wave == 1 and not b.model.brace,"new guard")
+	_tap(KEY_R)
+	for i in 1300:
+		await process_frame
+		if b.model.result != "" and b.duration == 0:
+			break
+	_tap(KEY_E)
+	await _frames(6)
+	var before: Dictionary = gs.wudang.duplicate(true)
+	_check(gs.load_slot("wick").ok and gs.wudang.out == ["5"] and not gs.learned_skills.has(Case.ART),"rewind puzzle")
+	_check(gs.load_slot("auto_tower").ok and gs.wudang.stage == "ready","combat checkpoint")
+	_check(gs.load_slot("final").ok and gs.wudang == before,"permanent verdict")
+	var bad: Dictionary = gs.serialize_state()
+	bad.wudang.clues = ["rope","oil","rope"]
+	_check(not gs._valid_snapshot(bad),"duplicate clues rejected")
+	bad = gs.serialize_state()
+	bad.learned_skills.erase(Case.ART)
+	_check(not gs._valid_snapshot(bad),"missing teaching rejected")
+	phase = ""
+	return failures == 0
+
+
+func _idle(board: Node) -> void:
+	await _frames(2)
+	for i in 300:
+		if board.duration == 0:
+			return
+		await process_frame
+	_check(false,"animation timed out")
+
+
+func _run() -> void:
+	gs = root.get_node("GameState")
+	gs.auto_read = false
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--out=") and DisplayServer.get_name() != "headless":
+			out = arg.trim_prefix("--out=")
+			DirAccess.make_dir_recursive_absolute(out)
+		elif arg == "--frame-times":
+			timed = true
+			process_frame.connect(_measure)
+	scratch = "user://tower_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()]
+	var previous: String = gs._save_dir
+	if _check(DirAccess.make_dir_absolute(scratch) == OK,"isolated saves"):
+		gs._save_dir = scratch
+		if await _chapter(false):
+			await _chapter(true)
+		if is_instance_valid(main):
+			main.free()
+		gs.reset_new_game()
+		gs._save_dir = previous
+		for file: String in DirAccess.get_files_at(scratch):
+			DirAccess.remove_absolute(scratch.path_join(file))
+		DirAccess.remove_absolute(scratch)
+	if timed:
+		_report()
+	if not failures:
+		print("WUDANG_JOURNEY_PASS checks=",checks," frames=",Engine.get_process_frames())
+	root.get_node("BattleAudio").finish(1 if failures else 0)

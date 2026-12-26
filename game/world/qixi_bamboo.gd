@@ -73,6 +73,8 @@ var _hud_log: Label
 var _btn_mode: Button
 const Tactics := preload("res://combat/auto_tactics.gd")
 var _btn_auto := Button.new()
+var _btn_help := Button.new()
+var _help := Control.new()
 var _auto_enabled := false
 var _auto_delay := 0.0
 var _intent := Label.new()
@@ -389,6 +391,7 @@ func _spawn_cell(unit_id: String, fallback: Vector2i) -> Vector2i:
 
 
 func start_ferry_battle(route: String) -> void:
+	_set_help(false)
 	_study_attempt = Notes.new()
 	BattleAudio.fighting(true)
 	if _victory_wait != null:
@@ -530,7 +533,7 @@ func _process(delta: float) -> void:
 	if not _in_battle:
 		_walk_dock(delta)
 		return
-	if _battle_over:
+	if _battle_over or _help.visible:
 		return
 	if chapter_battle and _guard_ring.visible:
 		var pulse := 1.0 + 0.08*sin(Time.get_ticks_msec()*0.008)
@@ -571,7 +574,7 @@ func _process(delta: float) -> void:
 
 
 func _toggle_auto() -> void:
-	if not _in_battle or _battle_over:
+	if not _in_battle or _battle_over or _help.visible:
 		return
 	_buffered.clear()
 	_auto_enabled = not _auto_enabled
@@ -614,6 +617,19 @@ func _auto_step() -> void:
 func _input(event: InputEvent) -> void:
 	if not _in_battle or _battle_over:
 		return
+	var code: Key = KEY_NONE
+	if event is InputEventKey and event.pressed and not event.echo:
+		code = event.keycode if event.keycode else event.physical_keycode
+	if code == KEY_F1:
+		get_viewport().set_input_as_handled()
+		_set_help(not _help.visible)
+		return
+	if _help.visible:
+		# 在 GUI 分发之前接住整次点击，松手时才收卷，避免点中下面的按钮。
+		get_viewport().set_input_as_handled()
+		if code == KEY_ESCAPE or (event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+			_set_help(false)
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
 		get_viewport().set_input_as_handled()
 		_toggle_auto()
@@ -636,7 +652,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _toggle_mode() -> void:
-	if _battle_over or not _in_battle:
+	if _battle_over or not _in_battle or _help.visible:
 		return
 	var mode := GameState.request_mode_toggle()
 	_effects.cue("ui_mode")
@@ -651,7 +667,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			_use_dock(_dock_near)
 		return
-	if _battle_over:
+	if _battle_over or _help.visible:
 		return
 	if _auto_enabled:
 		return
@@ -717,6 +733,8 @@ func _advance_to_next_ready(ticks: int = -1) -> void:
 
 
 func _on_grid_cell_clicked(cell: Vector2i) -> void:
+	if _help.visible:
+		return
 	var active: Dictionary = _get_unit(_clock.active_unit_id)
 	if active.is_empty():
 		return
@@ -1094,6 +1112,7 @@ func _check_battle_end() -> bool:
 
 func _finish_battle(won: bool, message: String) -> void:
 	_battle_over = true
+	_set_help(false)
 	_reachable_cells.clear()
 	_last_hover = Vector2i(-2,-2)
 	_cursor.hide()
@@ -1200,6 +1219,7 @@ func _refresh_battle_visuals() -> void:
 		_btn_mode.disabled = _battle_over
 	_btn_auto.text = "手动接管  [R]" if _auto_enabled else "自动战斗  [R]"
 	_btn_auto.disabled = _battle_over
+	_btn_help.disabled = _battle_over
 	_btn_auto.set_pressed_no_signal(_auto_enabled)
 	var active_u: Dictionary = _get_unit(_clock.active_unit_id)
 	var active_txt: String = str(active_u.name) if not active_u.is_empty() else "众人集气中"
@@ -1618,15 +1638,37 @@ func _build_ui() -> void:
 	_btn_auto.toggle_mode = true
 	_btn_auto.focus_mode = Control.FOCUS_NONE
 	_btn_auto.custom_minimum_size = Vector2(234,54)
-	_btn_auto.add_theme_stylebox_override("pressed",WuxiaTheme.create_button_style(Color("#8f301e"),Scroll.BRASS))
+	Scroll.command_style(_btn_auto,true)
+	_btn_auto.draw.connect(Scroll.skill_mark.bind(_btn_auto,"auto"))
 	_btn_auto.tooltip_text = "依当前战术行动，只在本场有效。按 R 随时接管。"
 	_btn_auto.pressed.connect(_toggle_auto)
 	btr.add_child(_btn_auto)
 
+	var info := HBoxContainer.new()
+	info.add_theme_constant_override("separation",16)
+	btv.add_child(info)
 	_hud_stats = Label.new()
+	_hud_stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_stats.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hud_stats.clip_text = true
+	_hud_stats.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_hud_stats.add_theme_color_override("font_color", WuxiaTheme.MUTED_TEXT)
 	_hud_stats.add_theme_font_size_override("font_size",23)
-	btv.add_child(_hud_stats)
+	info.add_child(_hud_stats)
+	Ink.action(_btn_help,160,39,24)
+	_btn_help.toggle_mode = true
+	_btn_help.text = "F1  拆招"
+	_btn_help.pressed.connect(func() -> void: _set_help(not _help.visible))
+	info.add_child(_btn_help)
+	_help.hide()
+	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_battle_ui.add_child(_help)
+	_help.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_help.offset_left = -545
+	_help.offset_right = 545
+	_help.offset_top = -470
+	_help.offset_bottom = -231
+	_help.draw.connect(_draw_help)
 	if chapter_battle:
 		_guard_hint = Label.new()
 		_battle_ui.add_child(_guard_hint)
@@ -1685,9 +1727,11 @@ func _build_ui() -> void:
 	btn_wait.text = "F　待机"
 	btn_wait.custom_minimum_size = Vector2(195,65)
 	btn_wait.focus_mode = Control.FOCUS_NONE
+	Scroll.command_style(btn_wait)
+	btn_wait.draw.connect(Scroll.skill_mark.bind(btn_wait,"wait"))
 	btn_wait.pressed.connect(func() -> void:
 		var act: Dictionary = _get_unit(_clock.active_unit_id)
-		if not act.is_empty() and not _auto_enabled and not _battle_over:
+		if not act.is_empty() and not _auto_enabled and not _battle_over and not _help.visible:
 			_hud_log.text = "%s 待机。" % str(act["name"])
 			_finish_active_turn(act)
 	)
@@ -1769,6 +1813,48 @@ func _build_ui() -> void:
 	emb.add_child(_btn_return_town)
 
 
+func _set_help(open: bool) -> void:
+	if open and (not _in_battle or _battle_over):
+		return
+	_help.visible = open
+	_btn_help.text = "F1  收起" if open else "F1  拆招"
+	_btn_help.set_pressed_no_signal(open)
+	# 只停本场棋盘和命中演出。F1 仍由场景处理，不暂停整棵场景树。
+	_battle_root.process_mode = Node.PROCESS_MODE_DISABLED if open else Node.PROCESS_MODE_INHERIT
+	_effects.process_mode = _battle_root.process_mode
+
+
+func _draw_help() -> void:
+	var title := "守渡"
+	var goal := "护住阿九，撑到第四声梆响。提前击退所有敌人也能过关。"
+	var tip := "先拦钩手。回合制轮到苏晚晴时，按 4 再点阿九可补血。"
+	if chapter_battle:
+		var rope: bool = GameState.chapter.tactic == "rope"
+		title = "护车 · 断索" if rope else "护车 · 夺哨"
+		goal = "第五声梆响前，分别点前索和后索出招，斩断两根吊索。" if rope else "第五声梆响前，击破哨卫领队的架势或将他击倒，夺下铜哨。"
+		tip = "护住木车，等桑禾钉好三枚轮销。见红线，站进青圈替车挡箭。"
+	elif _battle_route == "ledger":
+		title = "截账"
+		goal = "第四声梆响前，击破押匣人的架势或将他击倒。"
+		tip = "走近桥过河。让陆铮靠近押匣人，再由沈清尘出手引他追击。"
+	var w := _help.size.x
+	_help.draw_rect(Rect2(Vector2.ZERO,_help.size),Color("#241913fa"))
+	Scroll.roll(_help,w,0)
+	Scroll.roll(_help,w,_help.size.y)
+	Ink.diamond(_help,Vector2(40,47),11,Ink.CINNABAR,Ink.GOLD)
+	Ink.write(_help,Vector2(64,58),title+"　·　拆招",32,Ink.GOLD)
+	Ink.write(_help,Vector2(626,56),"战局已停　　F1 / Esc 或点击收起",24,Ink.SILK,443,true)
+	Ink.rule(_help,Vector2(35,76),w-70,Scroll.BRASS)
+	Ink.write(_help,Vector2(40,115),goal,28,Ink.GOLD,-1,true)
+	Ink.write(_help,Vector2(40,160),tip,27,Ink.SILK,-1,true)
+	Ink.write(_help,Vector2(40,205),"点金格移动，按 1 至 3 选招，再点目标　　F 待机　　R 自动 / 接管",26,Ink.SILK,-1,true)
+
+
+func _draw_attack_seal(button: Button) -> void:
+	var spear: bool = _clock.active_unit_id == "mc_shen" and "skill_hengjianglan" in GameState.learned_skills
+	Scroll.skill_mark(button,"skill_hengjianglan" if spear else "basic")
+
+
 func _bind_loadout() -> void:
 	for old: Button in _skill_buttons.values():
 		_skill_bar.remove_child(old)
@@ -1786,17 +1872,13 @@ func _bind_loadout() -> void:
 		button.custom_minimum_size = Vector2(265,65)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size",25)
-		button.add_theme_stylebox_override("normal",WuxiaTheme.create_button_style(Color("#503729"),Color("#bb945a")))
-		button.add_theme_stylebox_override("pressed",WuxiaTheme.create_button_style(Color("#a0371e"),Color("#ffe4a2")))
-		button.add_theme_stylebox_override("hover_pressed",WuxiaTheme.create_button_style(Color("#b04427"),Color("#ffe4a2")))
-		button.add_theme_stylebox_override("hover", WuxiaTheme.create_button_style(Color("#733d24"), Scroll.BRASS))
-		for state: String in ["normal","pressed","hover","hover_pressed"]:
-			button.get_theme_stylebox(state).content_margin_left = 65
-		button.draw.connect(Scroll.skill_mark.bind(button,key))
+		Scroll.command_style(button)
 		if key == "attack":
 			button.text = "1　普攻"
+			button.draw.connect(_draw_attack_seal.bind(button))
 		else:
 			var row: Dictionary = DataLoader.martial_arts["skill_xudengzhen" if key == "heal" else "skill_"+key]
+			button.draw.connect(Scroll.skill_mark.bind(button,row.id))
 			var detail := "施针" if key == "heal" else "破 %d" % (int(row.posture) + int(_bonuses.posture))
 			button.text = "%d　%s　%s" % [index+1,row.name,detail]
 			button.tooltip_text = "%s　·　范围 %d 格\n%s" % [row.category,row.range,row.desc]
@@ -1807,7 +1889,7 @@ func _bind_loadout() -> void:
 
 
 func _select_move(key: String) -> void:
-	if _battle_over or _auto_enabled or _clock.active_unit_id.is_empty():
+	if _battle_over or _help.visible or _auto_enabled or _clock.active_unit_id.is_empty():
 		return
 	_buffered.clear()
 	_selected_skill = key

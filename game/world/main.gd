@@ -3,6 +3,7 @@ extends Node
 ## 游戏根场景控制器：统一管理场景切换、固定主角与开局路线、HUD、对白框、渡口二选一、队伍经脉与存档面板。
 
 const SCENE_PATHS: Dictionary = {
+	"wudang": preload("res://world/wudang.tscn"),
 	"posthouse": preload("res://world/posthouse.tscn"),
 	"post_battle": preload("res://world/qixi_bamboo.tscn"),
 	"qixi_town": preload("res://world/qixi_town.tscn"),
@@ -144,12 +145,32 @@ func _ready() -> void:
 	_atlas.hide()
 	_atlas.process_mode = Node.PROCESS_MODE_DISABLED
 	_atlas.return_requested.connect(_close_atlas)
+	_atlas.wudang_requested.connect(GameState.enter_wudang)
 	map_layer.add_child(_atlas)
 	_build_ui_layer()
 	if DisplayServer.get_name() != "headless":
 		# 标题横卷遮住舆图。先排一次整幅图的字形、山水和按钮，下一帧即可收起。
 		_atlas.unfold("qixi_town","main")
 		_atlas.set_input_locked(true)
+		# 让首次创建铜钟纹理与灯架、字体图集的工作在标题首帧完成，走到钟楼时复用。
+		var primer := Control.new()
+		primer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		primer.size = Vector2(320,240)
+		_atlas.add_child(primer)
+		# 小面积使用与武学页相同的立绘着色器，不打开面板或占用键鼠焦点。
+		var proof := Sprite2D.new()
+		proof.texture = preload("res://world/portraits.png")
+		proof.hframes = 3
+		proof.vframes = 3
+		proof.position = Vector2(64,64)
+		proof.scale = Vector2.ONE*0.1
+		proof.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		var ink := ShaderMaterial.new()
+		ink.shader = preload("res://world/portrait.gdshader")
+		proof.material = ink
+		primer.add_child(proof)
+		primer.draw.connect(_prime_pages.bind(primer),CONNECT_ONE_SHOT)
+		RenderingServer.frame_post_draw.connect(primer.queue_free,CONNECT_ONE_SHOT)
 		RenderingServer.frame_post_draw.connect(_hide_initial_atlas,CONNECT_ONE_SHOT)
 	_connect_events()
 	_switch_scene("qixi_town", "gate")
@@ -157,6 +178,25 @@ func _ready() -> void:
 	_refresh_hud()
 	if "--perf-probe" in OS.get_cmdline_user_args():
 		add_child(preload("res://world/perf_probe.gd").new())
+
+
+func _prime_pages(c: Control) -> void:
+	const Paint := preload("res://world/wudang_paint.gd")
+	const Props := preload("res://world/tower_props.gd")
+	c.draw_set_transform(Vector2.ZERO,0,Vector2.ONE*0.17)
+	Paint.Bell.draw(c,300,-1,false)
+	Paint.Cast.lamp(c,Vector2(80,159),0,false,false)
+	Props.objective(c,Vector2(172,162),0,false,false,false)
+	# 首次查看卷宗时复用相同字号的字形缓存。
+	for pt in [22,23,24,25,26,27,28,32,34,40]:
+		Paint.Ink.write(c,Vector2(14,86),"武当山门 守渡截账 架势 123",pt,Paint.GOLD,-1,true)
+		Paint.Ink.write(c,Vector2(14,86),"江湖纪事 合卷 随手记",pt)
+	# 题签、追踪键与卷首字号跟各自面板一致，避免翻页时才建立独立的字号图集。
+	Paint.Ink.write(c,Vector2(0,124),"江湖纪事 不许鸣的钟 第七碗素面",33,Paint.GOLD)
+	Paint.Ink.write(c,Vector2(0,163),"点选追踪 ↑ ↓ 选择 E 确定 J 合卷　「青溪留评」",23,Paint.GOLD,-1,true)
+	Paint.Ink.write(c,Vector2(0,173),"守渡救人 截账夺印 驿簿藏名具保 武当钟楼 架势气血上限",25,Paint.GOLD,-1,true)
+	Paint.Ink.write(c,Vector2(0,180),"两式上阵 拨雨推离 叩门破守 缴杆 归帆侧击 半响钟 削架",22,Paint.GOLD,-1,true)
+	c.draw_string(WuxiaTheme.serif_font(),Vector2(0,131),"武学 随身招式 招式谱 其余武学",HORIZONTAL_ALIGNMENT_LEFT,-1,36)
 
 
 func _hide_initial_atlas() -> void:
@@ -181,7 +221,7 @@ func _process(delta: float) -> void:
 			_workshop.camera.clear_current(false)
 	if _current_scene == _atlas and _paused_scene != null:
 		_place_title.visit(_paused_scene,_origin,0.0,true)
-	elif _title_overlay.visible or _on_board():
+	elif _title_overlay.visible or _on_board() or (GameState.current_map == "wudang" and _current_scene.line in ["reveal","raid","held","chased"]):
 		if _place_title.visible:
 			_place_title.clear()
 	else:
@@ -206,7 +246,7 @@ func _process(delta: float) -> void:
 
 
 func _overlay_open() -> bool:
-	return _intro.visible or (_current_scene == _atlas and _atlas != null and _atlas._events.active()) or _departing or _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
+	return (_current_scene != null and _current_scene.has_method("speaking") and _current_scene.speaking()) or _intro.visible or (_current_scene == _atlas and _atlas != null and _atlas._events.active()) or _departing or _hud_bar.reading() or _arts_panel.visible or _hero_panel.visible or _dlg_panel.visible or _ferry_modal.visible or _party_modal.visible or _save_modal.visible
 
 
 func _on_board() -> bool:
@@ -346,6 +386,7 @@ func _open_atlas() -> void:
 			_origin = GameState.current_map
 			_paused_scene.set_input_locked(true)
 			_paused_scene.process_mode = Node.PROCESS_MODE_DISABLED
+			_paused_scene.hide()
 	_current_scene = _atlas
 	GameState.current_map = "world_map_mini"
 	_atlas.process_mode = Node.PROCESS_MODE_INHERIT
@@ -366,6 +407,7 @@ func _close_atlas() -> void:
 	GameState.current_map = _origin
 	_origin = ""
 	_current_scene.process_mode = Node.PROCESS_MODE_INHERIT
+	_current_scene.show()
 	_current_scene.set_input_locked(false)
 	_refresh_hud()
 
@@ -474,6 +516,8 @@ func _sync_hud_visibility() -> void:
 
 
 func _refresh_hud() -> void:
+	if _toast_label and (GameState.tower_active or (GameState.current_map == "wudang" and _overlay_open())):
+		_toast_label.hide()
 	_sync_hud_visibility()
 	if GameState.current_map == "posthouse" and _current_scene is Control and _current_scene.has_method("refresh_from_state"):
 		_current_scene.refresh_from_state()
@@ -776,7 +820,7 @@ func _refresh_saves() -> void:
 	header.add_child(Scroll.caption("江 湖 旧 事    ·    " + ("读档" if _title_overlay.visible else "存档与读档"),38,Scroll.SEAL))
 	header.add_child(Scroll.action("合卷  Esc",_close_book))
 	_save_body.add_child(HSeparator.new())
-	var slots := {"auto_pre_ferry":"雁回渡 · 战前","auto_workshop":"三汊驿 · 战前",GameState.AUTO_ROAD_SLOT:"听钟岭 · 归途","slot_1":"手动存档 · 一","slot_2":"手动存档 · 二"}
+	var slots := {"auto_pre_ferry":"雁回渡 · 战前","auto_workshop":"三汊驿 · 战前",GameState.AUTO_ROAD_SLOT:"听钟岭 · 归途","auto_tower":"武当山 · 战前","slot_1":"手动存档 · 一","slot_2":"手动存档 · 二"}
 	for slot_id: String in slots:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 13)
@@ -795,7 +839,7 @@ func _refresh_saves() -> void:
 		row.add_child(read)
 		_save_body.add_child(row)
 		_save_body.add_child(HSeparator.new())
-	_save_body.add_child(Scroll.caption("两次战前、听钟岭归途各有一份自动档。F5 快存、F9 快读使用手动存档一。",22,Scroll.UMBER))
+	_save_body.add_child(Scroll.caption("三次战前、听钟岭归途各有一份自动档。F5 快存、F9 快读使用手动存档一。",22,Scroll.UMBER))
 
 
 func _write_manual(slot: String) -> void:
@@ -895,7 +939,7 @@ func _build_ui_layer() -> void:
 		_ui_root.add_child(modal)
 		modal.visibility_changed.connect(func() -> void: shade.visible = _party_modal.visible or _save_modal.visible)
 	Scroll.dialog(_party_modal,1210,762)
-	Scroll.dialog(_save_modal,1150,692)
+	Scroll.dialog(_save_modal,1150,784)
 	_party_body = VBoxContainer.new()
 	_party_body.add_theme_constant_override("separation",14)
 	_party_modal.add_child(_party_body)
@@ -926,6 +970,11 @@ func _start_at(index: int) -> void:
 			_sync_hud_visibility()
 		1:
 			_open_save_modal()
+		6,7:
+			_title_overlay.hide()
+			if not GameState.enter_wudang("rescue" if index == 6 else "ledger"):
+				_title_overlay.show()
+				_show_toast("武当案卷未能打开，请检查游戏资源。")
 		2,3:
 			_start_chapter("rescue" if index == 2 else "ledger")
 

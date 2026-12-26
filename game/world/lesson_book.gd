@@ -4,6 +4,7 @@ signal return_to_book
 signal leave
 
 const Scroll := preload("res://ui/scroll.gd")
+const Seals := preload("res://ui/art_seals.gd")
 const Hit := preload("res://combat/combat_math.gd")
 const IDS := ["skill_boyu", "skill_koumen", "skill_guifan"]
 const CAPTION := ["移位", "破架", "收腕"]
@@ -67,6 +68,9 @@ func _ready() -> void:
 	for i: int in 3:
 		var b := _button(Rect2(52+i*320,545,302,82),"",_try.bind(i))
 		b.add_theme_font_size_override("font_size",26)
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			b.get_theme_stylebox(state).content_margin_left = 68
+		b.draw.connect(_paint_seal.bind(b, i))
 		_attacks.append(b)
 	_text(_quote,Rect2(54,644,951,60),"",26,Scroll.INK)
 	_text(_tips,Rect2(54,698,946,54),"",23,Scroll.PINE)
@@ -74,6 +78,10 @@ func _ready() -> void:
 	_text(_caption,Rect2(1068,169,377,64),"",37,Scroll.SEAL)
 	_text(_status,Rect2(1068,251,389,171),"",26,Scroll.INK)
 	_text(_study,Rect2(1068,614,390,123),"",23,Scroll.PINE)
+
+
+func _paint_seal(button: Button, index: int) -> void:
+	Seals.draw(button, IDS[index], Vector2(49, button.size.y * 0.5), 54, button.has_focus(), button.disabled)
 
 
 func _draw() -> void:
@@ -90,6 +98,8 @@ func _draw() -> void:
 		for x: int in [-1,0,1]:
 			draw_circle(p+Vector2(x*88,0),8,Scroll.SEAL if x == 0 else Scroll.RULE)
 		return
+	# 右栏只在命中后盖印，与下方待出招的键盘焦点分开。
+	Seals.draw(self, IDS[_shown], Vector2(1405, 199), 58, true)
 	if _shown == 0:
 		for x: int in [-1,0,1]:
 			var c := p+Vector2(x*110,0)

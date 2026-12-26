@@ -56,14 +56,15 @@ def run():
         for name in ('map_return', 'combat_review', 'extra_path'):
             invoke(['--fixed-fps', '60', '--quit-after', '1800', '--script', str(ROOT / f'tests/{name}.gd')],
                    name.upper() + '_PASS')
-        for name, frames in [('night_opening', 2700), ('bell_trial_test', 600), ('victory_notes', 4000),
+        for name, frames in [('wudang_journey', 9400), ('wudang_hit_test', 400), ('wudang_battle_test', 400),
+                             ('night_opening', 2700), ('bell_trial_test', 600), ('victory_notes', 4000),
                              ('lesson_book', 3000), ('road_walk', 3000), ('river_events', 4600)]:
-            marker = 'BELL_TRIAL_PASS' if name == 'bell_trial_test' else name.upper() + '_PASS'
+            marker = 'BELL_TRIAL_PASS' if name == 'bell_trial_test' else name.removesuffix('_test').upper() + '_PASS'
             invoke(['--fixed-fps', '60', '--quit-after', str(frames), '--script', str(ROOT / f'tests/{name}.gd')],
                    marker)
         for route in ('rescue', 'ledger'):
-            invoke(['--fixed-fps', '60', '--quit-after', '9000', '--script', str(ROOT / 'tests/chapter_journey.gd'),
-                    '--', '--' + route, *(['--trail'] if route == 'ledger' else [])], 'CHAPTER_JOURNEY_PASS route=' + route)
+            invoke(['--fixed-fps', '60', '--quit-after', '14000', '--script', str(ROOT / 'tests/chapter_journey.gd'),
+                    '--', '--through', '--' + route, *(['--trail'] if route == 'ledger' else [])], 'CHAPTER_JOURNEY_PASS route=' + route)
         invoke(['--script', str(ROOT / 'tests/godot_smoke_slice1a.gd')], 'SMOKE_SLICE1A_PASS')
         invoke(['--script', str(ROOT / 'tests/town_visibility.gd')], 'TOWN_VISIBILITY_PASS')
         invoke(['--script', str(ROOT / 'tests/ferry_integration.gd')], 'FERRY_INTEGRATION_PASS')

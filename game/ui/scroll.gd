@@ -1,5 +1,6 @@
 extends RefCounted
 ## 书卷只用一张共享底图。题签、装裱、纸上行线按窗口尺寸静态绘制。
+const Seals := preload("res://ui/art_seals.gd")
 const PAPER := preload("res://ui/landscape.png")
 const INK := Color("#2c231e")
 const SEAL := Color("#9c3824")
@@ -163,30 +164,27 @@ static func rail(panel: PanelContainer) -> void:
 			panel.draw_rect(Rect2(p+s*6-Vector2(2.5,2.5),Vector2(5,5)),BRASS)
 
 
-static func skill_mark(btn: Button, key: String) -> void:
-	var p := Vector2(36,btn.size.y*0.5)
-	var ink := CREAM if btn.button_pressed else Color("#edcd87")
-	btn.draw_circle(p,22, Color("#24171167"))
-	btn.draw_arc(p,22,0.45,TAU-0.22,42,ink,1.4,true)
-	btn.draw_arc(p,19.5,2.0,4.9,28,ink,1.3,true)
-	match key:
-		"heal":
-			for angle: float in [-0.9,0.0,0.9]:
-				var d := Vector2.UP.rotated(angle)
-				var root := p+Vector2.DOWN*8
-				btn.draw_colored_polygon(PackedVector2Array([root,root+d*10+d.orthogonal()*4,root+d*22,root+d*12-d.orthogonal()*4]),ink)
-		"koumen":
-			for i: int in 4:
-				btn.draw_rect(Rect2(p+Vector2(-11+6*i,-10+absf(i-1.5)*2),Vector2(5,10)),ink)
-			btn.draw_rect(Rect2(p+Vector2(-11,2),Vector2(21,6)),ink)
-			btn.draw_rect(Rect2(p+Vector2(-7,7),Vector2(14,5)),ink)
-		"guifan":
-			btn.draw_colored_polygon(PackedVector2Array([p+Vector2(-7,5),p+Vector2(3,-16),p+Vector2(2,5)]),ink)
-			btn.draw_colored_polygon(PackedVector2Array([p+Vector2(5,5),p+Vector2(5,-10),p+Vector2(12,5)]),ink)
-			btn.draw_polyline(PackedVector2Array([p+Vector2(-13,6),p+Vector2(-7,10),p+Vector2(6,10),p+Vector2(13,7)]),ink,3,true)
-		_:
-			btn.draw_line(p+Vector2(-12,12),p+Vector2(-5,5),ink,3,true)
-			btn.draw_line(p+Vector2(-11,0),p+Vector2(0,11),ink,2,true)
-			btn.draw_colored_polygon(PackedVector2Array([p+Vector2(-7,3),p+Vector2(5,-10),p+Vector2(13,-13),p+Vector2(10,-6),p+Vector2(-3,7)]),ink)
-			if key == "boyu":
-				btn.draw_arc(p+Vector2(-3,-3),14,-0.6,1.3,20,ink,2.6,true)
+# 所有状态都给招印留同样的左边距。样式只属于本按钮，不改动公共主题。
+static func command_style(btn: Button, compact: bool = false) -> void:
+	for state: String in ["normal","pressed","hover","hover_pressed","disabled"]:
+		var fill := Color("#503729")
+		var edge := BRASS
+		match state:
+			"hover": fill = Color("#733d24")
+			"pressed","hover_pressed":
+				fill = Color("#a0371e") if state == "pressed" else Color("#b04427")
+				edge = Color("#ffe4a2")
+			"disabled":
+				fill = Color("#282422")
+				edge = Color("#695d4a")
+		var box := WuxiaTheme.create_button_style(fill,edge)
+		box.content_margin_left = 56 if compact else 66
+		box.content_margin_right = 10
+		btn.add_theme_stylebox_override(state,box)
+
+
+static func skill_mark(btn: Button, seal_id: String) -> void:
+	var compact := seal_id == "auto"
+	var center := Vector2(29 if compact else 34,btn.size.y*0.5)
+	var active := btn.button_pressed or btn.get_draw_mode() == BaseButton.DRAW_PRESSED
+	Seals.draw(btn,seal_id,center,42 if compact else 50,active,btn.disabled)

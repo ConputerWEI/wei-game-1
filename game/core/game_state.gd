@@ -12,7 +12,8 @@ const TRAINING_DEFAULTS := {
 	"spar_won_ally_lu": false, "spar_won_ally_su": false,
 	"taught_ally_lu_skill_hengjianglan": false, "taught_ally_su_skill_xudengzhen": false
 }
-const SAVE_SCHEMA_VERSION: int = 4
+const SAVE_SCHEMA_VERSION: int = 5
+const Wudang := preload("res://systems/wudang_case.gd")
 const Journey := preload("res://systems/progression.gd")
 const FirstChapter := preload("res://systems/first_chapter.gd")
 const HERO_NAME := "沈清尘"
@@ -46,6 +47,8 @@ var equipped_arts: Array[String] = []
 var _victory_notes: Dictionary = {}
 var road_memories: Dictionary = {}
 var chapter: Dictionary = {}
+var wudang: Dictionary = {}
+var tower_active := false
 var equipment := {"weapon":"", "armor":"", "accessory":""}
 var inventory: Array[String] = []
 var clue_unlocked: String = "" # "" | "wudang_cipher" | "luoyang_rubbing"
@@ -64,6 +67,8 @@ func reset_new_game() -> void:
 	_victory_notes = {}
 	road_memories = {}
 	chapter = {}
+	wudang = {}
+	tower_active = false
 	equipment = {"weapon":"", "armor":"", "accessory":""}
 	current_map = "qixi_town"
 	quest_stage = "start"
@@ -166,6 +171,8 @@ func get_dialogue_vars() -> Dictionary:
 
 
 func get_quest_objective() -> String:
+	if current_map == "wudang":
+		return Wudang.goal(wudang)
 	if current_map == "posthouse" and not chapter.is_empty():
 		return "三汊驿 · 木车脱围" if chapter.stage == "battle" else str(chapter_view().get("goal","查访驿馆"))
 	if current_map == "world_map_mini" and not chapter.is_empty():
@@ -581,6 +588,7 @@ func serialize_state() -> Dictionary:
 		"road_memories": road_memories.duplicate(),
 		"equipment": equipment.duplicate(),
 		"chapter": chapter.duplicate(true),
+		"wudang": wudang.duplicate(true),
 		"inventory": inventory.duplicate(),
 		"clue_unlocked": clue_unlocked
 	}
@@ -632,7 +640,7 @@ func save_slot(slot_id: String) -> Dictionary:
 func _valid_snapshot(data: Dictionary) -> bool:
 	var shape: Dictionary = serialize_state()
 	for key: String in shape:
-		if key in ["chapter", "victory_notes", "road_memories"]:
+		if key in ["chapter", "victory_notes", "road_memories", "wudang"]:
 			continue
 		var value: Variant = data.get(key)
 		if typeof(shape[key]) == TYPE_INT:
@@ -668,6 +676,12 @@ func _valid_snapshot(data: Dictionary) -> bool:
 			return false
 	elif data.current_map == "posthouse":
 		return false
+	if not data.get("wudang") is Dictionary or (data.current_map == "wudang" and data.wudang.is_empty()):
+		return false
+	if not data.wudang.is_empty() and (not data.chapter.get("finished",false) or not Wudang.valid(data.wudang) or DataLoader.wudang.lines.is_empty()):
+		return false
+	if data.learned_skills.count(Wudang.ART) != int(data.wudang.get("stage","") in ["ending","end"]):
+		return false
 	if not data.get("victory_notes") is Dictionary or not Notes.valid(data.victory_notes, data.quest_stage, data.chapter, data.learned_skills):
 		return false
 	if not data.get("road_memories") is Dictionary:
@@ -689,7 +703,7 @@ func _valid_snapshot(data: Dictionary) -> bool:
 		for skill: String in rule.arts:
 			if (skill in arts) != (skill in data.learned_skills):
 				return false
-	if data.current_map not in ["qixi_town", "world_map_mini", "qixi_bamboo", "posthouse"] or data.combat_mode not in ["TURN_BASED", "REAL_TIME"]:
+	if data.current_map not in ["qixi_town", "world_map_mini", "qixi_bamboo", "posthouse", "wudang"] or data.combat_mode not in ["TURN_BASED", "REAL_TIME"]:
 		return false
 	if data.quest_stage in ["start", "letter_received", "inn_delivered", "ambush_done"]:
 		return data.ferry_choice == ""
@@ -702,7 +716,7 @@ func title_party() -> Array[String]:
 	if quest_stage != "start" or members.size() > 1:
 		return members
 	var latest := ""
-	for slot: String in ["slot_1", "slot_2", AUTO_ROAD_SLOT, "auto_workshop", AUTO_PRE_FERRY_SLOT]:
+	for slot: String in ["slot_1", "slot_2", "auto_tower", AUTO_ROAD_SLOT, "auto_workshop", AUTO_PRE_FERRY_SLOT]:
 		var record := _read_slot(slot)
 		if not record.ok:
 			continue
@@ -759,7 +773,10 @@ func _read_slot(slot_id: String) -> Dictionary:
 		data.schema_version = 3
 	if data.schema_version == 3 and data.get("quest_stage") is String and data.get("chapter") is Dictionary:
 		data.victory_notes = Notes.history(data.quest_stage, data.chapter)
-		data.schema_version = SAVE_SCHEMA_VERSION
+		data.schema_version = 4
+	if data.schema_version == 4:
+		data.wudang = {}
+		data.schema_version = 5
 	if not data.has("road_memories"):
 		data.road_memories = {}
 	if data.get("flags") is Dictionary:
@@ -780,6 +797,8 @@ func load_slot(slot_id: String) -> Dictionary:
 	var data: Dictionary = record.data
 	equipment = data.equipment.duplicate()
 	chapter = data.chapter.duplicate(true)
+	wudang = data.wudang.duplicate(true)
+	tower_active = false
 	_victory_notes = data.victory_notes.duplicate(true)
 	road_memories = data.road_memories.duplicate()
 	equipped_arts.assign(data.equipped_arts)
@@ -826,7 +845,9 @@ func list_save_summary(slot_id: String) -> String:
 	var d: Dictionary = parsed
 	var place: String = {"start": "青溪镇口", "letter_received": "一纸讣闻", "inn_delivered": "碎碗与空伞",
 		"ambush_done": "渡前一诺", "battle_won": "归镇", "reported": "话别"}.get(d.get("quest_stage", ""), "游历")
-	if d.get("current_map") == "posthouse":
+	if d.get("current_map") == "wudang":
+		place = "第二章 · 武当山"
+	elif d.get("current_map") == "posthouse":
 		place = "第一章 · 三汊驿"
 	elif d.get("current_map") == "world_map_mini":
 		place = "山河行路"
@@ -882,7 +903,7 @@ func _learn_skill_once(skill_id: String) -> void:
 
 
 func in_combat() -> bool:
-	return quest_stage == "ferry_chosen" or chapter.get("stage") == "battle"
+	return tower_active or quest_stage == "ferry_chosen" or chapter.get("stage") == "battle"
 
 
 func _reward(key: String) -> String:
@@ -915,7 +936,7 @@ func equip_gear(id: String) -> bool:
 	return true
 
 
-func enter_posthouse(preset: String = "") -> bool:
+func enter_posthouse(preset: String = "", silent := false) -> bool:
 	if DataLoader.first_chapter.is_empty() or in_combat():
 		return false
 	# 直入第一章的预设不写渡前自动档，沿用正常事件发奖、好感和引荐逻辑。
@@ -938,7 +959,8 @@ func enter_posthouse(preset: String = "") -> bool:
 	if chapter.is_empty():
 		chapter = FirstChapter.initial(ferry_choice)
 	current_map = "posthouse"
-	EventBus.scene_change_requested.emit("posthouse", "")
+	if not silent:
+		EventBus.scene_change_requested.emit("posthouse", "")
 	return true
 
 
@@ -970,5 +992,50 @@ func chapter_action(id: String, attempt: Notes = null) -> bool:
 	if id == "won":
 		_record_victory(Notes.WORKSHOP, attempt)
 		EventBus.scene_change_requested.emit("posthouse","")
+	EventBus.state_changed.emit()
+	return true
+
+
+func enter_wudang(preset: String = "") -> bool:
+	if in_combat() or DataLoader.wudang.lines.is_empty():
+		return false
+	if preset in ["rescue","ledger"]:
+		if not enter_posthouse(preset,true):
+			return false
+		# 预设沿用驿馆的合法路径，不动玩家存档，也不凭空增加武学战绩。
+		var path := "enter sit hall tables hall child hall kitchen hall guess egret follow coffin plan whistle won hidden board trace finish"
+		if preset == "ledger":
+			path = path.replace("hidden","guarantor").replace("whistle","rope")
+		for key in path.split(" "):
+			var move := FirstChapter.step(chapter,key,DataLoader.first_chapter)
+			if not move.ok:
+				return false
+			chapter = move.state
+			if move.get("reward","") != "":
+				_reward(move.reward)
+				if move.reward == "chapter":
+					cultivation_points += 1
+		_victory_notes = Notes.history(quest_stage,chapter)
+	if not chapter.get("finished",false):
+		return false
+	if wudang.is_empty():
+		wudang = Wudang.fresh()
+	current_map = "wudang"
+	EventBus.scene_change_requested.emit("wudang","")
+	return true
+
+
+func wudang_step(action: String) -> bool:
+	if current_map != "wudang" or tower_active != (action in ["held","chased"]):
+		return false
+	var next := Wudang.step(wudang,action)
+	if next.is_empty():
+		return false
+	wudang = next
+	tower_active = false
+	if wudang.stage == "ending":
+		_learn_skill_once(Wudang.ART)
+	if action in ["truth","copy"]:
+		cultivation_points += 1
 	EventBus.state_changed.emit()
 	return true

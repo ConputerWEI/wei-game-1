@@ -3,9 +3,11 @@ extends PanelContainer
 signal closed
 
 const Arts := preload("res://systems/martial_loadout.gd")
+const Wudang := preload("res://systems/wudang_case.gd")
 const PAGE := Vector2(1510, 850)
 const SLOTS := ["第一式", "第二式"]
 const Scroll := preload("res://ui/scroll.gd")
+const Seals := preload("res://ui/art_seals.gd")
 const GOLD := Scroll.SEAL
 const PAPER := Scroll.INK
 const JADE := Scroll.PINE
@@ -18,9 +20,11 @@ var _slot_buttons: Array[Button] = []
 var _art_buttons: Array[Button] = []
 var _other_rows: Array[Control] = []
 var _active_arts: Array[Dictionary] = []
+var _other_ids: Array[String] = []
 var _lesson := preload("res://world/lesson_book.gd").new()
 var _practice: Button
 var _road: Button
+var _guard: Control
 var _section: Label
 var _section_tip: Label
 var _close_button: Button
@@ -62,6 +66,9 @@ func _ready() -> void:
 			_build_art(_art_buttons.size())
 		else:
 			_build_other(_other_rows.size())
+	# 半响钟独立出手，不能装进两格主动招式。
+	_build_other(_other_rows.size())
+	_guard = _other_rows.back()
 	_section = _heading("其余武学", Rect2(530, 451, 200, 56))
 	_section_tip = _label(_page, Rect2(721, 456, 515, 50), 23, MUTED)
 	_road = _button(Rect2(1240,453,214,54),24)
@@ -96,23 +103,41 @@ func _build_slots() -> void:
 	_label(_page, Rect2(300, 455, 146, 46), 22, MUTED).text = "点选位置"
 	for index: int in range(Arts.SLOT_COUNT):
 		var button := _button(Rect2(56, 523 + index * 103, 380, 86), 29)
+		_add_seal(button, index, true)
 		button.toggle_mode = true
 		button.pressed.connect(_select.bind(index))
 		_slot_buttons.append(button)
-		var state := _label(button, Rect2(281, 0, 88, 86), 22, Scroll.CREAM)
+		var state := _label(button, Rect2(310, 0, 60, 86), 22, Scroll.CREAM)
 		state.name = "State"
 
 
 func _build_art(index: int) -> void:
 	var button := _button(Rect2(530, 114 + index * 108, 924, 96), 31)
+	_add_seal(button, index, false)
 	button.pressed.connect(_equip.bind(index))
 	_art_buttons.append(button)
-	_label(button, Rect2(126, 0, 80, 96), 22, MUTED).name = "Category"
+	_label(button, Rect2(153, 0, 60, 96), 22, MUTED).name = "Category"
 	_label(button, Rect2(218, 6, 549, 42), 23, GOLD).name = "Stats"
 	_label(button, Rect2(218, 47, 549, 40), 22, MUTED).name = "Usage"
 	var state := _label(button, Rect2(771, 0, 125, 96), 24, JADE)
 	state.name = "State"
 	state.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+
+func _add_seal(button: Button, index: int, slot: bool) -> void:
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		button.get_theme_stylebox(state).content_margin_left = 78
+	button.draw.connect(_paint_seal.bind(button, index, slot))
+
+
+func _paint_seal(button: Button, index: int, slot: bool) -> void:
+	var center := Vector2(39, button.size.y * 0.5)
+	if slot:
+		if index < GameState.equipped_arts.size():
+			Seals.draw(button, GameState.equipped_arts[index], center, 54, index == _slot)
+	elif index < _active_arts.size():
+		var row := _active_arts[index]
+		Seals.draw(button, row.id, center, 56, row.slot == _slot, not row.learned)
 
 
 func _build_other(index: int) -> void:
@@ -121,8 +146,8 @@ func _build_other(index: int) -> void:
 	row.position = Vector2(532, 515 + index * 67)
 	row.size = Vector2(918, 66)
 	_other_rows.append(row)
-	_label(row, Rect2(0, 0, 127, 66), 26, PAPER).name = "Title"
-	_label(row, Rect2(132, 0, 142, 66), 22, JADE).name = "State"
+	_label(row, Rect2(56, 0, 92, 66), 26, PAPER).name = "Title"
+	_label(row, Rect2(154, 0, 118, 66), 22, JADE).name = "State"
 	_label(row, Rect2(278, 0, 640, 66), 22, MUTED).name = "Usage"
 
 
@@ -197,33 +222,50 @@ func _refresh() -> void:
 	_footwork.mouse_filter = Control.MOUSE_FILTER_PASS
 	_practice.disabled = locked
 	_instruction.text = "战斗中仅可查看" if locked else "点选招式装入%s" % SLOTS[_slot]
+	if not locked and GameState.chapter.get("finished",false):
+		_instruction.text = "钟楼末拨须破架或击倒"
 	for i: int in range(_slot_buttons.size()):
 		var slot := _slot_buttons[i]
 		var id := GameState.equipped_arts[i] if i < GameState.equipped_arts.size() else ""
 		var info: Dictionary = DataLoader.martial_arts.get(id, {})
 		slot.text = "%d　%s　%s" % [i+2, SLOTS[i], info.get("name", "未装")]
 		slot.set_pressed_no_signal(i == _slot)
+		slot.queue_redraw()
 		(slot.get_node("State") as Label).text = "选中" if i == _slot else ""
 
 	_active_arts.clear()
-	var other := 0
+	_other_ids.clear()
 	for row: Dictionary in Arts.catalog(GameState.learned_skills, GameState.equipped_arts, DataLoader.martial_arts):
 		if row.mode == "slot":
 			_active_arts.append(row)
 			_show_art(_art_buttons[_active_arts.size() - 1], row, locked)
 		else:
-			_show_other(_other_rows[other], row)
-			other += 1
+			_show_other(_other_rows[_other_ids.size()], row)
+			_other_ids.append(row.id)
 	for i: int in range(_art_buttons.size()):
 		_art_buttons[i].visible = i < _active_arts.size()
 	for i: int in range(_other_rows.size()):
-		_other_rows[i].visible = i < other
+		_other_rows[i].visible = i < _other_ids.size()
+	_guard.visible = Wudang.ART in GameState.learned_skills
+	if _guard.visible:
+		(_guard.get_node("Title") as Label).text = "半响钟"
+		(_guard.get_node("State") as Label).text = "防守式"
+		(_guard.get_node("Usage") as Label).text = "再战按 4 贴身卸力，前两拨震退，末拨反震削架。每战一次"
 	_road.visible = not GameState.road_memories.is_empty()
 	_road.text = "其余武学" if _road.button_pressed else "行路心得 · %d" % GameState.road_memories.size()
 	_section.text = "其余武学"
 	_section_tip.text = "习得后即可使用，不占招式位"
 	if _road.visible and _road.button_pressed:
 		_show_road(GameState.road_memories)
+	var step := 52 if _guard.visible else 67
+	for i: int in _other_rows.size():
+		var line := _other_rows[i]
+		(line.get_node("Title") as Label).position.x = 0 if _road.button_pressed else 56
+		line.position.y = 515 + i * step
+		line.size.y = step-1
+		for child: Control in line.get_children():
+			child.size.y = line.size.y
+	_page.queue_redraw()
 
 
 func _show_road(memories: Dictionary) -> void:
@@ -236,9 +278,9 @@ func _show_road(memories: Dictionary) -> void:
 		entries.append(["留灯祠","修为 +1","察风　灯芯先觉风动，能早些看准时机接槌。"])
 	match memories.get("bell",""):
 		"quiet":
-			entries.append(["听钟岭","修为 +2","托槌留渡　归帆卸劲，钟未响，接生婆过了渡。"])
+			entries.append(["听钟岭","修为 +2","接生婆过了渡。武当守钟时，每拨多一回合。"])
 		"rung":
-			entries.append(["听钟岭","修为 +2","鸣钟开路　我放槌撞钟，樵夫背着病娘下了山。"])
+			entries.append(["听钟岭","修为 +2","樵夫背娘下山。武当截信时限多一手，仍须拦住放鸽人。"])
 	for i: int in _other_rows.size():
 		var line := _other_rows[i]
 		line.visible = i < entries.size()
@@ -254,6 +296,7 @@ func _show_road(memories: Dictionary) -> void:
 func _show_art(button: Button, row: Dictionary, locked: bool) -> void:
 	button.disabled = locked or not row.equippable
 	button.text = row.name
+	button.queue_redraw()
 	(button.get_node("Category") as Label).text = row.category
 	(button.get_node("Stats") as Label).text = "伤害 %d　 削架 %d　 距离 %d 格" % [row.damage, row.posture, row.range]
 	if row.learned:
@@ -261,12 +304,16 @@ func _show_art(button: Button, row: Dictionary, locked: bool) -> void:
 		var label: String = ["","初识","得法","纯熟"][rank]
 		var gain := GameState.study_count(row.id)
 		var extra := "　实战留评「%s」%d 次　胜后记功" % [label,gain]
-		button.tooltip_text = "随身招式命中敌手，胜后每招至多记两次。一次评为得法，两次评为纯熟。评语不改变招力。"
+		if GameState.chapter.get("finished",false):
+			extra = "　青溪留评「%s」%d 次" % [label,gain]
+		button.tooltip_text = "渡口与护车每战每招至多记两次。一次得法，两次纯熟。\n" + _tower_usage(row,rank) + "。钟楼末拨须破架或击倒。"
 		(button.get_node("Stats") as Label).text = "伤 %d　削架 %d" % [row.damage,row.posture] + extra
 	else:
 		button.tooltip_text = ""
 	var usage := button.get_node("Usage") as Label
 	usage.text = row.usage if row.learned else row.source
+	if row.learned and GameState.chapter.get("finished",false):
+		usage.text = _tower_usage(row,GameState.study_rank(row.id))
 	if not row.learned and row.id == "skill_guifan":
 		usage.text = "前往驿站找陈伯，听他托付。"
 	var state := button.get_node("State") as Label
@@ -281,6 +328,18 @@ func _show_art(button: Button, row: Dictionary, locked: bool) -> void:
 		state.text = SLOTS[row.slot] if locked else "互换"
 	elif locked:
 		state.text = "未装入"
+
+
+func _tower_usage(row: Dictionary, rank: int) -> String:
+	var bonus := 2 * (rank-1)
+	match row.id:
+		"skill_boyu":
+			return "前两拨可推离红线，正面卸力免推" + ("，伤害 +%d" % bonus if bonus else "")
+		"skill_koumen":
+			return "正面破守，前两拨架势压到 8 以内缴杆" + ("，削架 +%d" % bonus if bonus else "")
+		"skill_guifan":
+			return "钟楼　侧击或背击，另追伤 %d 点" % (4+bonus)
+	return row.usage
 
 
 func _show_other(line: Control, row: Dictionary) -> void:
@@ -331,5 +390,11 @@ func _paint_page() -> void:
 	Scroll.frame(_page, Rect2(Vector2.ZERO, PAGE), true)
 	_page.draw_line(Vector2(39, 734), Vector2(1471, 734), RULE)
 	_page.draw_line(Vector2(61, 97), Vector2(436, 97), RULE)
-	for y: int in [581, 648]:
+	for y: int in ([566,618,670] if _guard.visible else [581,648]):
 		_page.draw_line(Vector2(531, y), Vector2(1453, y), RULE)
+	if not _road.button_pressed:
+		for i: int in _other_rows.size():
+			var row := _other_rows[i]
+			if row.visible and (row == _guard or i < _other_ids.size()):
+				var id: String = Wudang.ART if row == _guard else _other_ids[i]
+				Seals.draw(_page, id, row.position + Vector2(24, row.size.y * 0.5), 44, false, id not in GameState.learned_skills)

@@ -1,4 +1,4 @@
-"""Validate the authored prologue tables before syncing to Godot."""
+"""Validate authored tables before syncing to Godot."""
 import json
 from pathlib import Path
 import re
@@ -6,7 +6,8 @@ import re
 from jsonschema import Draft202012Validator, ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLES = ('martial_arts', 'meridians', 'items', 'npcs', 'maps', 'dialogues', 'quests', 'progression', 'first_chapter')
+TABLES = ('martial_arts', 'meridians', 'items', 'npcs', 'maps', 'dialogues', 'quests',
+          'progression', 'first_chapter', 'wudang')
 
 
 def require(cond, message):
@@ -30,6 +31,18 @@ def _read(file):
         raise ValueError(f'{file.name}: {e}') from e
 
 
+def _validate_wudang(lines):
+    # These are display names, including unnamed bystanders. No NPC or portrait is required.
+    for key, pair in lines.items():
+        for text in pair:
+            require(text == text.strip() and not re.search(r'[{}\x00-\x1f]', text),
+                    f'wudang.lines.{key}: expected literal, single-line text')
+    for branch in (('rescue', 'ledger'), ('hidden', 'guarantor'), ('quiet', 'rung', 'unknown'),
+                   ('held', 'chased'), ('publish', 'conceal'), ('stay', 'leave'), ('truth', 'copy')):
+        require(len({lines[key][1] for key in branch}) == len(branch),
+                f'wudang.lines: repeated response for {"/".join(branch)}')
+
+
 def validate(src=ROOT / 'data'):
     tables = {}
     for name in TABLES:
@@ -43,6 +56,8 @@ def validate(src=ROOT / 'data'):
             for key, row in value.items():
                 require(key == row.get('id', key), f'{name}.{key}: id does not match key')
         tables[name] = value
+
+    _validate_wudang(tables['wudang']['lines'])
 
     def ref(table, key, location):
         require(key in tables[table], f'{location}: missing {table}.{key}')

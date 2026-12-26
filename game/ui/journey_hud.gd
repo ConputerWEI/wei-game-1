@@ -86,7 +86,7 @@ func _layout() -> void:
 	_bar.position = Vector2(size.x-568,18.0)
 	_map.position = Vector2(size.x-341,size.y-213)
 	coach.position = Vector2(size.x-265,139)
-	_tracker.size.y = 158 if GameState.current_map == "posthouse" else 129
+	_tracker.size.y = 158 if GameState.current_map in ["posthouse","wudang"] else 129
 	_tracker.queue_redraw()
 	_map.queue_redraw()
 
@@ -97,6 +97,8 @@ func refresh(scene: Node) -> void:
 	_place = "青溪镇" if _home else "雁回渡"
 	if GameState.current_map == "posthouse" and not GameState.in_combat():
 		_place = "三汊驿  ·  " + str(GameState.chapter_view().get("place","驿馆"))
+	elif GameState.current_map == "wudang":
+		_place = Guide.wudang_place()
 	_map.visible = _home
 	coach.visible = "item_road" in GameState.inventory and GameState.current_map in ["qixi_town","posthouse"]
 	coach.text = "快行 · 三汊驿" if _home else "快行 · 青溪"
@@ -172,7 +174,8 @@ func _draw_tracker() -> void:
 	var b := _tracker
 	var main: bool = _row.id == "main"
 	var gold := Ink.GOLD if main else Color("#a9e6ce")
-	Ink.wash(b,Rect2(-28,0,510,126),Color("#181914e4"),true)
+	var width := maxf(510.0,190.0+WuxiaTheme.create_cjk_font().get_string_size(_row.goal,HORIZONTAL_ALIGNMENT_LEFT,-1,25).x)
+	Ink.wash(b,Rect2(-28,0,width,126),Color("#181914e4"),true)
 	var p := Vector2(59,49)
 	b.draw_line(p-Vector2(0,35),p+Vector2(0,57),gold,2)
 	Ink.diamond(b,p,32,Ink.BLACK,gold)
@@ -184,9 +187,9 @@ func _draw_tracker() -> void:
 	Ink.rule(b,Vector2(99,68),285,Color("#f3d69799"))
 	Ink.write(b,Vector2(text_end+7,52),"〔J〕",19,Color.WHITE if b.is_hovered() else Color("#cfbc97"),-1,true,3)
 	Ink.write(b,Vector2(101,103),_row.goal,25,Color("#fff6e1"),-1,true,4)
-	if GameState.current_map == "posthouse":
+	if GameState.current_map in ["posthouse","wudang"]:
 		Ink.wash(b,Rect2(-15,113,376,44),Color("#1a1712b6"),true)
-		Ink.write(b,Vector2(50,142),_row.note,22,Ink.GOLD,-1,true,3)
+		Ink.write(b,Vector2(50,142),_row.note if _row.progress.is_empty() else _row.progress,22,Ink.GOLD,-1,true,3)
 
 
 func _draw_medal(b: Button, i: int) -> void:
@@ -295,15 +298,21 @@ func _fill() -> void:
 		b.draw.connect(_draw_entry.bind(b,data,i))
 		b.pressed.connect(_select.bind(i))
 		_lines.add_child(b)
+	var notes := PackedStringArray()
 	if GameState.current_map == "posthouse":
-		var notes := preload("res://systems/first_chapter.gd").journal(GameState.chapter,DataLoader.first_chapter)
-		if not notes.is_empty():
-			_lines.add_child(Scroll.caption("随手记",32,Scroll.SEAL))
-			for note: String in notes:
-				_lines.add_child(Scroll.caption(note,25,Scroll.INK))
+		notes = preload("res://systems/first_chapter.gd").journal(GameState.chapter,DataLoader.first_chapter)
+	elif GameState.current_map == "wudang":
+		notes = Guide.wudang_notes()
+	if not notes.is_empty():
+		_lines.add_child(Scroll.caption("随手记",32,Scroll.SEAL))
+		for note: String in notes:
+			_lines.add_child(Scroll.caption(note,25,Scroll.INK))
+		if GameState.current_map != "wudang":
 			return
 	var help := Scroll.caption("点选一项追踪    ·    ↑ ↓ 选择    E 确定    J 合卷",23,Scroll.UMBER)
 	_lines.add_child(help)
+	if GameState.current_map == "wudang":
+		return
 	_lines.add_child(Scroll.caption("WASD 行走    E / 空格 交谈    F5 快存    F9 快读    F8 景深    M 配乐    F11 全屏",22,Scroll.UMBER))
 
 

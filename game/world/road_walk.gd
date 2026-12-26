@@ -1,9 +1,10 @@
 extends RefCounted
-## 小径用底图原像素标定。标点次序为镇东门、渡口、三汊驿、芦花汀、留灯祠、听钟岭、西岔口。
+## 小径用底图原像素标定。前七处对应舆图题签，最后两处是西岔口和驿桥北口。
 const SCALE := Vector2(1920.0/1672.0,1080.0/941.0)
 const STOPS := [
 	Vector2(704,560),Vector2(1308,658),Vector2(1179,318),
-	Vector2(193,559),Vector2(828,492),Vector2(391,201),Vector2(699,455)
+	Vector2(193,559),Vector2(828,492),Vector2(391,201),Vector2(748,186),
+	Vector2(699,455),Vector2(1121,336)
 ]
 const ROADS := [
 	[0,Vector2(725,549),Vector2(759,539),Vector2(786,515),Vector2(806,496),4],
@@ -13,13 +14,20 @@ const ROADS := [
 		Vector2(1252,666),1],
 	[4,Vector2(865,488),Vector2(906,470),Vector2(922,436),Vector2(941,413),
 		Vector2(980,395),Vector2(1015,364),Vector2(1047,348),Vector2(1074,343),
-		Vector2(1109,344),Vector2(1141,329),2],
-	[4,Vector2(796,486),Vector2(761,472),6],
-	[6,Vector2(652,472),Vector2(610,483),Vector2(522,485),Vector2(446,509),
+		Vector2(1109,344),8,Vector2(1141,329),2],
+	[4,Vector2(796,486),Vector2(761,472),7],
+	[7,Vector2(652,472),Vector2(610,483),Vector2(522,485),Vector2(446,509),
 		Vector2(360,512),Vector2(329,523),Vector2(295,549),Vector2(246,562),3],
-	[6,Vector2(682,435),Vector2(678,418),Vector2(659,405),Vector2(612,396),
+	[7,Vector2(682,435),Vector2(678,418),Vector2(659,405),Vector2(612,396),
 		Vector2(537,371),Vector2(518,348),Vector2(508,327),Vector2(462,299),5]
 ]
+const ASCENT := [8,Vector2(1092,326),Vector2(1060,316),Vector2(1025,319),Vector2(986,310),
+		Vector2(956,290),Vector2(937,274),Vector2(887,266),Vector2(854,257),
+		Vector2(837,248),Vector2(846,231),Vector2(822,209),Vector2(786,198),6]
+# 顾守拙提灯接人的后山栈桥。木板与灯桩也从这些脚点绘制。
+const LANTERN_BRIDGE := [6,Vector2(709,187),Vector2(672,195),Vector2(637,208),
+		Vector2(597,218),Vector2(559,221),Vector2(521,218),Vector2(488,211),
+		Vector2(451,204),Vector2(421,202),5]
 const SPEED := 208.0
 const SPACING := 56.0
 const LOOK_AHEAD := 104.0  # 留灯祠东侧两条路起步都向右，到桥下才分出东北和东南。
@@ -34,12 +42,25 @@ var _edges: Array[Vector2i] = []
 var _history := PackedVector2Array()
 var _axis := Vector2.ZERO
 var _toward := -1
+var _pass_open := false
+var _bridge_open := false
 
 
 func _init() -> void:
+	_connect_roads()
+
+
+func _connect_roads() -> void:
+	_graph.clear()
+	_edges.clear()
 	for i: int in STOPS.size():
 		_graph.add_point(i,stop(i))
-	for road: Array in ROADS:
+	var paths := ROADS.duplicate()
+	if _pass_open:
+		paths.append(ASCENT)
+		if _bridge_open:
+			paths.append(LANTERN_BRIDGE)
+	for road: Array in paths:
 		var last: int = road.front()
 		for i: int in range(1,road.size()):
 			var next: int
@@ -57,8 +78,12 @@ static func stop(id: int) -> Vector2:
 	return STOPS[id]*SCALE
 
 
-func reset(id: int) -> void:
+func reset(id: int, open_pass: bool = false, open_bridge: bool = false) -> void:
 	cancel()
+	if _pass_open != open_pass or _bridge_open != open_bridge:
+		_pass_open = open_pass
+		_bridge_open = open_bridge
+		_connect_roads()
 	feet = stop(id)
 	bearing = Vector2.RIGHT if id == 0 else Vector2.LEFT
 	distance = 0.0
@@ -67,6 +92,9 @@ func reset(id: int) -> void:
 	match id:
 		0: tail = Vector2(108,35)
 		2: tail = Vector2(109,28)
+		6:
+			bearing = Vector2.DOWN
+			tail = Vector2(99,47)
 	_history = PackedVector2Array([feet,feet+tail*0.5,feet+tail])
 
 
@@ -130,8 +158,11 @@ func walk_to(at: Vector2) -> bool:
 func _look_ahead(from: int, to: int) -> Vector2:
 	var origin := _graph.get_point_position(from)
 	var point := _graph.get_point_position(to)
-	while origin.distance_to(point) < LOOK_AHEAD and to >= STOPS.size():
+	# 灯桥接通后山门与钟亭都多了一条出路，不能透过门口预判下一段路。
+	while origin.distance_to(point) < LOOK_AHEAD and to != 5 and to != 6:
 		var ends := _graph.get_point_connections(to)
+		if ends.size() != 2:
+			break
 		var next := ends[1] if ends[0] == from else ends[0]
 		from = to
 		to = next
@@ -167,10 +198,13 @@ func advance(axis: Vector2, delta: float) -> bool:
 	var previous := feet
 	var manual := not _axis.is_zero_approx()
 	while budget > 0.001 and (manual or not route.is_empty()):
-		if manual and _toward < 0:
+		if manual and _toward == -1:
 			_toward = _pick()
 			if _toward < 0:
-				break
+				# 尽头持续按同方向时无需每一帧再遍历所有路段找路。
+				_toward = -2
+		if manual and _toward == -2:
+			break
 		var aim := _graph.get_point_position(_toward) if manual else route[0]
 		var travel := minf(budget,feet.distance_to(aim))
 		if travel > 0.0:

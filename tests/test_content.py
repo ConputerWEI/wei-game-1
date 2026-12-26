@@ -17,7 +17,7 @@ def test_runtime_copy(tmp_path, source):
     index = sync(source, target)
     assert set(index['tables']) == set(TABLES) == {
         'martial_arts', 'meridians', 'items', 'npcs', 'maps', 'dialogues', 'quests',
-        'progression', 'first_chapter',
+        'progression', 'first_chapter', 'wudang',
     }
     for name, uri in index['tables'].items():
         assert uri == f'res://generated/data/{name}.json'
@@ -68,6 +68,23 @@ def test_runtime_copy(tmp_path, source):
     ('first_chapter', ('door', 'actions', 0), {'id': 'enter'}),
     ('first_chapter', ('hall', 'actions', 1, 'id'), 'tables'),
     ('first_chapter', ('hall', 'actions'), [{'id': str(i), 'label': str(i)} for i in range(5)]),
+    ('wudang', ('lines', 'typo'), ['旁白', '多余的分支。']),
+    ('wudang', ('lines', 'rescue'), ['挑灯老汉']),
+    ('wudang', ('lines', 'ledger'), ['知客', '查灯油钱？', '多一项']),
+    ('wudang', ('lines', 'unknown', 0), '　'),
+    ('wudang', ('lines', 'unknown', 1), None),
+    ('wudang', ('lines', 'copy', 1), '字' * 39),
+    ('wudang', ('lines', 'sleeve', 1), '昨日{player_name}也在。'),
+    ('wudang', ('lines', 'reveal', 1), '上山。\n下山。'),
+    ('wudang', ('battle', 'waves'), 2),
+    ('wudang', ('battle', 'limit'), 0),
+    ('wudang', ('battle', 'limit'), 1),
+    ('wudang', ('battle', 'hp'), True),
+    ('wudang', ('battle', 'posture'), -1),
+    ('wudang', ('battle', 'power'), 0.5),
+    ('wudang', ('battle', 'hero_hp'), '96'),
+    ('wudang', ('battle', 'hero_posture'), 0),
+    ('wudang', ('battle', 'enemy_hp'), 12),
 ])
 def test_reject_invalid(source, table, keys, new):
     f = source / (table + '.json')
@@ -89,6 +106,62 @@ def test_invalid_sync_preserves_last_good(source, tmp_path):
     with pytest.raises(ValueError, match='duplicate key'):
         sync(source, target)
     assert before == {p.name: p.read_bytes() for p in target.iterdir()}
+
+
+def test_wudang_no_portrait_required(source):
+    path = source / 'wudang.json'
+    story = json.loads(path.read_text(encoding='utf8'))
+    story['lines']['unknown'] = ['山门外的声音', '请稍候。']
+    path.write_text(json.dumps(story), encoding='utf8')
+    assert validate(source)['wudang'] == story
+    assert story['battle'] == {'waves': 3, 'hp': 64, 'posture': 42, 'limit': 3,
+                               'power': 23, 'hero_hp': 96, 'hero_posture': 65}
+
+
+def test_wudang_shortest_playable_limit(source):
+    path = source / 'wudang.json'
+    story = json.loads(path.read_text(encoding='utf8'))
+    story['battle']['limit'] = 2
+    path.write_text(json.dumps(story), encoding='utf8')
+    assert validate(source)['wudang']['battle']['limit'] == 2
+
+
+def test_wudang_verdict_speakers_and_consequences():
+    lines = validate()['wudang']['lines']
+    for key, speaker, detail in [
+        ('cost', '顾守拙', '山道'), ('oath', '顾守拙', '后山'),
+        ('escort_west', '掌勺师兄', '西巷'), ('escort_east', '落第书生', '东巷'),
+        ('public_reward', '武当知客', '护送'), ('secret_reward', '顾守拙', '听钟岭'),
+    ]:
+        name, body = lines[key]
+        assert name == speaker and detail in body, key
+
+
+@pytest.mark.parametrize('section,field', [
+    ('lines', 'unknown'), ('battle', 'power'), ('lines', 'cost'), ('lines', 'oath'),
+    ('lines', 'escort_west'), ('lines', 'escort_east'),
+    ('lines', 'public_reward'), ('lines', 'secret_reward'),
+])
+def test_wudang_missing_field(source, section, field):
+    path = source / 'wudang.json'
+    story = json.loads(path.read_text(encoding='utf8'))
+    del story[section][field]
+    path.write_text(json.dumps(story), encoding='utf8')
+    with pytest.raises(ValueError, match=field):
+        validate(source)
+
+
+@pytest.mark.parametrize('first,second', [
+    ('rescue', 'ledger'), ('hidden', 'guarantor'), ('quiet', 'rung'), ('rung', 'unknown'),
+    ('held', 'chased'), ('publish', 'conceal'), ('stay', 'leave'), ('truth', 'copy'),
+])
+def test_wudang_branch_echoes_must_differ(source, first, second):
+    path = source / 'wudang.json'
+    story = json.loads(path.read_text(encoding='utf8'))
+    story['lines'][second][1] = story['lines'][first][1]
+    path.write_text(json.dumps(story), encoding='utf8')
+    with pytest.raises(ValueError, match='repeated response'):
+        validate(source)
 
 
 def test_prologue_scope():

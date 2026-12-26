@@ -3,9 +3,11 @@ extends PanelContainer
 signal chosen(index: int)
 const Scroll := preload("res://ui/scroll.gd")
 const Ink := preload("res://ui/ink.gd")
-const TITLES := ["踏入青溪镇","读取存档","守渡 · 持碗入席","截账 · 持印入厨","章节选读","返回"]
+const TITLES := ["踏入青溪镇","读取存档","守渡 · 持碗入席","截账 · 持印入厨","章节选读","返回",
+	"救人 · 后山入门","截账 · 上山查灯"]
 const START := [0,1,4]
-const CHAPTERS := [2,3,5]
+const CHAPTERS := [2,3,6,7,5]
+const CHAPTER_Y := [372,451,584,663,765]
 var _chapters := false
 const CAST := preload("res://world/travellers.png")
 const GARDEN := preload("res://world/garden.png")
@@ -60,7 +62,8 @@ func _menu(chapters: bool) -> void:
 	for i in _buttons.size():
 		_buttons[i].visible = i in ids
 		if i in ids:
-			_buttons[i].position.y = 443+ids.find(i)*104
+			_buttons[i].position.y = CHAPTER_Y[ids.find(i)] if chapters else 443+ids.find(i)*104
+			_buttons[i].size.y = 72 if chapters else 82
 	_focus(ids[0])
 	_stage.queue_redraw()
 
@@ -90,10 +93,12 @@ func _paper() -> void:
 	c.draw_rect(seal.grow(-4),Scroll.CREAM,false,2)
 	for i in 3:
 		Ink.write(c,Vector2(1040,186+40*i),"群侠纪"[i],34,Scroll.CREAM,54)
-	Ink.write(c,Vector2(510,361),"一 纸 讣 帖    一 舟 两 岸",28,Scroll.UMBER,480)
 	if _chapters:
-		Ink.write(c,Vector2(521,416),"第 一 章    ·    活 人 的 丧 席",27,Scroll.SEAL,446)
-		Ink.write(c,Vector2(448,814),"从预设经历入席，已还枪送药，留有一点修为",23,Scroll.UMBER,594)
+		Ink.write(c,Vector2(523,355),"第 一 章    ·    活 人 的 丧 席",27,Scroll.SEAL,446)
+		Ink.write(c,Vector2(523,566),"第 二 章    ·    不 许 鸣 的 钟",27,Scroll.SEAL,446)
+		Ink.write(c,Vector2(448,905),"选读从预设经历开始。要接着上回走，请读取存档。",22,Scroll.UMBER,594,true)
+	else:
+		Ink.write(c,Vector2(510,361),"一 纸 讣 帖    一 舟 两 岸",28,Scroll.UMBER,480)
 	Ink.rule(c,Vector2(470,962),556,Scroll.UMBER)
 	Ink.write(c,Vector2(463,1011),"WASD 行走     E 交谈     J 纪事     M 配乐     F11 全屏",22,Scroll.UMBER,580,true)
 
@@ -260,13 +265,14 @@ func _walker(c: Node2D, id: String, at: Vector2, index: int) -> void:
 
 func _action(b: Button, i: int) -> void:
 	var on := i == _selected
+	var y := b.size.y * 0.5
 	if on:
-		Ink.wash(b,Rect2(0,0,446,82),Scroll.SEAL)
-		Ink.diamond(b,Vector2(39,41),8,Scroll.CREAM,Ink.GOLD)
-		Ink.diamond(b,Vector2(406,41),8,Scroll.CREAM,Ink.GOLD)
+		Ink.wash(b,Rect2(Vector2.ZERO,b.size),Scroll.SEAL)
+		Ink.diamond(b,Vector2(39,y),8,Scroll.CREAM,Ink.GOLD)
+		Ink.diamond(b,Vector2(406,y),8,Scroll.CREAM,Ink.GOLD)
 	else:
-		Ink.rule(b,Vector2(82,78),285,Scroll.RULE)
-	Ink.write(b,Vector2(0,54),TITLES[i],34 if i in [2,3] else 40,Scroll.CREAM if on else Scroll.INK,446)
+		Ink.rule(b,Vector2(82,b.size.y-4),285,Scroll.RULE)
+	Ink.write(b,Vector2(0,y+13),TITLES[i],34 if _chapters else 40,Scroll.CREAM if on else Scroll.INK,446)
 
 
 func _focus(i: int) -> void:

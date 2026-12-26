@@ -1,6 +1,8 @@
 # 技术架构与语言选型
 
-**试玩版 0.3.7 · 序章与第一章 M01 浓缩版**　Windows 10 / 11 x86_64 为目标平台。macOS arm64 导出预设用于本机联调。运行和构建命令见[项目首页](../README.md)。
+[第二章《不许鸣的钟》已开放](16_武当山与守钟.md)。三汊驿结案后由舆图进入武当山，也可从章节选读直入。
+
+**试玩版 0.4.0 · 序章至第二章 M02 武当试玩段**　Windows 10 / 11 x86_64 为目标平台。macOS arm64 导出预设用于本机联调。运行和构建命令见[项目首页](../README.md)。
 
 ## 一、用什么语言
 
@@ -43,7 +45,7 @@ wei-game-1/
 3. Godot 从 `res://generated/data/` 读取运行内容。导出预设显式包含匹配的 `*.json`，在脱离源码目录的干净环境核对关卡、中文字体和全部 ID。[项目路径](https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html) · [导出与资源过滤](https://docs.godotengine.org/en/stable/tutorials/export/exporting_projects.html)
 4. Windows 交付物为同目录下的 `JianghuQunxia.exe`、`JianghuQunxia.pck`、预设需要的运行库和说明文件，整体压缩分发。[Windows 导出与架构](https://docs.godotengine.org/zh-cn/stable/tutorials/export/exporting_for_windows.html)
 
-九张内容表由 [DataLoader](../game/core/data_loader.gd) 一次读入。`index.json` 的 `schema_version` 为 1，索引的 `tables` 列出内容路径。索引版本和存档版本独立。缺表、空表或索引无效时回退到内置的基础数据。该回退只服务于早期流程，不能作为第一章验收环境。
+十张内容表由 [DataLoader](../game/core/data_loader.gd) 一次读入。`index.json` 的 `schema_version` 为 1，索引的 `tables` 列出内容路径。索引版本和存档版本独立。缺表、空表或索引无效时回退到内置的基础数据。该回退只服务于早期流程，不能作为第一章验收环境。
 
 | 表 | 用途 |
 | --- | --- |
@@ -117,12 +119,13 @@ Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://
 
 固定频率走查与帧时测量分开。用 `godot --path game --resolution 2560x1440 --disable-vsync --script "$PWD/tests/chapter_journey.gd" -- --frame-times` 记录新档到结案的真实帧间隔。保持窗口前台，可再加 `--ledger`。按地图拆段，切场首帧计入到达段。固定路径对照用包内 `-- --perf-probe`。均不等同于 GPU 独占耗时或 Windows 实测。
 
-### 存档 v4
+### 存档 v5
 
 - 默认路径为 `user://saves/`。显式加 `-- --demo-test` 使用独立测试目录 `user://demo_test_010/`。临时测试工程另设随机项目名。
 - 选船前写 `auto_pre_ferry`，选择脱围战术前的进度写 `auto_workshop`。手动档为 `slot_1`、`slot_2`，F5 与 F9 都针对前者。读战前档可重选，场内重试保留战术。
 - 快照记录姓名、地图、序章进度、同伴、好感、物品、修为、经脉、已学武学、两个招式位、三件装备位置及 `chapter`。先写临时文件并回读解析，再备份原文件并重命名。读入时先校验完整快照，遇到更高版本拒绝读入及覆盖。
 - v1 先补切磋、请教和赠礼标记以及符合进度的礼物。v2 迁至 v3 时统一姓名，保留已学招式，初始化招式位、装备位和空章节。按原完成记录补物品，经过驿站者补归帆。迁移在内存中进行，下次保存才写新格式。
+- v4 迁到 v5 时增加武当案卷。没有上过武当的旧档保持空卷。
 - v3 迁到 v4 时按已过战次补空的 `victory_notes`，不倒推命中。读取早期 v4 时允许缺少 `road_memories`，用空表补齐。关卡、见闻与已学武学互相校验，拒绝超前结果。地图途中路线、木人状态和计时不落盘。
 - 听钟岭确认结局并返回官道时写 `auto_road`，不占用两份战前档或手动槽位。重访不再写入。读取后在舆图继续，存档列表标明留渡或开路。
 
@@ -130,7 +133,7 @@ Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://
 
 | 阶段 | 必须能复现的结果 | 记录者 |
 | --- | --- | --- |
-| 工程与打包 | 主菜单启动，导出模板与编辑器版本匹配，九表和场景可从导出包读取 | Codex |
+| 工程与打包 | 主菜单启动，导出模板与编辑器版本匹配，十表和场景可从导出包读取 | Codex |
 | 规则自测 | 数据校验和故障样例通过，战斗与存档可无界面测试 | Codex |
 | 本机联调 | 两条路线都能进战、回镇、进驿、脱围、退出和读档。重试不会重复结算 | Codex 记录逻辑与画面，AA 可在本机协助复核 |
 | Windows 实测 | 在没有源码、引擎和 Python 的环境解压运行，分别记录 Windows 10、11 的结果 | 小C 待命，节点到达时由用户转交测试单 |
@@ -168,3 +171,10 @@ Codex 主导集成，AA 仅在本机协助及独立复核。主场景为 `res://
 godot --path game --resolution 2560x1440 --disable-vsync --max-fps 120 --script "$PWD/tests/road_walk.gd" -- --frame-times
 godot --path game --resolution 2560x1440 --disable-vsync --max-fps 120 --script "$PWD/tests/chapter_journey.gd" -- --frame-times --ledger
 ```
+
+
+## 0.4.0 武当与旧档
+
+新增第十张表 `wudang.json`。WudangCase 保存已发生的证据、灯、支线和判决。第五版存档从第四版补空案卷，第三版先还原两笔胜场再升级。战斗不存中间棋局，入楼前另存 auto_tower。复练不覆盖该档。WudangBattle 管理七列四行的回合战，WudangHit 复用 CombatMath 方位和削架。手动、自动、预判共用同一算法。演出结束后归还输入。
+
+舆图按路段更新路径，山路与地形单独缓存，地图打开时隐藏并暂停原场景。人物图层一次生成后复用。实机帧时使用导出包的 --frame-times 路线，固定步长截图不列入帧率。

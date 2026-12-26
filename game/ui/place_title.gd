@@ -73,7 +73,7 @@ func clear() -> void:
 
 
 func visit(scene: Node, map: String, delta: float, covered: bool) -> void:
-	if not is_instance_valid(scene) or map not in ["qixi_town","qixi_bamboo","posthouse"]:
+	if not is_instance_valid(scene) or map not in ["qixi_town","qixi_bamboo","posthouse","wudang"]:
 		if _scene_id:
 			clear()
 		return
@@ -91,6 +91,8 @@ func visit(scene: Node, map: String, delta: float, covered: bool) -> void:
 			desired = "雁回渡"
 		"posthouse":
 			desired = "三汊驿" if scene._scene == "驿馆" else scene._scene
+		"wudang":
+			desired = preload("res://ui/quest_guide.gd").wudang_place()
 	if desired != _last_place:
 		_away += delta
 	if desired != _current:

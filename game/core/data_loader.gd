@@ -1,9 +1,16 @@
 extends Node
 
-## 数据加载器：优先读取 res://generated/data/index.json（由 Codex T1-02/T1-03 生成），
-## 若尚不存在，则回退到内置的《雁回渡》Slice 1a/1b 完整默认数据包，确保原型开箱可跑。
+## 十张表整批加载。缺表或损坏时回退到内置序章，未加载的章节不可进入。
 
 const GENERATED_INDEX_PATH: String = "res://generated/data/index.json"
+const WUDANG_LINES := [
+	"rescue", "ledger", "hidden", "guarantor", "quiet", "rung", "unknown",
+	"accuse", "gu", "empty", "rope", "oil", "sleeve", "lights", "reveal",
+	"raid", "held", "chased", "dilemma", "publish", "conceal", "seal",
+	"teach", "hook", "stay", "leave", "noodle", "scholar", "truth", "copy",
+	"cost", "escort_west", "escort_east", "oath", "public_reward", "secret_reward"
+]
+const WUDANG_STATS := ["waves", "hp", "posture", "limit", "power", "hero_hp", "hero_posture"]
 
 var data_source: String = "fallback_embedded"
 var martial_arts: Dictionary = {}
@@ -15,6 +22,7 @@ var maps: Dictionary = {}
 var items: Dictionary = {}
 var progression: Dictionary = {}
 var first_chapter: Dictionary = {}
+var wudang: Dictionary = {"lines": {}, "battle": {}}
 
 
 func _ready() -> void:
@@ -40,12 +48,14 @@ func _try_load_generated(index_path: String) -> bool:
 		return false
 	# 一次性替换，避免混用旧数据和本次导表结果。
 	var batch: Dictionary = {}
-	for key: String in ["martial_arts", "npcs", "dialogues", "quests", "maps", "items", "meridians", "progression", "first_chapter"]:
+	for key: String in ["martial_arts", "npcs", "dialogues", "quests", "maps", "items", "meridians", "progression", "first_chapter", "wudang"]:
 		if not tables.has(key):
 			return false
 		var raw: Variant = _load_json_file(_normalize_table_path(str(tables[key])))
 		if key == "meridians":
 			batch[key] = _coerce_dict_array(raw)
+		elif key == "wudang":
+			batch[key] = _coerce_wudang(raw)
 		else:
 			batch[key] = _coerce_id_dict(raw)
 		if batch[key].is_empty():
@@ -58,8 +68,37 @@ func _try_load_generated(index_path: String) -> bool:
 	items = batch.items
 	progression = batch.progression
 	first_chapter = batch.first_chapter
+	wudang = batch.wudang
 	meridians = batch.meridians
 	return true
+
+
+# JSON 数字读回为浮点。先排除残表和非法值，避免对白或战斗在进行中才出错。
+func _coerce_wudang(raw: Variant) -> Dictionary:
+	if not raw is Dictionary or not raw.get("lines") is Dictionary or not raw.get("battle") is Dictionary:
+		return {}
+	var lines: Dictionary = raw.lines
+	var battle: Dictionary = raw.battle
+	if raw.size() != 2 or lines.size() != WUDANG_LINES.size() or battle.size() != WUDANG_STATS.size():
+		return {}
+	for id: String in WUDANG_LINES:
+		var pair: Variant = lines.get(id)
+		if not pair is Array or pair.size() != 2:
+			return {}
+		for word: Variant in pair:
+			if not word is String or word.strip_edges().is_empty():
+				return {}
+		if pair[0].length() > 12 or pair[1].length() > 38:
+			return {}
+	for key: String in WUDANG_STATS:
+		var n: Variant = battle.get(key)
+		if typeof(n) not in [TYPE_INT, TYPE_FLOAT] or n < 1 or n > 9999 or n != floorf(n):
+			return {}
+		battle[key] = int(n)
+	# 后两拨各少一手，第一拨至少得有两手。
+	if battle.waves != 3 or battle.limit < 2 or battle.limit > 99:
+		return {}
+	return raw
 
 
 func get_ferry_route(choice: String) -> Dictionary:
@@ -144,6 +183,9 @@ func get_npc_name(npc_id: String, player_name: String = "沈清尘") -> String:
 
 
 func _init_fallback_data() -> void:
+	wudang = {"lines": {}, "battle": {}}
+	progression = {}
+	first_chapter = {}
 	quests = {}
 	maps = {}
 	items = {}

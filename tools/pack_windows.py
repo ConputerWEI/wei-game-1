@@ -1,4 +1,4 @@
-"""Export the playable prologue and first chapter and verify the release zip on the build host."""
+"""Export the playable chapters and verify the release zip on the build host."""
 from pathlib import Path
 import os
 import shutil
@@ -65,7 +65,7 @@ def run():
             if z.testzip() is not None:
                 raise ValueError("Corrupt ZIP")
         archive.replace(out / archive.name)
-        print(f"PASS x86_64 header, PCK scenes and 9 tables, host boot, ZIP: {out / archive.name}")
+        print(f"PASS x86_64 header, PCK scenes and 10 tables, host boot, ZIP: {out / archive.name}")
 
 
 if __name__ == "__main__":

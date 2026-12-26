@@ -1,33 +1,44 @@
 extends Control
-## 山河舆图。道路和人物都在原画上走，题签是保留给赶路玩家的三个直达入口。
+## 山河舆图。点地名可以直达，点建筑沿实景道路行走。
 signal return_requested
+signal wudang_requested()
 
 const Ink := preload("res://ui/ink.gd")
 const Scroll := preload("res://ui/scroll.gd")
 const Road := preload("res://world/road_walk.gd")
+const Street := preload("res://world/qixi_street.gd")
 const SCENERY := preload("res://world/riverlands.png")
 const DESIGN := Vector2(1920,1080)
-enum Site { TOWN, FERRY, POST, REED, WICK, BELL }
-const ORIGINS := ["qixi_town","qixi_bamboo","posthouse"]
+enum Site { TOWN, FERRY, POST, REED, WICK, BELL, WUDANG }
+const ORIGINS := {"qixi_town":Site.TOWN,"qixi_bamboo":Site.FERRY,"posthouse":Site.POST,"wudang":Site.WUDANG}
 const EVENTS := ["reed","wick","bell"]
-const LABELS := ["青溪镇","雁回渡","三汊驿","芦花汀","留灯祠","听钟岭"]
+const LABELS := ["青溪镇","雁回渡","三汊驿","芦花汀","留灯祠","听钟岭","武当山"]
 const SIGNS := [
 	Vector2(509,793),Vector2(1399,754),Vector2(1225,136),
-	Vector2(170,423),Vector2(828,350),Vector2(350,39)
+	Vector2(170,423),Vector2(828,350),Vector2(350,39),Vector2(743,40)
 ]
 # 点建筑走到门口，点城名则直达。只圈院墙或屋身，给道路留出落脚点。
 const LANDMARKS := [
 	Rect2(345,582,339,162),Rect2(1282,562,160,84),Rect2(1088,208,264,96),
-	Rect2(111,486,123,66),Rect2(788,389,86,80),Rect2(265,79,166,107)
+	Rect2(111,486,123,66),Rect2(788,389,86,80),Rect2(265,79,166,107),Rect2(689,77,112,105)
 ]
 const REACH := 54.0
 const GOLD := Color("#ffdb86")
+const DOT_GAP := 22.0
 
 var origin := ""
 var tracked := "main"
 var _terrain := Control.new()
 var _sheet := Control.new()
+var _waymarks := Control.new()
+var _dots := PackedVector2Array()
+var _first_dot := 0
+var _route_start := 0.0
+var _pass_open := false
+var _bridge_open := false
 var _travel := Control.new()
+var _traveller_feet := PackedVector2Array()
+var _order: Array[int] = []
 var _events := preload("res://world/road_events.gd").new()
 var _walk := Road.new()
 var _sites: Array[Button] = []
@@ -57,8 +68,7 @@ func _ready() -> void:
 	_terrain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_terrain.size = DESIGN
 	add_child(_terrain)
-	_terrain.draw.connect(func() -> void:
-		_terrain.draw_texture_rect(SCENERY,Rect2(Vector2.ZERO,DESIGN),false))
+	_terrain.draw.connect(_paint_terrain)
 	_sheet.size = DESIGN
 	add_child(_sheet)
 	_sheet.gui_input.connect(_point)
@@ -84,7 +94,14 @@ func unfold(from_map: String, track: String) -> void:
 	_back.text = "收起舆图   Esc" if origin != "" else "返回青溪镇   Esc"
 	_notice_time = 0.0
 	_notice = ""
-	_walk.reset(maxi(0,ORIGINS.find(origin)))
+	var unlocked := bool(GameState.chapter.get("finished",false))
+	var bridge: bool = unlocked and GameState.wudang.get("stage","") == "end" and GameState.wudang.get("verdict","") == "conceal"
+	if unlocked != _pass_open or bridge != _bridge_open:
+		_pass_open = unlocked
+		_bridge_open = bridge
+		_terrain.queue_redraw()
+	_walk.reset(ORIGINS.get(origin,Site.TOWN),_pass_open,_bridge_open)
+	_waymarks.hide()
 	set_input_locked(false)
 	refresh_from_state()
 	show()
@@ -139,15 +156,20 @@ func _return_town() -> void:
 
 
 func _visit(id: int) -> void:
-	if _blocked() or _sites[id].disabled:
+	if _blocked() or not _signs[id].visible or _signs[id].disabled:
 		return
-	if origin == ORIGINS[id]:
+	if ORIGINS.get(origin,-1) == id:
 		_fold()
 		return
 	match id:
 		Site.TOWN: _return_town()
 		Site.FERRY: EventBus.scene_change_requested.emit("qixi_bamboo","entry")
 		Site.POST: GameState.enter_posthouse()
+		Site.WUDANG: wudang_requested.emit()
+
+
+func _destination(id: int) -> bool:
+	return id < Site.REED or id == Site.WUDANG
 
 
 func _reason(id: int) -> String:
@@ -170,10 +192,11 @@ func _interact(id: int) -> void:
 	var reason := _reason(id)
 	if not reason.is_empty():
 		_hint(reason)
-	elif id < Site.REED:
+	elif _destination(id):
 		_visit(id)
 	else:
 		_walk.cancel()
+		_waymarks.hide()
 		_notice_time = 0.0
 		_notice = ""
 		_travel.queue_redraw()
@@ -195,20 +218,21 @@ func _point(event: InputEvent) -> void:
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		_walk.cancel()
+		_waymarks.hide()
 		_travel.queue_redraw()
 	elif event.button_index == MOUSE_BUTTON_LEFT:
 		if _near >= 0 and _notice.is_empty() and _pointer.has_point(event.position):
 			_interact(_near)
 			return
 		for id: int in LANDMARKS.size():
-			if LANDMARKS[id].has_point(event.position/Road.SCALE):
+			if _signs[id].visible and LANDMARKS[id].has_point(event.position/Road.SCALE):
 				_head_for(id)
 				return
 		_path_to(event.position)
 
 
 func _locked_sign(event: InputEvent, id: int) -> void:
-	if _blocked() or not _sites[id].disabled or _ending_panel.visible:
+	if _blocked() or not _signs[id].disabled or _ending_panel.visible:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_hint(LABELS[id]+"　"+_reason(id))
@@ -220,6 +244,7 @@ func _path_to(point: Vector2) -> void:
 		return
 	_notice = ""
 	_notice_time = 0.0
+	_mark_route()
 	_travel.queue_redraw()
 
 
@@ -255,7 +280,7 @@ func _paint_insight() -> void:
 
 func _arrived() -> int:
 	for i: int in LABELS.size():
-		if _walk.feet.distance_to(Road.stop(i)) <= REACH:
+		if _signs[i].visible and _walk.feet.distance_squared_to(Road.stop(i)) <= REACH*REACH:
 			return i
 	return -1
 
@@ -274,7 +299,10 @@ func _process(delta: float) -> void:
 			_notice = ""
 			_travel.queue_redraw()
 	var axis := Input.get_vector("move_left","move_right","move_up","move_down")
-	if _walk.advance(axis,delta):
+	var moved := _walk.advance(axis,delta)
+	if _waymarks.visible:
+		_trim_route()
+	if moved:
 		_near = _arrived()
 		_travel.queue_redraw()
 
@@ -303,10 +331,15 @@ func _itinerary() -> String:
 		"reported":
 			_suggested = Site.POST
 			if GameState.chapter.get("finished",false):
-				if not GameState.road_memories.has("bell"):
-					_suggested = Site.BELL
-					return "三汊驿已结案，去西北的听钟岭查探"
-				return "第一章已完，可回三汊驿了却余事"
+				if GameState.wudang.get("stage","") != "end":
+					_suggested = Site.WUDANG
+					if not GameState.wudang.is_empty():
+						return "回武当山，继续查访"
+					return "过三汊驿石桥，向西北上武当山" if GameState.road_memories.has("bell") else "上武当山，或先去西北听钟岭查探"
+				_suggested = Site.BELL
+				if _bridge_open:
+					return "顾守拙的灯一高一低，沿后山栈桥往西直抵听钟岭"
+				return "顾守拙留下守门，后山已封，武当往听钟岭须绕官道"
 			return "到三汊驿换马" if GameState.chapter.is_empty() else "重返三汊驿，继续调查"
 	return "回青溪镇继续查访"
 
@@ -315,15 +348,17 @@ func refresh_from_state() -> void:
 	_sites[Site.TOWN].text = "青溪镇"
 	_btn_bamboo.text = "青溪竹林 · 雁回渡"
 	_sites[Site.POST].text = "第一章 · 三汊驿" if GameState.chapter.is_empty() else "回到三汊驿"
+	_signs[Site.WUDANG].visible = _pass_open
+	_signs[Site.WUDANG].text = "第二章 · 武当山" if GameState.wudang.is_empty() else "回到武当山"
 	_btn_departure.disabled = not GameState.flags.get("departure_unlocked",false)
 	_btn_departure.visible = not _btn_departure.disabled and not _ending_panel.visible
 	_reload.visible = GameState.chapter.is_empty()
 	for i: int in _signs.size():
 		var b := _signs[i]
 		var reason := _reason(i)
-		b.disabled = i < Site.REED and not reason.is_empty()
+		b.disabled = _destination(i) and not reason.is_empty()
 		b.mouse_default_cursor_shape = Control.CURSOR_ARROW if b.disabled else Control.CURSOR_POINTING_HAND
-		b.tooltip_text = reason if not reason.is_empty() else ("直接前往" if i < Site.REED else "沿山路走近，按 E 查访")
+		b.tooltip_text = reason if not reason.is_empty() else ("直接前往" if _destination(i) else "沿山路走近，按 E 查访")
 		b.queue_redraw()
 	_goal.text = _itinerary()
 	_near = _arrived()
@@ -336,18 +371,26 @@ func _build_ui() -> void:
 		var b := Button.new()
 		Ink.bare(b)
 		b.text = LABELS[i]
-		b.size = Vector2([194,348,308,163,163,163][i],64 if i < Site.REED else 52)
+		b.size = Vector2([194,348,308,163,163,163,308][i],64 if _destination(i) else 52)
 		b.position = (SIGNS[i]*Road.SCALE-b.size*0.5).round()
-		if i < Site.REED:
+		if _destination(i):
 			b.pressed.connect(_visit.bind(i))
 			b.gui_input.connect(_locked_sign.bind(i))
-			_sites.append(b)
+			if i < Site.REED:
+				_sites.append(b)
+			else:
+				b.hide()
 		else:
 			b.pressed.connect(_head_for.bind(i))
 		b.draw.connect(_paint_sign.bind(b,i))
 		_signs.append(b)
 		_sheet.add_child(b)
 	_btn_bamboo = _sites[Site.FERRY]
+	_waymarks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_waymarks.size = DESIGN
+	_waymarks.hide()
+	_sheet.add_child(_waymarks)
+	_waymarks.draw.connect(_paint_route)
 	_travel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_travel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_travel.size = DESIGN
@@ -384,6 +427,77 @@ func _action(text: String, at: Vector2, width: float, fn: Callable) -> Button:
 	return b
 
 
+func _paint_terrain() -> void:
+	_terrain.draw_texture_rect(SCENERY,Rect2(Vector2.ZERO,DESIGN),false)
+	if not _pass_open:
+		return
+	# 桥头到山脚间的一段田埂，往上衔接原画石阶。
+	var path := PackedVector2Array([Road.stop(Road.ASCENT[0])])
+	for i: int in range(1,10):
+		path.append(Road.ASCENT[i]*Road.SCALE)
+	_terrain.draw_polyline(path,Color("#a36c3c99"),16,true)
+	_terrain.draw_polyline(path,Color("#ffd696de"),11,true)
+	# 固定散点，石屑按明暗各画一批。和地形一同缓存，队伍走动时不重排。
+	var light := PackedVector2Array()
+	var shade := PackedVector2Array()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 748186
+	for i: int in range(1,path.size()):
+		var steps := ceili(path[i-1].distance_to(path[i])/6.0)
+		for step: int in steps:
+			var p := path[i-1].lerp(path[i],float(step)/steps).round()
+			p += Vector2(-2,rng.randi_range(-7,6))
+			var end := p+Vector2(rng.randi_range(2,7),0)
+			light.append(p)
+			light.append(end)
+			shade.append(p+Vector2(1,2))
+			shade.append(end+Vector2(1,2))
+	_terrain.draw_multiline(shade,Color("#97663288"),2)
+	_terrain.draw_multiline(light,Color("#fff3beb0"),2)
+	if _bridge_open:
+		_paint_bridge()
+	var gate := Rect2(Vector2(689,77)*Road.SCALE,Vector2(112,108)*Road.SCALE)
+	_terrain.draw_texture_rect_region(Street.GARDEN,gate,Street.GARDEN_RECTS[Street.GATE])
+
+
+func _paint_bridge() -> void:
+	# 贴合两岸山崖，桥面略微下垂。行人踩在木板中线，灯挑在远侧。
+	var deck := PackedVector2Array([Road.stop(Site.WUDANG)])
+	for i: int in range(1,Road.LANTERN_BRIDGE.size()-1):
+		deck.append(Road.LANTERN_BRIDGE[i]*Road.SCALE)
+	deck.append(Road.stop(Site.BELL))
+	var planks := PackedVector2Array()
+	var rail := PackedVector2Array()
+	for i: int in deck.size():
+		rail.append(deck[i]+Vector2(0,-17))
+		if i == 0:
+			continue
+		var count := ceili(deck[i].distance_to(deck[i-1])/8.0)
+		for j: int in count:
+			var p := deck[i-1].lerp(deck[i],(j+0.5)/count)
+			planks.append(p+Vector2(-2,-7))
+			planks.append(p+Vector2(2,7))
+	var wood := Color("#442619")
+	_terrain.draw_polyline(deck,wood,19)
+	_terrain.draw_multiline(planks,Color("#da9a58"),6)
+	_terrain.draw_polyline(rail,wood,3)
+	for i: int in range(1,deck.size()-1,2):
+		var p := rail[i].round()
+		_terrain.draw_rect(Rect2(p-Vector2(3,5),Vector2(6,16)),wood)
+		# 顾守拙的暗号，一高一低两盏灯。
+		if i != 3 and i != 7:
+			continue
+		var top := p-Vector2(0,51 if i == 3 else 25)
+		_terrain.draw_line(p,top,wood,6)
+		_terrain.draw_rect(Rect2(top-Vector2(5,1),Vector2(18,4)),wood)
+		var lamp := top+Vector2(10,11)
+		_terrain.draw_circle(lamp,21,Color("#ffb3343d"))
+		_terrain.draw_rect(Rect2(lamp-Vector2(8,9),Vector2(16,18)),wood)
+		_terrain.draw_rect(Rect2(lamp-Vector2(7,7),Vector2(14,14)),Ink.CINNABAR)
+		_terrain.draw_rect(Rect2(lamp-Vector2(4,6),Vector2(8,12)),Color("#fff398"))
+		_terrain.draw_rect(Rect2(lamp+Vector2(-1,9),Vector2(3,5)),GOLD)
+
+
 func _paint() -> void:
 	if _ending_panel.visible:
 		return
@@ -400,7 +514,7 @@ func _paint() -> void:
 
 
 func _paint_sign(b: Button, id: int) -> void:
-	var large := id < Site.REED
+	var large := _destination(id)
 	var sealed := not _reason(id).is_empty()
 	var seen := not large and GameState.road_memories.has(EVENTS[id-Site.REED])
 	var lit := not sealed and (b.is_hovered() or _suggested == id)
@@ -434,27 +548,65 @@ func _paint_sign(b: Button, id: int) -> void:
 	Ink.write(b,Vector2(pin.x+14,center+pt*0.35),b.text,pt,Ink.SILK,b.size.x-pin.x-24,false,2)
 
 
+func _mark_route() -> void:
+	# 路标落在地面，按选路时的全程只排一次。走过一个路标才重绘。
+	_dots.clear()
+	_first_dot = 0
+	_route_start = _walk.distance
+	if _walk.route.is_empty():
+		_waymarks.hide()
+		return
+	var at := _walk.feet
+	var gap := DOT_GAP*0.5
+	for end: Vector2 in _walk.route:
+		while at.distance_to(end) >= gap:
+			at = at.move_toward(end,gap)
+			_dots.append(at)
+			gap = DOT_GAP
+		gap -= at.distance_to(end)
+		at = end
+	_waymarks.show()
+	_waymarks.queue_redraw()
+
+
+func _trim_route() -> void:
+	if _walk.route.is_empty():
+		_waymarks.hide()
+		return
+	var first := floori((_walk.distance-_route_start)/DOT_GAP+0.5)
+	if first != _first_dot:
+		_first_dot = first
+		_waymarks.queue_redraw()
+
+
+func _paint_route() -> void:
+	if _walk.route.is_empty():
+		return
+	for i: int in range(_first_dot,_dots.size()):
+		_waymarks.draw_circle(_dots[i],5,Color("#402416bd"))
+		_waymarks.draw_circle(_dots[i],3,GOLD)
+	var at: Vector2 = _walk.route[-1]
+	Ink.diamond(_waymarks,at,12,Ink.CINNABAR,Ink.SILK,2)
+	Ink.diamond(_waymarks,at,4,GOLD,GOLD)
+
+
+func _by_depth(a: int, b: int) -> bool:
+	return a < b if _traveller_feet[a].y == _traveller_feet[b].y else _traveller_feet[a].y < _traveller_feet[b].y
+
+
 func _paint_travel() -> void:
 	var c := _travel
-	if not _walk.route.is_empty():
-		var at := _walk.feet
-		var gap := 11.0
-		for end: Vector2 in _walk.route:
-			while at.distance_to(end) >= gap:
-				at = at.move_toward(end,gap)
-				c.draw_circle(at,5,Color("#402416bd"))
-				c.draw_circle(at,3,GOLD)
-				gap = 22.0
-			gap -= at.distance_to(end)
-			at = end
-		Ink.diamond(c,at,12,Ink.CINNABAR,Ink.SILK,2)
-		Ink.diamond(c,at,4,GOLD,GOLD)
 	var front := _walk.feet.round()
-	var order: Array[int] = []
+	if _order.size() != GameState.party.size():
+		_order.clear()
+		_traveller_feet.resize(GameState.party.size())
+		for i: int in GameState.party.size():
+			_order.append(i)
 	for i: int in GameState.party.size():
-		order.append(i)
-	order.sort_custom(func(a: int,b: int) -> bool: return _walk.follower(a).y < _walk.follower(b).y)
-	for i: int in order:
+		_traveller_feet[i] = _walk.follower(i)
+	if _order.size() > 1:
+		_order.sort_custom(_by_depth)
+	for i: int in _order:
 		_traveller(i)
 	# 领队上方的金色路引，随脚点移动，不遮住脸。
 	var tip := front-Vector2(0,98)
@@ -467,12 +619,12 @@ func _paint_travel() -> void:
 	if line.is_empty() and _near >= 0 and not _walk.moving and _walk.route.is_empty():
 		line = _reason(_near)
 		if line.is_empty():
-			line = "E  "+("进入" if _near < Site.REED else "查访")+LABELS[_near]
+			line = "E  "+("进入" if _destination(_near) else "查访")+LABELS[_near]
 	if not line.is_empty():
 		var width := WuxiaTheme.create_cjk_font().get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,25).x+42
 		var ground := front.y
-		for i: int in order:
-			ground = maxf(ground,_walk.follower(i).y)
+		for i: int in _order:
+			ground = maxf(ground,_traveller_feet[i].y)
 		_pointer = Rect2(clampf(front.x-width*0.5,9,DESIGN.x-width-9),ground+17,width,47)
 		var p := _pointer.position
 		c.draw_rect(_pointer,Color("#1e1b13ee"))
@@ -482,7 +634,7 @@ func _paint_travel() -> void:
 
 
 func _traveller(index: int) -> void:
-	var at := _walk.follower(index).round()
+	var at := _traveller_feet[index].round()
 	var heading := _walk.bearing
 	if index > 0:
 		heading = at.direction_to(_walk.follower(index-0.3))
@@ -546,6 +698,7 @@ func _show_ending() -> void:
 	if _blocked() or _btn_departure.disabled:
 		return
 	_walk.cancel()
+	_waymarks.hide()
 	_ending_panel.visible = true
 	_goal.hide()
 	_back.hide()

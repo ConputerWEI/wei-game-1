@@ -31,7 +31,7 @@ func _measure() -> void:
 	if main._intro.visible:
 		part = "night_opening"
 	elif gs.in_combat():
-		part = "cart" if part == "posthouse" else "ferry"
+		part = "tower" if part == "wudang" else ("cart" if part == "posthouse" else "ferry")
 	elif part == "qixi_town" and gs.quest_stage == "battle_won":
 		part = "return"
 	if _part != part:
@@ -154,7 +154,12 @@ func _tap(code: Key) -> void:
 func _click(button: Button, label: String) -> bool:
 	if not _check(button != null and button.is_visible_in_tree() and not button.disabled,"button "+label):
 		return false
-	var point := button.get_global_transform_with_canvas() * (button.size*0.5)
+	_pointer(button,button.size*0.5)
+	return true
+
+
+func _pointer(control: Control, at: Vector2) -> void:
+	var point := control.get_global_transform_with_canvas()*at
 	for down: bool in [true,false]:
 		var event := InputEventMouseButton.new()
 		event.position = point
@@ -163,7 +168,6 @@ func _click(button: Button, label: String) -> bool:
 		event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
 		event.pressed = down
 		root.push_input(event,true)
-	return true
 
 
 func _button(panel: Node, text: String) -> bool:
@@ -518,3 +522,88 @@ func _play() -> void:
 	if not (await _street()) or not (await _ferry()) or not (await _report()) or not (await _chapter()):
 		return
 	await _proof()
+	if failure.is_empty() and "--through" in OS.get_cmdline_user_args():
+		await _mountain()
+
+
+func _read_lines(stage: Control) -> void:
+	for i in 10:
+		if stage.line == "":
+			return
+		_tap(KEY_E)
+		await _frames(3)
+	_check(false,"stuck in Wudang dialogue")
+
+
+func _visit(stage: Control, point: String) -> bool:
+	_pointer(stage._scene,stage.POINTS[point]-Vector2(0,72))
+	await _frames(3)
+	return await _wait(func() -> bool: return stage.pending == "",480,"mountain "+point)
+
+
+# 不复制任务数据。沿用真实通关档的背包、落款、配招及渡口与护车两笔战绩。
+func _mountain() -> void:
+	var before: Dictionary = gs.serialize_state()
+	gs.auto_read = false
+	_tap(KEY_G)
+	await _frames(4)
+	if not _check(gs.current_map == "world_map_mini","open map at posthouse") or not _button(main._atlas,"武当山"):
+		return
+	await _frames(5)
+	if not _check(gs.current_map == "wudang","cross the pass"):
+		return
+	var stage: Control = main._current_scene
+	if not _check(stage.line == route and gs.equipped_arts == before.equipped_arts and gs.serialize_state().victory_notes == before.victory_notes,"incoming route and arts"):
+		return
+	_tap(KEY_E)
+	await _frames(3)
+	_check(stage.line == before.chapter.identity,"incoming signature")
+	await _read_lines(stage)
+	for id: String in ["sleeve","oil","rope"]:
+		if not await _visit(stage,id):
+			return
+		if not _check(stage.line == id,"question "+id):
+			return
+		await _read_lines(stage)
+	_tap(KEY_2)
+	_tap(KEY_5)
+	await _frames(4)
+	if not _check(stage.line == "reveal","river seen"):
+		return
+	await _read_lines(stage)
+	if not (await _visit(stage,"tower")) or not _check(stage.board != null,"enter battle from actual first chapter"):
+		return
+	for i in 2:
+		var attack: Dictionary = stage.board.model.arts[i+1]
+		_check(attack.id == before.equipped_arts[i] and attack.rank == gs.study_rank(attack.id),"transfer learned ranks")
+	_tap(KEY_R)
+	if not await _wait(func() -> bool: return stage.board.model.result != "" and stage.board.duration == 0,1800,"tower"):
+		return
+	if not _check(stage.board.model.result in ["held","chased"],"defend with actual loadout"):
+		return
+	_tap(KEY_E)
+	await _frames(4)
+	await _read_lines(stage)
+	if not _check(stage.decision == "decide","choose verdict"):
+		return
+	var secret := route == "ledger"
+	_tap(KEY_2 if secret else KEY_1)
+	await _frames(4)
+	await _read_lines(stage)
+	for key: String in (["return_sword"] if secret else ["east","west"]):
+		if not await _visit(stage,key):
+			return
+		await _read_lines(stage)
+	_tap(KEY_F5)
+	await _frames(3)
+	_tap(KEY_F9)
+	await _frames(5)
+	if not _check(gs.current_map == "wudang" and gs.wudang.stage == "end" and gs.chapter == before.chapter
+			and gs.wudang.verdict == ("conceal" if secret else "publish") and "skill_banxiangzhong" in gs.learned_skills,
+			"second ending after reload"):
+		return
+	_tap(KEY_G)
+	await _frames(5)
+	_check(main._atlas._bridge_open == secret,"post-verdict bridge")
+	await _shot("22_bridge")
+	print("JOURNEY_THROUGH route=",route," verdict=",gs.wudang.verdict," notes=",gs.serialize_state().victory_notes)

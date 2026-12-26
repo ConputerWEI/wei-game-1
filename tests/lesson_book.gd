@@ -40,6 +40,17 @@ func _tap(code: Key) -> void:
 		Input.flush_buffered_events()
 
 
+func _click(point: Vector2) -> void:
+	for down: bool in [true, false]:
+		var mouse := InputEventMouseButton.new()
+		mouse.position = point
+		mouse.global_position = point
+		mouse.button_index = MOUSE_BUTTON_LEFT
+		mouse.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		mouse.pressed = down
+		root.push_input(mouse,true)
+
+
 func _press(button: Button) -> bool:
 	if not _check(button != null and button.is_visible_in_tree() and not button.disabled, "button unavailable: "+str(button)):
 		return false
@@ -211,6 +222,44 @@ func _yard() -> void:
 	await _frames(95)
 
 
+func _help(b: Node, captain: Dictionary) -> void:
+	var clock: Dictionary = b._clock.snapshot(b._units)
+	var posture: int = captain.posture
+	var tab: Rect2 = b._btn_help.get_global_rect()
+	_check(not b._help.visible and b._btn_help.is_visible_in_tree()
+		and not tab.intersects(b._hud_stats.get_global_rect()), "guide starts folded beside preview")
+	_tap(KEY_F1)
+	if not _check(b._help.is_visible_in_tree(), "F1 opens the guide"):
+		return
+	_tap(KEY_R)
+	_tap(KEY_F)
+	_tap(KEY_TAB)
+	_tap(KEY_3)
+	await _frames(3)
+	_check(not b._auto_enabled and b._selected_skill == "guifan" and b._turn_moved
+		and b._clock.snapshot(b._units) == clock, "guide blocks commands and mode changes")
+	_check(not b._help.get_global_rect().intersects(b._skill_bar.get_global_rect()), "commands remain visible")
+	_shot("06b_help")
+	_tap(KEY_ESCAPE)
+	_check(not b._help.visible and not main._save_modal.visible, "Esc closes only the guide")
+	_click(tab.get_center())
+	if not _check(b._help.visible, "clicking the tab opens the guide"):
+		return
+	_click(b.camera.unproject_position(b._cell_to_world(captain.cell)))
+	_check(not b._help.visible and captain.posture == posture and b._clock.snapshot(b._units) == clock,
+		"dismissing over the captain does not attack")
+	_tap(KEY_R)
+	_tap(KEY_F1)
+	var delay: float = b._auto_delay
+	await _frames(36)
+	_check(b._auto_enabled and b._help.visible and b._auto_delay == delay and b._clock.snapshot(b._units) == clock,
+		"reading freezes autoplay and combat clock")
+	_tap(KEY_F1)
+	_tap(KEY_R)
+	_check(not b._help.visible and not b._auto_enabled and b._selected_skill == "guifan"
+		and b._turn_moved and captain.posture == posture, "F1 returns to the same action")
+
+
 func _battle() -> void:
 	if not _check(gs.in_combat() and gs.chapter.tactic == "whistle", "enter workshop battle"):
 		return
@@ -228,6 +277,7 @@ func _battle() -> void:
 	b._preview_cell(captain.cell)
 	await _frames(3)
 	_shot("06_battle")
+	await _help(b,captain)
 	b._on_grid_cell_clicked(captain.cell)
 	_check(captain.posture == previous - 24 - b._bonuses.posture and b._clock.active_unit_id == "ally", "2 applies Guifan")
 	_tap(KEY_F)
@@ -237,6 +287,11 @@ func _battle() -> void:
 	_check(b._selected_skill == "koumen", "3 selects Koumen")
 	b._on_grid_cell_clicked(captain.cell)
 	_check(captain.posture == previous - 30 - b._bonuses.posture and gs.last_study().is_empty(), "3 applies Koumen, no credit before win")
+	_tap(KEY_F1)
+	_check(b._help.visible, "guide reopens during battle")
+	b.start_ferry_battle(b._battle_route)
+	_check(not b._help.visible and not b._btn_help.button_pressed and b._effects.can_process(),
+		"retry clears the guide and resumes presentation")
 
 
 func _road_notes() -> void:

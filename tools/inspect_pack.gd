@@ -6,7 +6,7 @@ func _init() -> void:
 	if args.size() != 3 or not ProjectSettings.load_resource_pack(args[0]):
 		quit(1)
 		return
-	for scene: String in ["main", "qixi_town", "world_map_mini", "qixi_bamboo", "posthouse"]:
+	for scene: String in ["main", "qixi_town", "world_map_mini", "qixi_bamboo", "posthouse", "wudang"]:
 		if not FileAccess.file_exists("res://world/" + scene + ".tscn.remap"):
 			printerr("Missing packed scene: " + scene)
 			quit(1)
@@ -14,6 +14,9 @@ func _init() -> void:
 	for asset: String in ["world/travellers.png", "world/sang_he.png", "world/portraits.png", "world/posthouse_portraits.png", "world/reactions.png",
 			"world/blink.png", "world/shops.png", "world/garden.png", "world/stone.png",
 			"world/night_ferry.png", "world/riverlands.png", "world/river_props.png", "world/road_scenes.png",
+			"world/wudang_gate.png", "world/wudang_tower.png",
+			"audio/wudang32/wick.wav", "audio/wudang32/sleeve.wav", "audio/wudang32/pole.wav",
+			"audio/wudang32/judge.wav", "audio/wudang32/wings.wav",
 			"audio/prologue/river_splash.wav", "audio/prologue/night_rain.wav", "audio/prologue/bell.wav",
 			"audio/prologue/catch.wav", "audio/prologue/copper_tap.wav", "audio/prologue/oar_stroke.wav", "audio/prologue/sheathe.wav",
 			"world/bank.png", "world/inn_cast.png", "world/inn_rooms.png", "world/inn_street_props.png", "ui/landscape.png", "audio/qingxi.ogg", "audio/break.wav", "audio/hit.wav",
@@ -36,7 +39,7 @@ func _init() -> void:
 	if typeof(index) != TYPE_DICTIONARY or index.get("schema_version") != 1:
 		quit(1)
 		return
-	for table: String in ["items", "martial_arts", "meridians", "npcs", "maps", "dialogues", "quests", "progression", "first_chapter"]:
+	for table: String in ["items", "martial_arts", "meridians", "npcs", "maps", "dialogues", "quests", "progression", "first_chapter", "wudang"]:
 		var source: String = args[1].path_join(table + ".json")
 		var packed: String = index.get("tables", {}).get(table, "")
 		if not FileAccess.file_exists(packed) or not FileAccess.file_exists(source) or FileAccess.get_file_as_bytes(source) != FileAccess.get_file_as_bytes(packed):
