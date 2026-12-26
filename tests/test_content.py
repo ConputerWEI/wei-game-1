@@ -81,6 +81,8 @@ def test_runtime_copy(tmp_path, source):
     ('wudang', ('battle', 'limit'), 1),
     ('wudang', ('battle', 'hp'), True),
     ('wudang', ('battle', 'posture'), -1),
+    ('wudang', ('calls', 'last'), '长' * 13),
+    ('wudang', ('calls', 'second'), '   '),
     ('wudang', ('battle', 'power'), 0.5),
     ('wudang', ('battle', 'hero_hp'), '96'),
     ('wudang', ('battle', 'hero_posture'), 0),
@@ -138,7 +140,7 @@ def test_wudang_verdict_speakers_and_consequences():
 
 
 @pytest.mark.parametrize('section,field', [
-    ('lines', 'unknown'), ('battle', 'power'), ('lines', 'cost'), ('lines', 'oath'),
+    ('calls', 'chase'), ('lines', 'unknown'), ('battle', 'power'), ('lines', 'cost'), ('lines', 'oath'),
     ('lines', 'escort_west'), ('lines', 'escort_east'),
     ('lines', 'public_reward'), ('lines', 'secret_reward'),
 ])

@@ -43,6 +43,8 @@ var _spots: Array = []
 var _nearest := ""
 var _bad := 0.0
 var _read := 0.0
+var _prepare := 0
+const GUESTS := ["cook","scholar","pole","courier","gu_plain"]
 
 
 func _ready() -> void:
@@ -244,6 +246,10 @@ func _lamp(index: int) -> void:
 func _process(dt: float) -> void:
 	if locked or board:
 		return
+	# 在入门交谈时逐帧备好后续人物，避免上楼、搬家和追信当帧才合成图集。
+	if _prepare < GUESTS.size():
+		Cast.prepare(GUESTS[_prepare])
+		_prepare += 1
 	elapsed += dt
 	age += dt
 	_bad -= dt
@@ -286,6 +292,10 @@ func _answer(i: int) -> Rect2:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if locked or not event.is_pressed() or event.is_echo():
+		return
+	if board and board.aiming and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		board.handle(KEY_ESCAPE,false,Vector2.ZERO)
+		get_viewport().set_input_as_handled()
 		return
 	var click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT
 	if not click and not event is InputEventKey:
@@ -419,7 +429,13 @@ func _court() -> void:
 		var chef: Vector2 = POINTS.noodle + Vector2(-350*departure if leaving else 0,0)
 		Paint.actor(_scene,"elder" if guest else "cook",chef,t,leaving,"walk" if leaving and age>1.3 else ("block" if guest else "idle"))
 	var offset := 130*(1-beat) if line == "accuse" else 0.0
-	Paint.actor(_scene,"host",POINTS.oil+Vector2(offset,0),t,true,"walk" if offset > 0 else ("attack" if line == "accuse" else "idle"))
+	var host: Vector2 = POINTS.oil + Vector2(offset,0)
+	var standing: bool = line in ["public_reward","seal","teach","hook"] and s.verdict == "publish"
+	var cover := smoothstep(0.12,1.24,age) if line == "public_reward" else 1.0
+	if standing:
+		host = host.lerp(hero+Vector2(-133 if hero.x > 900 else 133,-69),cover)
+	var moving: bool = offset > 0 or (standing and cover < 1.0)
+	Paint.actor(_scene,"host",host,t,not standing or host.x < hero.x,"walk" if moving else ("attack" if line == "accuse" else "idle"))
 	if audience or line in ["dilemma","seal"]:
 		var travel := 278*(1-beat) if line == "empty" else (0.0 if line == "seal" else 278.0)
 		Paint.actor(_scene,"monk",Vector2(1221+travel,633),t,true,"walk" if line == "empty" and travel > 0 else "block")
@@ -465,8 +481,8 @@ func _court() -> void:
 		_scene.draw_line(Vector2(129,0),Vector2(136,0),Ink.GOLD,6)
 		_scene.draw_set_transform(Vector2.ZERO)
 	if line == "secret_reward" or (s.verdict == "conceal" and s.stage == "end"):
-		Cast.lamp(_scene,Vector2(1550,578),t,false,false,0.79)
-		Cast.lamp(_scene,Vector2(1761,505),t,false,false,0.79)
+		Cast.lamp(_scene,Vector2(1550,578),t,false,line == "secret_reward" and age < 0.25,0.79)
+		Cast.lamp(_scene,Vector2(1761,505),t,false,line == "secret_reward" and age < 1.05,0.79)
 	if speaking():
 		return
 	for key: String in _spots:

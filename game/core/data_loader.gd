@@ -79,7 +79,13 @@ func _coerce_wudang(raw: Variant) -> Dictionary:
 		return {}
 	var lines: Dictionary = raw.lines
 	var battle: Dictionary = raw.battle
-	if raw.size() != 2 or lines.size() != WUDANG_LINES.size() or battle.size() != WUDANG_STATS.size():
+	if not raw.get("calls") is Dictionary or raw.calls.size() != 4:
+		return {}
+	for tag: String in ["first","second","last","chase"]:
+		var callout: Variant = raw.calls.get(tag)
+		if not callout is String or callout.strip_edges().is_empty() or callout.length() > 12:
+			return {}
+	if raw.size() != 3 or lines.size() != WUDANG_LINES.size() or battle.size() != WUDANG_STATS.size():
 		return {}
 	for id: String in WUDANG_LINES:
 		var pair: Variant = lines.get(id)

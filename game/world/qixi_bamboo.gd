@@ -493,7 +493,7 @@ func _make_actor(role: String, display: String, team: String) -> Hd2dActor:
 	var color: Color = Color(0.98, 0.88, 0.56) if team == "player" else (Color(0.65, 0.92, 0.72) if team in ["ally", "escort"] else Color(0.96, 0.55, 0.50))
 	actor.setup(role, display, color)
 	actor.name_label.font_size = 29
-	actor.sprite.pixel_size = 0.0235
+	actor.battle_scale(0.79)
 	_battle_root.add_child(actor)
 	return actor
 
@@ -853,9 +853,10 @@ func _heal(actor: Dictionary, target: Dictionary) -> bool:
 
 func _feedback(actor: Dictionary, target: Dictionary, kind: String, caption: String, skill_id: String = "",
 		before: Dictionary = {}, message: String = "") -> float:
-	var center := Vector3.UP * 0.82
+	var center := Vector3.UP * 0.66
 	var source := camera.unproject_position(_cell_to_world(actor.cell) + center)
-	var hit := camera.unproject_position(_cell_to_world(target.cell) + center)
+	var hit_height := Vector3.UP*0.82 if target.id == "cart" or target.id.begins_with("rope_") else center
+	var hit := camera.unproject_position(_cell_to_world(target.cell) + hit_height)
 	var victim: Hd2dActor = _unit_actors[target.id]
 	var striker: Hd2dActor = _unit_actors[actor.id]
 	var style := "blade"
@@ -1165,7 +1166,7 @@ func _refresh_battle_visuals() -> void:
 				if not _get_unit_at_cell(u.cell + Vector2i(step,-1)).is_empty():
 					crowded = true
 					break
-		actor.name_label.position = Vector3(0.0, 0.0, 0.77) if crowded else Vector3(0, 2.31, 0)
+		actor.name_label.position = Vector3(0.0, 0.0, 0.77) if crowded else Vector3(0, 2.31 if uid == "cart" or uid.begins_with("rope_") else 1.82, 0)
 
 	_effects.reserve_nameplates(camera, _unit_actors)
 
@@ -1339,9 +1340,10 @@ func _pick_cell_under_mouse(screen_pos: Vector2) -> Vector2i:
 		if not unit.alive or (unit.team == "enemy") == (_selected_skill == "heal"):
 			continue
 		var feet := camera.unproject_position(_cell_to_world(unit.cell))
-		var head := camera.unproject_position(_cell_to_world(unit.cell)+Vector3.UP*1.89)
+		var top := 1.89 if unit.id == "cart" or unit.id.begins_with("rope_") else 1.49
+		var head := camera.unproject_position(_cell_to_world(unit.cell)+Vector3.UP*top)
 		var height := feet.y - head.y
-		if Rect2(feet.x-height*0.29,head.y,height*0.58,height*1.05).has_point(screen_pos):
+		if Rect2(feet.x-height*0.33,head.y,height*0.66,height*1.05).has_point(screen_pos):
 			return unit.cell
 	return ground
 
@@ -1975,6 +1977,7 @@ func _prop_unit(id: String, part: String, scale_px: float) -> void:
 	a.sprite.frame = 0
 	a.sprite.hframes = 1
 	a.sprite.vframes = 1
+	a.battle_scale(1.0)
 	a.sprite.texture = Parts.sprite(part)
 	a.sprite.pixel_size = scale_px
 	a.sprite.position.y = 0.65 if part == "cart" else 0.87

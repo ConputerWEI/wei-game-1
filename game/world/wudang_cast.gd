@@ -67,11 +67,15 @@ static func _cell(c: CanvasItem, atlas: Texture2D, cell: int, xf: Transform2D, t
 	c.draw_texture_rect_region(atlas,Rect2(0,0,96,74),Rect2(cell*96,0,96,74),tint)
 
 
+static func prepare(who: String) -> void:
+	if not _people.has(who):
+		_people[who] = _bake(who)
+
+
 static func draw(c: CanvasItem, who: String, foot: Vector2, zoom: float, facing_left: bool, t: float, pose: String = "idle") -> void:
 	if who != "gu_plain" and not ROBES.has(who):
 		return
-	if not _people.has(who):
-		_people[who] = _bake(who)
+	prepare(who)
 	var atlas: Texture2D = _people[who]
 	if who == "gu_plain":
 		who = "gu"

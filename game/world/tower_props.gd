@@ -25,7 +25,7 @@ static func _draw(c: Control, id: int, transform: Transform2D, tint: Color = Col
 static func objective(c: Control, base: Vector2, t: float, chase: bool, last: bool, escaped: bool) -> void:
 	if not _sheet:
 		_sheet = _build()
-	var root := Transform2D(0.0,Vector2.ONE*2.5,0.0,base.round())
+	var root := Transform2D(0.0,Vector2.ONE*1.62,0.0,base.round())
 	c.draw_set_transform_matrix(root.scaled_local(Vector2(1,0.09)))
 	c.draw_circle(Vector2.ZERO,24,Color("#130c1ec0"))
 	var frame := root.translated_local(-CENTER)
@@ -83,7 +83,7 @@ static func falling_pole(c: Control, point: Vector2, k: float) -> void:
 	for side: int in [-1,1]:
 		var angle := lerpf(1.06,0,smoothstep(0.0,0.78,u))+side*(0.55*sin(PI*fall)-0.075*u)
 		var shift := Vector2(side*10*u,side*2*sin(PI*u))
-		c.draw_set_transform(center+shift,angle,Vector2.ONE*2.2)
+		c.draw_set_transform(center+shift,angle,Vector2.ONE*1.63)
 		var id := 8 if side < 0 else 9
 		c.draw_texture_rect_region(_sheet,Rect2(-48,-36,96,74),Rect2(id*96,0,96,74),Color(Color.WHITE,alpha))
 	c.draw_set_transform(Vector2.ZERO)

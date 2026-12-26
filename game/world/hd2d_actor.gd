@@ -58,6 +58,7 @@ var name_label: Label3D
 var ring_mesh: MeshInstance3D
 static var _ring: TorusMesh
 static var _shadow: CylinderMesh
+var _rest := REST
 var _stand: int = FRAMES.mc_shen
 var _stride := 0.0
 var _in_stride := false
@@ -80,7 +81,7 @@ func setup(p_role_id: String, display_name: String, label_color: Color = Color(0
 		sprite.shaded = false
 		sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sprite.pixel_size = 0.062
-		sprite.position = REST
+		sprite.position = _rest
 		add_child(sprite)
 
 	if role_id == "sang":
@@ -151,6 +152,14 @@ func setup(p_role_id: String, display_name: String, label_color: Color = Color(0
 		ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ring_mesh.visible = false
 		add_child(ring_mesh)
+
+
+# 站立、前踏、回收都绕脚点缩放，不影响街景人物。
+func battle_scale(factor: float) -> void:
+	_rest = REST * factor
+	sprite.position = _rest
+	sprite.pixel_size = 0.0235 * factor
+	ring_mesh.scale = Vector3.ONE * (0.84 if factor < 1.0 else 1.0)
 
 
 func set_display_name(new_name: String) -> void:
@@ -393,7 +402,7 @@ func _land() -> void:
 	global_position = _landing
 	_restore_sheet()
 	if sprite.texture == SHEET or role_id == "sang":
-		sprite.position = REST
+		sprite.position = _rest
 		sprite.frame = _stand
 		sprite.flip_h = _land_left
 
@@ -425,7 +434,7 @@ func _stop_dash() -> void:
 		_dash.kill()
 		_dash = null
 	if sprite.texture == SHEET or role_id == "sang":
-		sprite.position = REST
+		sprite.position = _rest
 		sprite.frame = _stand
 
 
@@ -439,7 +448,7 @@ func lunge(heading: Vector3, delay: float, windup: float, healing: bool) -> void
 	if healing:
 		var pose := PRAY if role_id == "ally_su" else 43
 		poses = [pose, pose, pose]
-	var reach := 0.53
+	var reach := 0.65 if _rest != REST else 0.53
 	if healing or role_id == "enemy_crossbow":
 		reach = 0.0
 	elif role_id in ["ally_su", "ally_lu"]:
@@ -454,12 +463,12 @@ func lunge(heading: Vector3, delay: float, windup: float, healing: bool) -> void
 	)
 	# 与 BattleFeedback 的落点一致，出剑、命中、收势不占回合时钟。
 	# 后撤蓄力、蹬地送刃。命中时短暂停在最远处，随后回到格心。
-	_dash.tween_property(sprite, "position", REST - heading * 0.10 + Vector3.DOWN * 0.04, windup * 0.34)
-	_dash.tween_property(sprite, "position", REST + heading * reach, windup * 0.66).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_dash.tween_property(sprite, "position", _rest - heading * 0.10 + Vector3.DOWN * 0.04, windup * 0.34)
+	_dash.tween_property(sprite, "position", _rest + heading * reach, windup * 0.66).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_dash.tween_callback(sprite.set_frame.bind(poses[1]))
 	_dash.tween_interval(0.10)
 	_dash.tween_callback(sprite.set_frame.bind(poses[2]))
-	_dash.tween_property(sprite, "position", REST, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_dash.tween_property(sprite, "position", _rest, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_dash.tween_callback(sprite.set_frame.bind(_stand))
 
 

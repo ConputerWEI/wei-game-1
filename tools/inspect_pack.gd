@@ -15,6 +15,7 @@ func _init() -> void:
 			"world/blink.png", "world/shops.png", "world/garden.png", "world/stone.png",
 			"world/night_ferry.png", "world/riverlands.png", "world/river_props.png", "world/road_scenes.png",
 			"world/wudang_gate.png", "world/wudang_tower.png",
+			"audio/flight33/lift.wav", "audio/flight33/land.wav", "audio/flight33/staff_whoosh.wav", "audio/flight33/tower_air.wav",
 			"audio/wudang32/wick.wav", "audio/wudang32/sleeve.wav", "audio/wudang32/pole.wav",
 			"audio/wudang32/judge.wav", "audio/wudang32/wings.wav",
 			"audio/prologue/river_splash.wav", "audio/prologue/night_rain.wav", "audio/prologue/bell.wav",

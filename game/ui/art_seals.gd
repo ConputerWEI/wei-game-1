@@ -177,6 +177,13 @@ static func draw(c: CanvasItem, id: String, center: Vector2, diameter: float, ac
 			c.draw_colored_polygon(_arrow, ivory)
 			c.draw_line(Vector2(-15, -7), Vector2(-7, -7), gold, 2.8, true)
 			c.draw_line(Vector2(-15, 7), Vector2(-7, 7), gold, 2.8, true)
+		"flight":  # 折檐步 · 翻飞燕羽
+			c.draw_line(Vector2(-14,14),Vector2(13,-13),ivory,2.8,true)
+			for i in 4:
+				var at := Vector2(7-i*4,-7+i*4)
+				c.draw_line(at,at+Vector2(1,-7+i),gold,3.2,true)
+				c.draw_line(at,at+Vector2(7-i,-1),ivory,3.5,true)
+			c.draw_arc(Vector2(-8,-6),19,0.34,1.68,16,gold,2.2,true)
 		"move":  # 移动 · 错步靴印
 			c.draw_colored_polygon(_sole_left, ivory)
 			c.draw_colored_polygon(_heel_left, gold)

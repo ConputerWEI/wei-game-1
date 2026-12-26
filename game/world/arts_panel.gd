@@ -219,6 +219,10 @@ func _refresh() -> void:
 	_footwork.visible = not movement.is_empty()
 	_footwork.text = "轻功　%s · 移动 +1" % " / ".join(movement)
 	_footwork.tooltip_text = "两门轻功同时习得时，移动加成不叠加。"
+	if "skill_zheyan" in GameState.learned_skills:
+		var reach := preload("res://systems/footwork.gd").radius("skill_zhiyan" in GameState.learned_skills)
+		_footwork.text = "Q 折檐步 · 飞掠 %d 格　移动 +1" % reach
+		_footwork.tooltip_text += "\n钟楼每拨可越人越桩一次，先按 Q 再点空格。纸燕翻墙额外增加一格飞掠距离。"
 	_footwork.mouse_filter = Control.MOUSE_FILTER_PASS
 	_practice.disabled = locked
 	_instruction.text = "战斗中仅可查看" if locked else "点选招式装入%s" % SLOTS[_slot]

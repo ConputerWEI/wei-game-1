@@ -18,18 +18,21 @@ static func actor(c: Control, id: String, p: Vector2, t: float, face_left := fal
 		return
 	var frame := 2
 	match pose:
+		"fly": frame = 22
 		"walk": frame = 20 + int(t*11) % 6
 		"attack": frame = 40
 		"cut": frame = 41
 		"palm": frame = 3
 		"climb": frame = 26 + int(t*11) % 6
 		"descend": frame = 32 + int(t*11) % 6
-		"slash": frame = 42
-		"block","hurt": frame = 39
-	c.draw_set_transform(p,0,Vector2(1,0.19))
-	c.draw_circle(Vector2.ZERO,zoom*21,Color("#0b111a86"))
+		"slash","guard": frame = 42
+		"block": frame = 39
+		"hurt": frame = 45
+	if pose != "fly":
+		c.draw_set_transform(p,0,Vector2(1,0.19))
+		c.draw_circle(Vector2.ZERO,zoom*21,Color("#0b111a86"))
 	c.draw_set_transform(p.round(),0,Vector2(-zoom if face_left else zoom,zoom))
-	var breathe := 1.0 + sin(t*3.6) * 0.012 if pose == "idle" else 1.0
+	var breathe := 1.0 + sin(t*3.6) * 0.012 if pose in ["idle","guard"] else 1.0
 	c.draw_texture_rect_region(HERO,Rect2(-64,-76*breathe,128,80*breathe),Rect2((frame%8)*128,(frame>>3)*80,128,80))
 	c.draw_set_transform(Vector2.ZERO)
 
